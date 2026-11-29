@@ -19,6 +19,30 @@
 
 ---
 
+## 使用实例截图
+
+### 1. 分子结构实时校验与预览
+支持导入 `.csv` / `.smi` 或载入预设分子集，自动渲染 RDKit 2D 结构并校验分子量（100~1000 Da）、含氢原子数（≤ 100）与 MMFF94 力场参数：
+
+![分子编码与结构预览](docs/screenshots/01-encode-preview.png)
+
+### 2. WSL2 `nvMolKit` 全 GPU 编码与空间可视化
+一键切换至 WSL2 全 GPU 引擎生成 2,048 维表征，实时统计耗时与峰值显存，并绘制交互式余弦相似度热力图与 2D PCA 化学空间投影：
+
+![WSL2 GPU 编码结果与 PCA 可视化](docs/screenshots/02-encode-results.png)
+
+### 3. 性质预测建模与新分子预测 (`ZAORegressor`)
+基于 24 分子 ESOL 水溶性数据集进行骨架交叉验证与 Optuna 自动调参（融合 SVM + LightGBM），输出 Parity Plot 拟合图与新分子预测结果：
+
+![性质预测建模与新分子预测](docs/screenshots/03-train-predict.png)
+
+### 4. 分子骨架划分与防泄漏检查 (`scaffold_groups`)
+支持 `generic` 与 `murcko` 骨架定义及 `GroupKFold` / `GroupShuffleSplit` 划分，直观展示高频分子骨架 2D 结构与最大簇占比：
+
+![分子骨架划分工具](docs/screenshots/04-scaffold-split.png)
+
+---
+
 ## 硬件与安全参数说明（以 RTX 2080 8GB + 16GB 内存为例）
 
 - 计算能力 `< 8.0` 的 GPU（如 Turing 架构 RTX 2080）在 ZAO 中以 **FP32** 精度运行，默认 `batch_size=256` 容易显存溢出。本工作台默认锁定安全参数：**`batch_size=16`**、**`chunk_size=200`（WSL2）/ `500`（Windows）**、**`n_jobs=4`**，并在训练时默认关闭耗时且占内存的 Mordred 描述符（可按需勾选开启）。

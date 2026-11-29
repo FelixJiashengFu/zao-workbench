@@ -482,32 +482,41 @@
       wrap.innerHTML = `<div class="muted-text">有效分子不足，无法绘制 PCA</div>`;
       return;
     }
-    const w = 420;
+    const w = 440;
     const h = 300;
-    const pad = 40;
+    const pad = 42;
     const xs = pts.map((p) => p.x);
     const ys = pts.map((p) => p.y);
     const minX = Math.min(...xs);
     const maxX = Math.max(...xs);
     const minY = Math.min(...ys);
     const maxY = Math.max(...ys);
-    const spanX = maxX - minX > 1e-6 ? maxX - minX : 1;
-    const spanY = maxY - minY > 1e-6 ? maxY - minY : 1;
+    const rawSpanX = maxX - minX > 1e-6 ? maxX - minX : 1;
+    const rawSpanY = maxY - minY > 1e-6 ? maxY - minY : 1;
+    const padMinX = minX - rawSpanX * 0.1;
+    const padSpanX = rawSpanX * 1.2;
+    const padMinY = minY - rawSpanY * 0.1;
+    const padSpanY = rawSpanY * 1.2;
 
-    const mapX = (x) => pad + ((x - minX) / spanX) * (w - pad * 2);
-    const mapY = (y) => h - pad - ((y - minY) / spanY) * (h - pad * 2);
+    const mapX = (x) => pad + ((x - padMinX) / padSpanX) * (w - pad * 2);
+    const mapY = (y) => h - pad - ((y - padMinY) / padSpanY) * (h - pad * 2);
 
     const r0 = ((pca.explained_ratio?.[0] || 0) * 100).toFixed(1);
     const r1 = ((pca.explained_ratio?.[1] || 0) * 100).toFixed(1);
 
     let circles = "";
     pts.forEach((p) => {
-      const cx = mapX(p.x).toFixed(1);
-      const cy = mapY(p.y).toFixed(1);
-      const shortName = p.name.length > 10 ? p.name.slice(0, 9) + "…" : p.name;
+      const cxNum = mapX(p.x);
+      const cyNum = mapY(p.y);
+      const cx = cxNum.toFixed(1);
+      const cy = cyNum.toFixed(1);
+      const shortName = p.name.length > 12 ? p.name.slice(0, 11) + "…" : p.name;
       circles += `<circle cx="${cx}" cy="${cy}" r="6" fill="#0f766e" fill-opacity="0.85" stroke="#ffffff" stroke-width="1.5" data-name="${escapeHtml(p.name)}" data-smi="${escapeHtml(p.smiles)}" data-norm="${p.norm?.toFixed(2) ?? '-'}"></circle>`;
       if (pts.length <= 25) {
-        circles += `<text x="${Number(cx) + 8}" y="${Number(cy) + 3}" font-size="10.5" fill="#334155">${escapeHtml(shortName)}</text>`;
+        const flipLeft = cxNum > w - pad - 72;
+        const tx = (flipLeft ? cxNum - 9 : cxNum + 9).toFixed(1);
+        const anchor = flipLeft ? "end" : "start";
+        circles += `<text x="${tx}" y="${(cyNum + 3.5).toFixed(1)}" text-anchor="${anchor}" font-size="10.5" fill="#334155">${escapeHtml(shortName)}</text>`;
       }
     });
 
