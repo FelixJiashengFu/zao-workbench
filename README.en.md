@@ -2,6 +2,8 @@
 
 [简体中文](README.md) | **English**
 
+📖 **Hands-On Guide**: [ZAO Experiment Guide (From Quickstart to Publication Benchmarks)](docs/guides/EXPERIMENT_GUIDE.en.md)
+
 A local desktop GUI workbench for **SyntheticGestalt ZAO** (a 4D multi-conformer small-molecule foundation model), launched as a standalone borderless app window with one-click switching between the **Windows native engine** and the **WSL2 `nvMolKit` full-GPU engine**.
 
 ---
@@ -57,6 +59,22 @@ End-to-end flow from SMILES standardization, `nvMolKit`/RDKit 10-conformer gener
 
 ---
 
+## Hands-On Experiment Guide (6 Standard Workflows)
+
+Not sure where to start? Read our complete [**Hands-On Experiment Guide (`EXPERIMENT_GUIDE.en.md`)**](docs/guides/EXPERIMENT_GUIDE.en.md), backed by 3 ready-to-run teaching datasets under [`examples/data/`](examples/data/) (`esol_demo_24.csv`, `cns_bbb_demo_30.csv`, `demo_library.smi`) and the dataset audit tool [`examples/preflight_check.py`](examples/preflight_check.py):
+
+| Stage | Tool | Goal | Jump To |
+| :--- | :--- | :--- | :--- |
+| **Step 0 · Preflight QC** | `examples/preflight_check.py` | Check SMILES/MW/MMFF94 coverage, salt-form collisions, and scaffold concentration | [Sec 2: Data & Preflight Audit](docs/guides/EXPERIMENT_GUIDE.en.md#2-step-0-data-preparation--preflight-audit-anti-leakage) |
+| **Exp 1 · Explore** | Desktop GUI Tab 1 | Live 2D domain check, 4D encoding, Cosine Heatmap & 2D PCA chemical space | [Sec 3: 4D Encoding & Space](docs/guides/EXPERIMENT_GUIDE.en.md#3-experiment-1-beginner--desktop-gui-4d-encoding--chemical-space-exploration) |
+| **Exp 2 · QSAR** | Desktop GUI Tab 2 | Train `ZAORegressor` / `ZAOClassifier` (SVM + LightGBM) & predict new molecules | [Sec 4: QSAR Modeling](docs/guides/EXPERIMENT_GUIDE.en.md#4-experiment-2-desktop-gui-continuous-property-qsar-modeling--inference) |
+| **Exp 3 · Scaffolds** | Desktop GUI Tab 3 | Compare `generic` vs `murcko`, check cluster share & export fixed split CSV | [Sec 5: Scaffold Splitting](docs/guides/EXPERIMENT_GUIDE.en.md#5-experiment-3-scientific-hygiene--desktop-gui-scaffold-splitting--leakage-audit) |
+| **Exp 4 · Ablation** | `rigorous_benchmark_ablation.py` | Unseen-scaffold Holdout, imbalanced `roc_auc`, `zao=True` vs `False` ablation | [Sec 6: Holdout & Ablation](docs/guides/EXPERIMENT_GUIDE.en.md#6-experiment-4-publication-grade--cli-unseen-scaffold-holdout--zao-ablation) |
+| **Exp 5 · Screening** | `stream_encode_library.py` + `scaffold_hopping_screen.py` | 100k–1M streaming encoding & **4D scaffold-hopping virtual screening** | [Sec 7: Streaming & 4D Screen](docs/guides/EXPERIMENT_GUIDE.en.md#7-experiment-5-drug-discovery--cli--gui-large-library-streaming--4d-scaffold-hopping) |
+| **Exp 6 · Python API** | Python API | Zero-leakage linear probes, custom `FeatureUnion` fusion, XGBoost / PyTorch | [Sec 8: Python API & Checklist](docs/guides/EXPERIMENT_GUIDE.en.md#8-experiment-6-advanced--python-api-linear-probes-multimodal-fusion--paper-checklist) |
+
+---
+
 ## Capabilities, Boundaries & Limitations
 
 ### 1. ZAO Model Physical & Scope Boundaries
@@ -94,6 +112,12 @@ End-to-end flow from SMILES standardization, `nvMolKit`/RDKit 10-conformer gener
 
 ## Full-Power Recipes (`examples/`)
 
+0. **Preflight Dataset Audit & Salt-Form Deduplication (`examples/preflight_check.py`)**:
+   ```powershell
+   .\.venv\Scripts\python.exe examples\preflight_check.py `
+     --input examples\data\esol_demo_24.csv --smiles-col smiles --target-col logS
+   ```
+
 1. **Constant-Memory Streaming Encoding for 100k–1M Libraries**:
    ```bash
    ~/zao-workspace/.venv/bin/python examples/stream_encode_library.py \
@@ -105,11 +129,12 @@ End-to-end flow from SMILES standardization, `nvMolKit`/RDKit 10-conformer gener
 
 2. **Rigorous Unseen-Scaffold Benchmark & Ablation (`zao=True` vs `zao=False`)**:
    ```powershell
+   # Try right away with the 30-drug BBB demo (use >=200 compounds and --n-trials 50..100 for real benchmarks)
    .\.venv\Scripts\python.exe examples\rigorous_benchmark_ablation.py `
-     --csv your_bioassay.csv --smiles-col smiles --target-col active `
-     --task classification --scoring roc_auc --n-trials 100 --timeout 600 `
-     --mordred --ablation --cache-dir .zao_cache `
-     --batch-size 16 --n-jobs 4 --save-model models\bioassay_full.joblib --save-preds outputs\holdout_preds.csv
+     --csv examples\data\cns_bbb_demo_30.csv --smiles-col smiles --target-col bbb_class `
+     --task classification --scoring roc_auc --n-trials 5 --cv 5 `
+     --ablation --cache-dir .zao_cache `
+     --batch-size 16 --n-jobs 4 --save-model models\bbb_ablation.joblib --save-preds outputs\bbb_holdout_preds.csv
    ```
    *(See [examples/rigorous_benchmark_ablation.py](examples/rigorous_benchmark_ablation.py).)*
 

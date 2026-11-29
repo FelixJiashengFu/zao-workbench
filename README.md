@@ -2,6 +2,8 @@
 
 **简体中文** | [English](README.en.md)
 
+📖 **新手与科研必读**：[ZAO 实验实战使用指南（从桌面入门到论文级消融实验）](docs/guides/EXPERIMENT_GUIDE.md)
+
 为 **SyntheticGestalt ZAO**（4D 多构象小分子基础模型）打造的本地桌面图形化工作台，提供无黑框独立应用窗口体验，并支持 **Windows 原生引擎** 与 **WSL2 `nvMolKit` 全 GPU 引擎** 一键切换。
 
 ---
@@ -65,6 +67,22 @@
 
 ---
 
+## 实验实战使用指南（6 大标准实验路线）
+
+不知道从哪一步开始？我们编写了完整的 [**实验实战使用指南 (`EXPERIMENT_GUIDE.md`)**](docs/guides/EXPERIMENT_GUIDE.md)，配套 [`examples/data/`](examples/data/) 下的 3 个可一键运行的教学数据集（`esol_demo_24.csv`、`cns_bbb_demo_30.csv`、`demo_library.smi`）以及实验前数据体检脚本 [`examples/preflight_check.py`](examples/preflight_check.py)：
+
+| 实验阶段 | 适用工具 | 核心目标 | 直达章节 |
+| :--- | :--- | :--- | :--- |
+| **Step 0 · 数据体检** | `examples/preflight_check.py` | 校验 SMILES/MW/MMFF94 覆盖率、排查盐型重复泄漏、审计骨架簇集中度 | [第 2 节：数据体检与防泄漏](docs/guides/EXPERIMENT_GUIDE.md#2-step-0数据准备与实验前体检防泄漏与域过滤) |
+| **实验 1 · 探索分析** | 桌面 GUI Tab 1 | 2D 结构校验、4D 编码、余弦相似度热力图与 2D PCA 化学空间投影 | [第 3 节：4D 分子编码与空间探索](docs/guides/EXPERIMENT_GUIDE.md#3-实验-1入门--桌面端4d-分子编码与化学空间探索) |
+| **实验 2 · 快速建模** | 桌面 GUI Tab 2 | 训练 `ZAORegressor` / `ZAOClassifier`（SVM + LightGBM）并预测新分子 | [第 4 节：连续性质 QSAR 建模](docs/guides/EXPERIMENT_GUIDE.md#4-实验-2桌面端连续性质-qsar-建模与新分子预测) |
+| **实验 3 · 骨架划分** | 桌面 GUI Tab 3 | 对比 `generic` vs `murcko` 骨架、检查最大簇占比并导出固定划分 CSV | [第 5 节：分子骨架划分与防泄漏](docs/guides/EXPERIMENT_GUIDE.md#5-实验-3科研规范--桌面端分子骨架划分与防泄漏检查) |
+| **实验 4 · 论文消融** | `rigorous_benchmark_ablation.py` | 未见骨架 Holdout、不平衡 `roc_auc` 调优、`zao=True` vs `False` 消融对比 | [第 6 节：论文级 Holdout 与消融](docs/guides/EXPERIMENT_GUIDE.md#6-实验-4论文级--cli未见骨架测试集评估与-zao-消融对比) |
+| **实验 5 · 虚拟筛选** | `stream_encode_library.py` + `scaffold_hopping_screen.py` | 十万～百万级大库流式编码与 **4D 骨架跃迁虚拟筛选** | [第 7 节：大库编码与 4D 骨架跃迁](docs/guides/EXPERIMENT_GUIDE.md#7-实验-5药物发现--cli--gui大库流式编码与-4d-骨架跃迁虚拟筛选) |
+| **实验 6 · 高阶 API** | Python API | 零泄漏线性探针、自定义 `FeatureUnion` 拼接蛋白/实验特征、XGBoost/PyTorch | [第 8 节：Python API 与论文核查表](docs/guides/EXPERIMENT_GUIDE.md#8-实验-6进阶--python-api线性探针自定义特征拼接与论文核查表) |
+
+---
+
 ## 能力边界与使用限制
 
 在将本工作台用于科研或实际项目前，建议先了解 **ZAO 模型本身的边界** 与 **当前桌面工作台 (v1) 的功能范围**：
@@ -104,7 +122,14 @@
 
 ## 发挥 ZAO 全部实力的进阶方案（Full-Power Recipes）
 
-为了补齐上述 v1 界面的全部能力边界，仓库的 [`examples/`](examples/) 目录提供了 3 个开箱即用的满血脚本，配合下述方案即可发挥 ZAO 的 100% 实力：
+为了补齐上述 v1 界面的全部能力边界，仓库的 [`examples/`](examples/) 目录提供了 4 个开箱即用的满血脚本与 [`examples/data/`](examples/data/) 教学数据集，配合下述方案即可发挥 ZAO 的 100% 实力：
+
+### 方案 0：实验前数据体检与盐型去重（防泄漏必备）
+使用 [`examples/preflight_check.py`](examples/preflight_check.py) 一键检查化学域通过率、盐型/中和碰撞重复与骨架分布：
+```powershell
+.\.venv\Scripts\python.exe examples\preflight_check.py `
+  --input examples\data\esol_demo_24.csv --smiles-col smiles --target-col logS
+```
 
 ### 方案 1：十万～百万级分子库全 GPU 流式编码
 使用 [`examples/stream_encode_library.py`](examples/stream_encode_library.py)（基于 `ZAOTransformer.stream()` + `numpy.memmap`），在 **WSL2 全 GPU 环境**下以恒定内存流式编码超大 `.smi` / `.csv` 库：
@@ -118,14 +143,14 @@
 也可以直接调用 ZAO 自带的命令行流式工具：`zao encode library.smi -o embeddings.npy`。
 
 ### 方案 2：满血严谨科研建模与消融对比
-使用 [`examples/rigorous_benchmark_ablation.py`](examples/rigorous_benchmark_ablation.py)，严格划分**未见骨架测试集（Holdout）**，开启特征磁盘缓存、不平衡指标调优、1,613 维 Mordred 全量描述符以及 `ZAO + 经典特征` vs `仅经典特征 (zao=False)` 的消融实验：
+使用 [`examples/rigorous_benchmark_ablation.py`](examples/rigorous_benchmark_ablation.py)，严格划分**未见骨架测试集（Holdout）**（分类任务自动使用 `StratifiedGroupKFold` 保持类别均衡），开启特征磁盘缓存、不平衡指标调优、1,613 维 Mordred 全量描述符以及 `ZAO + 经典特征` vs `仅经典特征 (zao=False)` 的消融实验：
 ```powershell
-# 示例：不平衡活性分类（ROC-AUC 调优 + 100 次 Optuna + Mordred + 消融对比）
+# 可直接用内置 30 分子分类教学集体验（真实科研请替换为你的数据集并设 --n-trials 50~100）
 .\.venv\Scripts\python.exe examples\rigorous_benchmark_ablation.py `
-  --csv your_bioassay.csv --smiles-col smiles --target-col active `
-  --task classification --scoring roc_auc --n-trials 100 --timeout 600 `
-  --mordred --ablation --cache-dir .zao_cache `
-  --batch-size 16 --n-jobs 4 --save-model models\bioassay_full.joblib --save-preds outputs\holdout_preds.csv
+  --csv examples\data\cns_bbb_demo_30.csv --smiles-col smiles --target-col bbb_class `
+  --task classification --scoring roc_auc --n-trials 5 --cv 5 `
+  --ablation --cache-dir .zao_cache `
+  --batch-size 16 --n-jobs 4 --save-model models\bbb_ablation.joblib --save-preds outputs\bbb_holdout_preds.csv
 ```
 *(若做时间划分或按实验批次划分，可额外传入 `--group-col assay_batch`。)*
 

@@ -13,6 +13,8 @@ outputs/
 models/
 jobs/
 logs/
+.zao_cache/
+.zao_feature_cache/
 
 # Weights & large binaries
 *.safetensors

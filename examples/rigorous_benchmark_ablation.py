@@ -27,7 +27,7 @@ from sklearn.metrics import (
     roc_auc_score,
     root_mean_squared_error,
 )
-from sklearn.model_selection import GroupShuffleSplit
+from sklearn.model_selection import GroupShuffleSplit, StratifiedGroupKFold
 from zao import ZAOClassifier, ZAORegressor, ZAOTransformer, scaffold_groups
 from zao.predictors.estimator import default_features
 
@@ -57,6 +57,37 @@ def load_csv(csv_path: Path, smiles_col: str, target_col: str, group_col: str | 
             if group_col:
                 groups.append((row.get(group_col) or "").strip() or "default")
     return smiles, y, (groups if group_col else None)
+
+
+def split_holdout(
+    smiles: list[str],
+    y: list,
+    groups: np.ndarray,
+    task: str,
+    test_size: float,
+    random_state: int,
+):
+    """Split train and unseen-group holdout; stratify classification folds when possible."""
+    if task == "classification":
+        n_splits = max(2, int(round(1.0 / test_size)))
+        n_unique = len(set(groups))
+        if n_unique >= n_splits:
+            splitter = StratifiedGroupKFold(n_splits=n_splits, shuffle=True, random_state=random_state)
+            return next(splitter.split(smiles, y, groups))
+    splitter = GroupShuffleSplit(n_splits=1, test_size=test_size, random_state=random_state)
+    return next(splitter.split(smiles, y, groups))
+
+
+def extract_cv_scores(est) -> dict[str, float]:
+    """Extract inner CV best_score_ for each tuned ensemble learner."""
+    return {
+        name: round(float(learner.best_score_), 4)
+        for name, learner in zip(
+            [n for n, _ in est.model_.estimators],
+            est.model_.estimators_,
+            strict=True,
+        )
+    }
 
 
 def evaluate_holdout(task: str, est, test_smiles: list[str], test_y: list):
@@ -131,8 +162,7 @@ def main() -> None:
     smiles, y, custom_groups = load_csv(Path(args.csv), args.smiles_col, args.target_col, args.group_col, args.task)
     groups = np.asarray(custom_groups) if custom_groups is not None else scaffold_groups(smiles, scaffold="generic")
 
-    splitter = GroupShuffleSplit(n_splits=1, test_size=args.test_size, random_state=args.random_state)
-    train_idx, test_idx = next(splitter.split(smiles, y, groups))
+    train_idx, test_idx = split_holdout(smiles, y, groups, args.task, args.test_size, args.random_state)
 
     train_smiles = [smiles[i] for i in train_idx]
     train_y = [y[i] for i in train_idx]
@@ -162,8 +192,10 @@ def main() -> None:
         cache_dir=args.cache_dir,
     )
     est.fit(train_smiles, train_y, groups=train_groups)
+    zao_cv_scores = extract_cv_scores(est)
     zao_metrics, pred, probs = evaluate_holdout(args.task, est, test_smiles, test_y)
     print(f"\n[ZAO + Classical] ({time.perf_counter() - t0:.1f}s)")
+    print("  Inner CV scores:", zao_cv_scores)
     print("  Selected blocks:", est.blocks_)
     print("  Holdout metrics:", zao_metrics)
 
@@ -200,8 +232,10 @@ def main() -> None:
             cache_dir=args.cache_dir,
         )
         base.fit(train_smiles, train_y, groups=train_groups)
+        base_cv_scores = extract_cv_scores(base)
         base_metrics, _, _ = evaluate_holdout(args.task, base, test_smiles, test_y)
         print(f"\n[Classical Baseline (zao=False)] ({time.perf_counter() - t1:.1f}s)")
+        print("  Inner CV scores:", base_cv_scores)
         print("  Selected blocks:", base.blocks_)
         print("  Holdout metrics:", base_metrics)
 
