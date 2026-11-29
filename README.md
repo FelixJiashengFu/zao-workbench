@@ -43,6 +43,96 @@
 
 ---
 
+## 能力边界与使用限制
+
+在将本工作台用于科研或实际项目前，建议先了解 **ZAO 模型本身的边界** 与 **当前桌面工作台 (v1) 的功能范围**：
+
+### 1. ZAO 模型本身的物理与定位限制
+- **分子化学域硬性过滤**（不满足的分子无法生成 4D 表征，对应行返回 `NaN`）：
+  | 约束项 | 限制范围 | 说明 |
+  | :--- | :--- | :--- |
+  | **分子量** | `100 < MW < 1,000 Da` | 严格开区间；超轻小分子片段与大分子多肽/PROTAC 会被跳过 |
+  | **总原子数** | 含显式氢 `≤ 100` | 超过 100 个原子（含氢）无法送入模型 |
+  | **力场参数** | 必须支持 **MMFF94** | 部分金属有机配合物、含硼化合物或特殊元素缺少参数会返回 `NaN` |
+  | **构象能量** | `[-300, 3000] kcal/mol` | 能量异常或无法嵌入 3D 构象的分子会被拒绝 |
+  | **标准化规则** | 自动提取最大母核并去盐中和 | 同一化合物的不同盐型会被映射为同一个标准分子 |
+- **模型定位边界**：ZAO 是**冻结参数的纯小分子 4D 表征基座**，不包含蛋白靶点 3D 口袋信息（不是分子对接或复合物共折叠模型），也不做分子生成或端到端微调。
+- **GPU 构象非比特级可复现**：`nvMolKit` 在 GPU 上生成构象存在微小随机性，同一分子两次运行得到的 Embedding 会有极细微差异。做严格消融或横向对比时，务必**只编码一次并复用 `.npy` 文件**。
+- **许可协议约束**：`syntheticgestalt/zao` 采用 **SG-TVAR-1.0** 协议，仅限内部技术评估与学术研究，**不可对外再分发权重/表征或直接用于商业生产**。
+
+### 2. 当前图形化工作台 (v1) 的功能边界
+> **重要说明**：工作台对 ZAO **核心 4D 表征精度零缩水**——加载的是完整的 2.23 亿参数 FP32 原始权重，且在 WSL2 模式下直接调用官方同款 `nvMolKit` GPU 构象管线（调小 `batch_size=16` 仅控制显存，不影响结果精度）。但在工作流完整度上，v1 界面存在以下 5 项边界：
+
+| 维度 | 当前桌面工作台 (v1) | 原生 Python / 进阶脚本能力 |
+| :--- | :--- | :--- |
+| **输入规模** | 通过浏览器文本框/上传读取，适合 **几十～几千个分子** | 通过 `ZAOTransformer.stream()` 流式编码 **10 万～100 万级分子库**，内存恒定 |
+| **评估指标与概率** | 固定使用模型默认 `scoring`，仅返回类别标签 | 可指定 `scoring="roc_auc"` / `"average_precision"`（不平衡数据集必备），并输出 `predict_proba` 排序概率 |
+| **严谨泛化评估** | 训练页 Parity Plot 展示的是训练集内拟合度（需看 CV 分数判断泛化） | 支持在**未见骨架 Holdout 测试集**上评估 $R^2$ / RMSE / Spearman $r$ / ROC-AUC，并一键对比 `zao=True` vs `zao=False` 消融基线 |
+| **调参控制与缓存** | 固定常用超参，界面未暴露时间预算与特征磁盘缓存 | 支持 `timeout`（限时调参）、`random_state`（可复现）与 `cache_dir`（构象与 Mordred 特征磁盘缓存复用） |
+| **高级下游任务** | 内置 `SVM + LightGBM` 投票；无大库相似性检索界面 | 支持基于 `.npy` 库的 **4D 骨架跃迁虚拟筛选**、自定义时间/Assay 分组 `groups`，以及与外部特征拼接喂给 XGBoost / PyTorch MLP |
+
+### 3. 硬件与精度配置建议
+
+| 硬件条件 | 推荐运行路线 | 安全默认参数 |
+| :--- | :--- | :--- |
+| **RTX 2080 8GB（Turing 架构，CC 7.5）+ 16GB 内存** | 小批量走 Windows；千级以上走 WSL2 `nvMolKit` | `batch_size=16`、`chunk_size=200` (WSL2) / `500` (Win)、`n_jobs=4`（强制 FP32） |
+| **RTX 3090 / 4090 / A100 / H100（CC ≥ 8.0，24GB+ 显存）** | WSL2 / Linux 原生 `zao[gpu]` | 自动开启原生 `bfloat16` 加速，可放宽至 `batch_size=128~256`、`chunk_size=2000~10000` |
+
+---
+
+## 发挥 ZAO 全部实力的进阶方案（Full-Power Recipes）
+
+为了补齐上述 v1 界面的全部能力边界，仓库的 [`examples/`](examples/) 目录提供了 3 个开箱即用的满血脚本，配合下述方案即可发挥 ZAO 的 100% 实力：
+
+### 方案 1：十万～百万级分子库全 GPU 流式编码
+使用 [`examples/stream_encode_library.py`](examples/stream_encode_library.py)（基于 `ZAOTransformer.stream()` + `numpy.memmap`），在 **WSL2 全 GPU 环境**下以恒定内存流式编码超大 `.smi` / `.csv` 库：
+```bash
+# 在 WSL2 Ubuntu 中运行（启用 nvMolKit GPU 构象 + RTX 2080 GPU 推理）
+~/zao-workspace/.venv/bin/python examples/stream_encode_library.py \
+  --input /mnt/c/path/to/library.smi \
+  --output-prefix /mnt/c/path/to/library_zao \
+  --backend gpu --batch-size 16 --chunk-size 200 --n-jobs 4
+```
+也可以直接调用 ZAO 自带的命令行流式工具：`zao encode library.smi -o embeddings.npy`。
+
+### 方案 2：满血严谨科研建模与消融对比
+使用 [`examples/rigorous_benchmark_ablation.py`](examples/rigorous_benchmark_ablation.py)，严格划分**未见骨架测试集（Holdout）**，开启特征磁盘缓存、不平衡指标调优、1,613 维 Mordred 全量描述符以及 `ZAO + 经典特征` vs `仅经典特征 (zao=False)` 的消融实验：
+```powershell
+# 示例：不平衡活性分类（ROC-AUC 调优 + 100 次 Optuna + Mordred + 消融对比）
+.\.venv\Scripts\python.exe examples\rigorous_benchmark_ablation.py `
+  --csv your_bioassay.csv --smiles-col smiles --target-col active `
+  --task classification --scoring roc_auc --n-trials 100 --timeout 600 `
+  --mordred --ablation --cache-dir .zao_cache `
+  --batch-size 16 --n-jobs 4 --save-model models\bioassay_full.joblib --save-preds outputs\holdout_preds.csv
+```
+*(若做时间划分或按实验批次划分，可额外传入 `--group-col assay_batch`。)*
+
+### 方案 3：4D 构象骨架跃迁虚拟筛选（Scaffold Hopping / Hit Expansion）
+拿到已知活性苗头化合物（Hit）后，使用 [`examples/scaffold_hopping_screen.py`](examples/scaffold_hopping_screen.py) 在方案 1 编码好的大库 `.npy` 中检索 **ZAO 4D 余弦相似度高（≥ 0.70）但 ECFP4 2D Tanimoto 相似度低（≤ 0.35）** 的新骨架候选分子：
+```powershell
+.\.venv\Scripts\python.exe examples\scaffold_hopping_screen.py `
+  --query "CC(=O)Oc1ccccc1C(=O)O" `
+  --library-npy library_zao.npy --library-index library_zao_index.csv `
+  --top-k 20 --output-csv outputs\scaffold_hopping_hits.csv
+```
+
+### 方案 4：多模态特征拼接与自定义下游模型
+将 ZAO 输出的 2,048 维 4D 向量与你的蛋白特征、细胞表型特征或实验条件向量拼接，喂给 XGBoost / CatBoost / PyTorch 多任务网络：
+```python
+import numpy as np
+from zao import ZAOTransformer
+
+zao = ZAOTransformer(device="cuda", batch_size=16, chunk_size=200, n_jobs=4)
+X_zao = zao.transform(smiles_list)            # (N, 2048)
+X_multi = np.hstack([X_zao, X_protein_assay]) # 拼接外部多模态特征后送入任意下游模型
+```
+
+### 方案 5：何时用桌面工作台 vs 何时用进阶脚本？
+- **日常探索（几十～几千分子结构预览、快速编码、PCA/热力图、骨架划分、模型推理）** → 直接双击桌面 **`ZAO 分子工作台`**。
+- **大规模/论文级实验（>1 万分子编码、不平衡分类 ROC-AUC、消融对比、4D 虚拟筛选、特征拼接）** → 使用 `examples/` 下的对应脚本。
+
+---
+
 ## 硬件与安全参数说明（以 RTX 2080 8GB + 16GB 内存为例）
 
 - 计算能力 `< 8.0` 的 GPU（如 Turing 架构 RTX 2080）在 ZAO 中以 **FP32** 精度运行，默认 `batch_size=256` 容易显存溢出。本工作台默认锁定安全参数：**`batch_size=16`**、**`chunk_size=200`（WSL2）/ `500`（Windows）**、**`n_jobs=4`**，并在训练时默认关闭耗时且占内存的 Mordred 描述符（可按需勾选开启）。
