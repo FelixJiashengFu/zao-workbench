@@ -1,0 +1,173 @@
+# ZAO Molecular Workbench (ZAO 分子工作台)
+
+[简体中文](README.md) | **English**
+
+A local desktop GUI workbench for **SyntheticGestalt ZAO** (a 4D multi-conformer small-molecule foundation model), launched as a standalone borderless app window with one-click switching between the **Windows native engine** and the **WSL2 `nvMolKit` full-GPU engine**.
+
+---
+
+## Key Features
+
+1. **Dual-Engine Dispatch & VRAM Protection**
+   - **Windows Native Engine**: Multi-threaded RDKit CPU conformer generation + NVIDIA CUDA neural inference.
+   - **WSL2 Full-GPU Engine**: Calls `nvMolKit` inside WSL2 Ubuntu for GPU-accelerated 3D conformer generation and neural inference.
+   - **Automatic VRAM Isolation**: Switching to the WSL2 engine automatically unloads any cached Windows GPU model and clears CUDA memory. Live GPU VRAM/temperature and host RAM telemetry are displayed in the top bar alongside **`Unload VRAM`** (`释放显存`) and **`Shutdown`** (`关闭服务`) controls.
+
+2. **Four Workbench Modules**
+   - **Encode & Explore**: Load presets, import `.csv`/`.smi`, or paste SMILES; live-render RDKit 2D structures while validating MW (`100–1,000 Da`), atom count (`≤ 100` incl. H), and MMFF94 force-field coverage; export 2,048-d `.npy`/`.csv` embeddings and inspect interactive **Cosine Similarity Heatmaps** & **2D PCA Chemical Space Plots**.
+   - **Train & Predict (`ZAORegressor` / `ZAOClassifier`)**: Import training CSVs or load the built-in **24-molecule ESOL aqueous solubility dataset**, run scaffold-grouped CV + Optuna hyperparameter & feature-block search (SVM + LightGBM ensemble), and predict new molecules from saved models.
+   - **Scaffold Split (`scaffold_groups`)**: Compare `generic` (carbon skeleton) vs `murcko` scaffolds, run `GroupKFold` or `GroupShuffleSplit`, inspect Top scaffold 2D structures & max cluster share, and export split CSVs.
+   - **System & Files**: Monitor dual-engine health, saved models, and `outputs/` artifacts.
+
+---
+
+## Live Usage Screenshots
+
+### 1. Real-Time Molecule Structure & Domain Validation
+![Molecule Encoding & Structure Preview](docs/screenshots/01-encode-preview.png)
+
+### 2. WSL2 `nvMolKit` Full-GPU Encoding & Chemical Space Visualization
+![WSL2 GPU Encoding Results & PCA](docs/screenshots/02-encode-results.png)
+
+### 3. Property Modeling & New Molecule Prediction (`ZAORegressor`)
+![Property Modeling & Prediction](docs/screenshots/03-train-predict.png)
+
+### 4. Scaffold Splitting & Leakage Check (`scaffold_groups`)
+![Scaffold Splitting Tool](docs/screenshots/04-scaffold-split.png)
+
+---
+
+## ZAO Panoramic Technical Architecture (2D + 3D)
+
+Self-contained, **100% offline-ready** interactive architecture explorers are included under [`docs/architecture/`](docs/architecture/) (supporting Light/Dark mode, `EN / 中文` language switching, and click-to-inspect tensor shapes & parameter counts):
+
+### 1. 2D Panoramic Architecture & Tensor Dataflow
+End-to-end flow from SMILES standardization, `nvMolKit`/RDKit 10-conformer generation, dual-branch `3D EGNN + 2D GIN`, 64-query pooling, and Boltzmann energy weighting to the 6-layer 2,048-d Ensemble Transformer (**90.47%** of all 222.7M parameters) and downstream workflows:
+
+![ZAO 2D Panoramic Architecture](docs/screenshots/05-architecture-2d-en.png)
+
+👉 Interactive offline file: [docs/architecture/zao_architecture_2d.html](docs/architecture/zao_architecture_2d.html)
+
+### 2. 3D Stereo Architecture 360° Orbit Demo
+3D model scaled by exact parameter counts, highlighting the 201.46M-parameter 6-layer backbone Transformer relative to the lightweight geometric encoders, complete with 3D signal-flow particles:
+
+![ZAO 3D Architecture 360 Orbit](docs/screenshots/06-architecture-3d-orbit-en.gif)
+
+👉 Interactive offline file (drag to orbit 360°, scroll to zoom, switch camera presets): [docs/architecture/zao_architecture_3d.html](docs/architecture/zao_architecture_3d.html)
+
+---
+
+## Capabilities, Boundaries & Limitations
+
+### 1. ZAO Model Physical & Scope Boundaries
+- **Strict Chemical Domain Filters** (ineligible molecules return `NaN`):
+  | Constraint | Allowed Range | Notes |
+  | :--- | :--- | :--- |
+  | **Molecular Weight** | `100 < MW < 1,000 Da` | Strictly open interval; small fragments, macrocyclic peptides, and large PROTACs are skipped |
+  | **Atom Count** | `≤ 100` (incl. explicit H) | Molecules exceeding 100 atoms cannot be embedded |
+  | **Force Field** | **MMFF94** parameters required | Organometallics, certain boronates, or exotic elements without MMFF94 params return `NaN` |
+  | **Conformer Energy** | `[-300, 3000] kcal/mol` | Molecules with failed embedding or out-of-range MMFF94 energies are rejected |
+  | **Standardization** | Parent fragment + neutralization | Different salt forms map to the same canonical molecule |
+- **Model Positioning**: ZAO is a **frozen small-molecule 4D representation foundation model**. It does **not** take 3D protein pockets (not a docking/co-folding model), does **not** generate molecules, and is not designed for end-to-end fine-tuning.
+- **Non-Bitwise Reproducibility on GPU**: `nvMolKit` GPU conformer generation is not bit-for-bit deterministic across runs. Always embed once and reuse `.npy` files when benchmarking downstream models.
+- **License**: `syntheticgestalt/zao` is released under **SG-TVAR-1.0** (internal technical verification & academic research only; no redistribution or commercial production without a commercial license).
+
+### 2. Desktop Workbench (v1) Scope vs. Full-Power Python Workflows
+> **Important**: The workbench preserves **100% of ZAO's representation accuracy**—it loads the full 223M-parameter FP32 checkpoint and uses the official WSL2 `nvMolKit` GPU conformer pipeline (using `batch_size=16` only bounds VRAM and has zero accuracy loss). For specialized large-scale research workflows, note these 5 v1 UI boundaries:
+
+| Dimension | Desktop Workbench (v1) | Native Python / `examples/` Recipes |
+| :--- | :--- | :--- |
+| **Library Scale** | Browser textarea/upload for **tens to a few thousand** molecules | Constant-memory `ZAOTransformer.stream()` for **100k–1M+ molecules** |
+| **Metrics & Probabilities** | Default `scoring`, class labels only | Custom `scoring="roc_auc"` / `"average_precision"` for imbalanced bioassays + `predict_proba` ranking |
+| **Rigorous Generalization** | Parity Plot shows in-sample fit (check CV scores for generalization) | Unseen-scaffold **Holdout test evaluation** ($R^2$/RMSE/Spearman/ROC-AUC) + `zao=True` vs `zao=False` **ablation** |
+| **Tuning Controls & Cache** | Core hyperparameters only | `timeout`, `random_state`, and disk `cache_dir` for reusing conformers & Mordred descriptors |
+| **Advanced Downstream** | Built-in `SVM + LightGBM` voting | **4D Scaffold-Hopping Virtual Screening**, custom time/assay `groups`, and multimodal feature concatenation |
+
+### 3. Hardware & Precision Configuration
+
+| Hardware | Recommended Route | Safe Defaults |
+| :--- | :--- | :--- |
+| **RTX 2080 8GB (Turing, CC 7.5) + 16GB RAM** | Windows for small sets; WSL2 `nvMolKit` for ≥1k molecules | `batch_size=16`, `chunk_size=200` (WSL2) / `500` (Win), `n_jobs=4` (FP32) |
+| **RTX 3090 / 4090 / A100 / H100 (CC ≥ 8.0, 24GB+)** | WSL2 / Linux native `zao[gpu]` | Native `bfloat16` enabled automatically; `batch_size=128–256`, `chunk_size=2000–10000` |
+
+---
+
+## Full-Power Recipes (`examples/`)
+
+1. **Constant-Memory Streaming Encoding for 100k–1M Libraries**:
+   ```bash
+   ~/zao-workspace/.venv/bin/python examples/stream_encode_library.py \
+     --input /mnt/c/path/to/library.smi \
+     --output-prefix /mnt/c/path/to/library_zao \
+     --backend gpu --batch-size 16 --chunk-size 200 --n-jobs 4
+   ```
+   *(See [examples/stream_encode_library.py](examples/stream_encode_library.py).)*
+
+2. **Rigorous Unseen-Scaffold Benchmark & Ablation (`zao=True` vs `zao=False`)**:
+   ```powershell
+   .\.venv\Scripts\python.exe examples\rigorous_benchmark_ablation.py `
+     --csv your_bioassay.csv --smiles-col smiles --target-col active `
+     --task classification --scoring roc_auc --n-trials 100 --timeout 600 `
+     --mordred --ablation --cache-dir .zao_cache `
+     --batch-size 16 --n-jobs 4 --save-model models\bioassay_full.joblib --save-preds outputs\holdout_preds.csv
+   ```
+   *(See [examples/rigorous_benchmark_ablation.py](examples/rigorous_benchmark_ablation.py).)*
+
+3. **4D Scaffold-Hopping Virtual Screening (Hit Expansion)**:
+   ```powershell
+   .\.venv\Scripts\python.exe examples\scaffold_hopping_screen.py `
+     --query "CC(=O)Oc1ccccc1C(=O)O" `
+     --library-npy library_zao.npy --library-index library_zao_index.csv `
+     --top-k 20 --output-csv outputs\scaffold_hopping_hits.csv
+   ```
+   *(See [examples/scaffold_hopping_screen.py](examples/scaffold_hopping_screen.py).)*
+
+4. **Multimodal Feature Concatenation**:
+   ```python
+   import numpy as np
+   from zao import ZAOTransformer
+
+   zao = ZAOTransformer(device="cuda", batch_size=16, chunk_size=200, n_jobs=4)
+   X_zao = zao.transform(smiles_list)            # (N, 2048)
+   X_multi = np.hstack([X_zao, X_protein_assay]) # Feed into XGBoost / CatBoost / PyTorch MLP
+   ```
+
+---
+
+## Quick Installation & Usage
+
+### 1. Accept Hugging Face Weights License
+Accept `SG-TVAR-1.0` on [syntheticgestalt/zao](https://huggingface.co/syntheticgestalt/zao), then authenticate locally:
+```powershell
+hf auth login
+```
+
+### 2. Windows Native Environment (Required)
+```powershell
+uv venv --python 3.12 .venv
+uv pip install --python .venv\Scripts\python.exe --torch-backend=cu128 torch zao
+uv pip install --python .venv\Scripts\python.exe -r requirements.txt
+```
+
+### 3. WSL2 Full-GPU Backend (Optional, Recommended for Large Libraries)
+```bash
+mkdir -p ~/zao-workspace
+uv venv --python 3.12 ~/zao-workspace/.venv
+uv pip install --python ~/zao-workspace/.venv/bin/python --torch-backend=cu128 torch "zao[gpu]"
+```
+
+### 4. Create Desktop Shortcut & Launch
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\create_shortcut.ps1
+```
+Double-click **`ZAO 分子工作台`** on your Desktop, or launch directly:
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn app.server:app --host 127.0.0.1 --port 8765
+```
+
+---
+
+## License & Attribution
+
+- The workbench UI, FastAPI backend, launcher, and example scripts in this repository are licensed under the **MIT License** ([LICENSE](LICENSE)).
+- This repository **does not** distribute the `zao` package or pretrained weights; [`syntheticgestalt/zao`](https://huggingface.co/syntheticgestalt/zao) remains the property of SyntheticGestalt and is governed by the **SG-TVAR-1.0** license.

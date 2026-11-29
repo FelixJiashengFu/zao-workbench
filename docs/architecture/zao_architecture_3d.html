@@ -131,22 +131,23 @@
     <header class="card header">
       <div>
         <div class="title-row">
-          <h1>ZAO 4D 分子基础模型 · 3D 立体技术架构图</h1>
-          <span class="pill">按真实参数量比例立体建模</span>
+          <h1 data-i18n="h1">ZAO 4D 分子基础模型 · 3D 立体技术架构图</h1>
+          <span class="pill" data-i18n="top_pill">按真实参数量比例立体建模</span>
         </div>
-        <p class="sub">鼠标左键拖拽 360° 旋转 · 滚轮缩放 · 点击任意 3D 模块查看张量与参数详情</p>
+        <p class="sub" data-i18n="sub">鼠标左键拖拽 360° 旋转 · 滚轮缩放 · 点击任意 3D 模块查看张量与参数详情</p>
       </div>
       <div class="controls">
-        <div class="seg" role="group" aria-label="视角预设">
-          <button type="button" class="cam-preset active" data-cam="iso">等轴测全景</button>
-          <button type="button" class="cam-preset" data-cam="front">正视数据流</button>
-          <button type="button" class="cam-preset" data-cam="top">俯视拓扑</button>
-          <button type="button" class="cam-preset" data-cam="hero">特写 6 层大底座</button>
+        <div class="seg" role="group" aria-label="Camera Presets">
+          <button type="button" class="cam-preset active" data-cam="iso" data-i18n="c_iso">等轴测全景</button>
+          <button type="button" class="cam-preset" data-cam="front" data-i18n="c_front">正视数据流</button>
+          <button type="button" class="cam-preset" data-cam="top" data-i18n="c_top">俯视拓扑</button>
+          <button type="button" class="cam-preset" data-cam="hero" data-i18n="c_hero">特写 6 层大底座</button>
         </div>
-        <label class="chk-pill"><input id="chk-autorotate" type="checkbox" /><span>自动旋转</span></label>
-        <label class="chk-pill"><input id="chk-particles" type="checkbox" checked /><span>信号粒子流</span></label>
-        <label class="chk-pill"><input id="chk-labels" type="checkbox" checked /><span>立体标注</span></label>
+        <label class="chk-pill"><input id="chk-autorotate" type="checkbox" /><span data-i18n="chk_rot">自动旋转</span></label>
+        <label class="chk-pill"><input id="chk-particles" type="checkbox" checked /><span data-i18n="chk_part">信号粒子流</span></label>
+        <label class="chk-pill"><input id="chk-labels" type="checkbox" checked /><span data-i18n="chk_lbl">立体标注</span></label>
         <button type="button" id="toggle-theme">切换暗色</button>
+        <button type="button" id="toggle-lang">EN</button>
       </div>
     </header>
 
@@ -164,16 +165,12 @@
           </div>
           <h2 id="d3-title" style="margin:0;font-size:14.5px;font-weight:600">6 层宽幅系综 Transformer</h2>
           <div id="d3-tensor" class="kv-box mono">(B, 10, 1024) → (B, 2048)</div>
-          <p id="d3-desc" style="margin:0;font-size:12px;color:var(--muted-foreground)">
-            ZAO 真正的参数主体：6 层超宽 Transformer（d_model=2048, FFN=4096, 8头），将玻尔兹曼加权后的 10 个构象聚合为单一 2,048 维 4D 向量。
-          </p>
-          <div id="d3-note" class="kv-box" style="color:var(--muted-foreground)">
-            源码：zao/model/ensemble_encoder.py · 权重占全模型 90% 以上
-          </div>
+          <p id="d3-desc" style="margin:0;font-size:12px;color:var(--muted-foreground)"></p>
+          <div id="d3-note" class="kv-box" style="color:var(--muted-foreground)"></div>
         </div>
 
         <div class="card" style="flex:1">
-          <div style="font-size:12px;font-weight:600;margin-bottom:6px">快速定位 3D 模块</div>
+          <div style="font-size:12px;font-weight:600;margin-bottom:6px" data-i18n="quick_jump">快速定位 3D 模块</div>
           <div id="module-jump-list" class="jump-list"></div>
         </div>
       </aside>
@@ -186,212 +183,110 @@
       const ctx = canvas.getContext("2d");
       const hoverPill = document.getElementById("hover-pill");
 
+      const UI_TEXT = {
+        zh: {
+          docTitle: "ZAO 4D 分子基础模型 · 3D 立体技术架构图",
+          h1: "ZAO 4D 分子基础模型 · 3D 立体技术架构图",
+          top_pill: "按真实参数量比例立体建模",
+          sub: "鼠标左键拖拽 360° 旋转 · 滚轮缩放 · 点击任意 3D 模块查看张量与参数详情",
+          c_iso: "等轴测全景", c_front: "正视数据流", c_top: "俯视拓扑", c_hero: "特写 6 层大底座",
+          chk_rot: "自动旋转", chk_part: "信号粒子流", chk_lbl: "立体标注",
+          theme_dark: "切换暗色", theme_light: "切换亮色", lang_btn: "EN",
+          quick_jump: "快速定位 3D 模块",
+        },
+        en: {
+          docTitle: "ZAO 4D Molecular Foundation Model · 3D Architecture",
+          h1: "ZAO 4D Molecular Foundation Model · 3D Architecture",
+          top_pill: "Scaled by Exact Parameter Counts",
+          sub: "Drag to orbit 360° · Scroll to zoom · Click any 3D block to inspect tensor shapes & parameters",
+          c_iso: "Isometric", c_front: "Front Flow", c_top: "Top Topology", c_hero: "6-Layer Backbone",
+          chk_rot: "Auto-Orbit", chk_part: "Signal Flow", chk_lbl: "3D Labels",
+          theme_dark: "Dark Mode", theme_light: "Light Mode", lang_btn: "中文",
+          quick_jump: "Quick Jump to 3D Module",
+        },
+      };
+
       const MODULES = [
         {
-          id: "smiles",
-          stage: "STAGE 0",
-          title: "SMILES 输入与标准化",
-          short: "SMILES 标准化",
-          params: "0 参数",
-          tensor: "SMILES → 规范分子 (100 < MW < 1000 Da)",
-          desc: "提取最大母核、去盐中和，过滤掉超出 100 原子（含氢）或缺少 MMFF94 参数的分子。",
-          note: "源码：zao/preprocess/standardize.py",
-          colorKey: "--chart-1",
-          center: [-430, 0, 0],
-          labelOffsetY: -44,
-          camFocus: [-360, 0, 0],
+          id: "smiles", stage: "STAGE 0", colorKey: "--chart-1", center: [-430, 0, 0], labelOffsetY: -44, camFocus: [-360, 0, 0],
           boxes: [{ x: -430, y: 0, z: 0, w: 64, h: 46, d: 64 }],
+          zh: { title: "SMILES 输入与标准化", short: "SMILES 标准化", params: "0 参数", tensor: "SMILES → 规范分子 (100 < MW < 1000 Da)", desc: "提取最大母核、去盐中和，过滤掉超出 100 原子（含氢）或缺少 MMFF94 参数的分子。", note: "源码：zao/preprocess/standardize.py" },
+          en: { title: "SMILES Standardization", short: "SMILES Prep", params: "0 params", tensor: "SMILES → canonical mol (100 < MW < 1000 Da)", desc: "Extracts parent fragment, neutralizes salts, and filters molecules >100 atoms (incl. H) or lacking MMFF94 params.", note: "Source: zao/preprocess/standardize.py" },
         },
         {
-          id: "prep",
-          stage: "STAGE 0",
-          title: "双路构象引擎 (nvMolKit / RDKit)",
-          short: "nvMolKit / RDKit",
-          params: "物理加速",
-          tensor: "ETKDGv3 + MMFF94 (1000步优化)",
-          desc: "WSL2/Linux 启用 NVIDIA nvMolKit 在 GPU 并行生成构象（~20x 加速）；Windows/macOS 自动回退 RDKit CPU 多线程。",
-          note: "源码：zao/preprocess/conformers.py",
-          colorKey: "--chart-1",
-          center: [-325, 0, 0],
-          labelOffsetY: -78,
-          camFocus: [-300, 0, 0],
-          boxes: [
-            { x: -325, y: -46, z: 0, w: 62, h: 34, d: 54 },
-            { x: -325, y: 46, z: 0, w: 62, h: 34, d: 54 },
-          ],
+          id: "prep", stage: "STAGE 0", colorKey: "--chart-1", center: [-325, 0, 0], labelOffsetY: -78, camFocus: [-300, 0, 0],
+          boxes: [{ x: -325, y: -46, z: 0, w: 62, h: 34, d: 54 }, { x: -325, y: 46, z: 0, w: 62, h: 34, d: 54 }],
+          zh: { title: "双路构象引擎 (nvMolKit / RDKit)", short: "nvMolKit / RDKit", params: "物理加速", tensor: "ETKDGv3 + MMFF94 (1000步优化)", desc: "WSL2/Linux 启用 NVIDIA nvMolKit 在 GPU 并行生成构象（~20x 加速）；Windows/macOS 自动回退 RDKit CPU 多线程。", note: "源码：zao/preprocess/conformers.py" },
+          en: { title: "Dual Conformer Engine (nvMolKit / RDKit)", short: "nvMolKit / RDKit", params: "Physics Engine", tensor: "ETKDGv3 + MMFF94 (1000 steps)", desc: "Uses NVIDIA nvMolKit on GPU in WSL2/Linux (~20x speedup) or multi-threaded RDKit CPU fallback on Windows/macOS.", note: "Source: zao/preprocess/conformers.py" },
         },
         {
-          id: "confs",
-          stage: "STAGE 0",
-          title: "10 个 3D 构象系综叠层",
-          short: "10× 3D 构象系综",
-          params: "K = 10 构象",
-          tensor: "(B·10, 100, 7+9) + coords(3) + energy(1)",
-          desc: "同一分子不同构象重原子 RMSD 平均 1.81 Å。10 张构象层按 MMFF94 能量由低到高排列并计算局部手性、键角与二面角统计。",
-          note: "源码：zao/preprocess/features.py",
-          colorKey: "--chart-1",
-          center: [-215, 0, 0],
-          labelOffsetY: -60,
-          camFocus: [-200, 0, 0],
-          boxes: Array.from({ length: 10 }, (_, k) => ({
-            x: -215,
-            y: 0,
-            z: (k - 4.5) * 17,
-            w: 56,
-            h: 80,
-            d: 6,
-          })),
+          id: "confs", stage: "STAGE 0", colorKey: "--chart-1", center: [-215, 0, 0], labelOffsetY: -60, camFocus: [-200, 0, 0],
+          boxes: Array.from({ length: 10 }, (_, k) => ({ x: -215, y: 0, z: (k - 4.5) * 17, w: 56, h: 80, d: 6 })),
+          zh: { title: "10 个 3D 构象系综叠层", short: "10× 3D 构象系综", params: "K = 10 构象", tensor: "(B·10, 100, 7+9) + coords(3) + energy(1)", desc: "同一分子不同构象重原子 RMSD 平均 1.81 Å。10 张构象层按 MMFF94 能量由低到高排列并计算局部几何统计。", note: "源码：zao/preprocess/features.py" },
+          en: { title: "10-Conformer 3D Ensemble Stack", short: "10× 3D Conformers", params: "K = 10 poses", tensor: "(B·10, 100, 7+9) + coords(3) + energy(1)", desc: "Heavy-atom RMSD across conformers averages 1.81 Å. 10 conformer plates are sorted by MMFF94 energy with local 3D geometry.", note: "Source: zao/preprocess/features.py" },
         },
         {
-          id: "egnn",
-          stage: "STAGE 1",
-          title: "3D 分支：3 层 EGNN",
-          short: "3层 3D EGNN",
-          params: "2.48M (1.11%)",
-          tensor: "(B·10, 100, 16+3) → h_out(256)",
-          desc: "3 层 E(n)-等变图神经网络（k=16 近邻，5 类化学键边），直接读取 3D 原子坐标与局部几何，保持旋转平移等变性。",
-          note: "源码：zao/model/conformer_encoder.py",
-          colorKey: "--chart-2",
-          center: [-95, -52, 0],
-          labelOffsetY: -44,
-          camFocus: [-95, -20, 0],
+          id: "egnn", stage: "STAGE 1", colorKey: "--chart-2", center: [-95, -52, 0], labelOffsetY: -66, camFocus: [-95, -20, 0],
           boxes: [0, 1, 2].map((l) => ({ x: -120 + l * 26, y: -52, z: 0, w: 20, h: 52, d: 62 })),
+          zh: { title: "3D 分支：3 层 EGNN", short: "3层 3D EGNN", params: "2.48M (1.11%)", tensor: "(B·10, 100, 16+3) → h_out(256)", desc: "3 层 E(n)-等变图神经网络（k=16 近邻，5 类化学键边），直接读取 3D 原子坐标与局部几何，保持旋转平移等变性。", note: "源码：zao/model/conformer_encoder.py" },
+          en: { title: "3D Branch: 3-Layer EGNN", short: "3L 3D EGNN", params: "2.48M (1.11%)", tensor: "(B·10, 100, 16+3) → h_out(256)", desc: "3-layer E(n)-equivariant GNN (k=16 nearest neighbors, 5 bond-type edges) encoding 3D coords and local geometry.", note: "Source: zao/model/conformer_encoder.py" },
         },
         {
-          id: "gin",
-          stage: "STAGE 1",
-          title: "2D 分支：3 层 GIN",
-          short: "3层 2D GIN",
-          params: "0.47M (0.21%)",
-          tensor: "(B, 100, 7) → 广播至 (B·10, 100, 256)",
-          desc: "3 层带化学键嵌入的图同构网络，每个分子只算一次并广播给 10 个构象，补充精确的 2D 共价键拓扑信息。",
-          note: "源码：zao/model/mol_graph_encoder.py",
-          colorKey: "--chart-5",
-          center: [-95, 58, 0],
-          labelOffsetY: 42,
-          camFocus: [-95, 20, 0],
+          id: "gin", stage: "STAGE 1", colorKey: "--chart-5", center: [-95, 58, 0], labelOffsetY: 42, camFocus: [-95, 20, 0],
           boxes: [0, 1, 2].map((l) => ({ x: -120 + l * 26, y: 58, z: 0, w: 18, h: 34, d: 42 })),
+          zh: { title: "2D 分支：3 层 GIN", short: "3层 2D GIN", params: "0.47M (0.21%)", tensor: "(B, 100, 7) → 广播至 (B·10, 100, 256)", desc: "3 层带化学键嵌入的图同构网络，每个分子只算一次并广播给 10 个构象，补充精确的 2D 共价键拓扑信息。", note: "源码：zao/model/mol_graph_encoder.py" },
+          en: { title: "2D Branch: 3-Layer GIN", short: "3L 2D GIN", params: "0.47M (0.21%)", tensor: "(B, 100, 7) → broadcast (B·10, 100, 256)", desc: "3-layer Graph Isomorphism Network with bond embeddings; runs once per molecule and broadcasts to all 10 conformers.", note: "Source: zao/model/mol_graph_encoder.py" },
         },
         {
-          id: "queries",
-          stage: "STAGE 1",
-          title: "64-Query 子结构交叉注意力",
-          short: "64-Query 池化",
-          params: "0.42M (0.19%)",
-          tensor: "3D+2D → 64× 子结构(1024) + 质心距离(64×64)",
-          desc: "64 个正交可学习 Query 从原子特征中汇聚药效团级子结构，并同步计算子结构 3D 质心间距矩阵。",
-          note: "源码：zao/model/conformer_encoder.py",
-          colorKey: "--chart-2",
-          center: [-12, 0, 0],
-          labelOffsetY: -64,
-          camFocus: [-10, 0, 0],
+          id: "queries", stage: "STAGE 1", colorKey: "--chart-2", center: [-12, 0, 0], labelOffsetY: -64, camFocus: [-10, 0, 0],
           boxes: [{ x: -12, y: 0, z: 0, w: 34, h: 86, d: 70 }],
+          zh: { title: "64-Query 子结构交叉注意力", short: "64-Query 池化", params: "0.42M (0.19%)", tensor: "3D+2D → 64× 子结构(1024) + 质心距离(64×64)", desc: "64 个正交可学习 Query 从原子特征中汇聚药效团级子结构，并同步计算子结构 3D 质心间距矩阵。", note: "源码：zao/model/conformer_encoder.py" },
+          en: { title: "64-Query Cross-Attention Pooling", short: "64-Query Pool", params: "0.42M (0.19%)", tensor: "3D+2D → 64× sub(1024) + dist(64×64)", desc: "64 orthogonal learned queries pool 3D+2D atom features into pharmacophore substructures and 3D centroid distances.", note: "Source: zao/model/conformer_encoder.py" },
         },
         {
-          id: "conf_tx",
-          stage: "STAGE 1",
-          title: "3 层 RBF 距离 Transformer",
-          short: "RBF Transformer (1024-d)",
-          params: "15.76M (7.08%)",
-          tensor: "(B·10, 64, 1024) → (B, 10, 1024)",
-          desc: "利用 16 中心高斯 RBF 把子结构 3D 空间距离转化为注意力偏置，经 3 层 Transformer 编码为 1,024 维单构象向量。",
-          note: "源码：zao/model/conformer_encoder.py",
-          colorKey: "--chart-2",
-          center: [66, 0, 0],
-          labelOffsetY: 72,
-          camFocus: [60, 0, 0],
+          id: "conf_tx", stage: "STAGE 1", colorKey: "--chart-2", center: [66, 0, 0], labelOffsetY: 72, camFocus: [60, 0, 0],
           boxes: [0, 1, 2].map((l) => ({ x: 40 + l * 26, y: 0, z: 0, w: 20, h: 96, d: 82 })),
+          zh: { title: "3 层 RBF 距离 Transformer", short: "RBF Transformer (1024-d)", params: "15.76M (7.08%)", tensor: "(B·10, 64, 1024) → (B, 10, 1024)", desc: "利用 16 中心高斯 RBF 把子结构 3D 空间距离转化为注意力偏置，经 3 层 Transformer 编码为 1,024 维单构象向量。", note: "源码：zao/model/conformer_encoder.py" },
+          en: { title: "3-Layer RBF Distance Transformer", short: "RBF Transformer (1024-d)", params: "15.76M (7.08%)", tensor: "(B·10, 64, 1024) → (B, 10, 1024)", desc: "16 Gaussian RBF centers inject 3D substructure distance bias into a 3-layer Transformer producing 1,024-d pose vectors.", note: "Source: zao/model/conformer_encoder.py" },
         },
         {
-          id: "boltzmann",
-          stage: "STAGE 2",
-          title: "玻尔兹曼能量门控",
-          short: "玻尔兹曼加权",
-          params: "物理公式 (T=1.0)",
-          tensor: "w = softmax(-(E - E_min)/T) × 10",
-          desc: "按构象的 MMFF94 相对能量做指数加权，让物理上占主导的低能优势构象决定最终分子表征。",
-          note: "源码：zao/model/zao.py",
-          colorKey: "--chart-3",
-          center: [134, 0, 0],
-          labelOffsetY: -74,
-          camFocus: [140, 0, 0],
+          id: "boltzmann", stage: "STAGE 2", colorKey: "--chart-3", center: [134, 0, 0], labelOffsetY: -74, camFocus: [140, 0, 0],
           boxes: [{ x: 134, y: 0, z: 0, w: 26, h: 108, d: 90 }],
+          zh: { title: "玻尔兹曼能量门控", short: "玻尔兹曼加权", params: "物理公式 (T=1.0)", tensor: "w = softmax(-(E - E_min)/T) × 10", desc: "按构象的 MMFF94 相对能量做指数加权，让物理上占主导的低能优势构象决定最终分子表征。", note: "源码：zao/model/zao.py" },
+          en: { title: "Boltzmann Energy Gate", short: "Boltzmann Gate", params: "Physics Prior", tensor: "w = softmax(-(E - E_min)/T) × 10", desc: "Exponentially weights each conformer by its relative MMFF94 energy so low-energy populated states dominate.", note: "Source: zao/model/zao.py" },
         },
         {
-          id: "ensemble_tx",
-          stage: "STAGE 2",
-          title: "6 层宽幅系综 Transformer",
-          short: "6层主干 Transformer ★",
-          params: "201.46M (90.47%)",
-          tensor: "(B, 10, 1024) → (B, 2048)",
-          desc: "ZAO 真正的参数主体：6 层超宽 Transformer（d_model=2048, FFN=4096, 8头），将玻尔兹曼加权后的 10 个构象聚合为单一 2,048 维 4D 向量。",
-          note: "源码：zao/model/ensemble_encoder.py · 权重占全模型 90% 以上",
-          colorKey: "--chart-3",
-          center: [248, 0, 0],
-          labelOffsetY: -98,
-          camFocus: [248, 0, 0],
+          id: "ensemble_tx", stage: "STAGE 2", colorKey: "--chart-3", center: [248, 0, 0], labelOffsetY: -98, camFocus: [248, 0, 0],
           boxes: [0, 1, 2, 3, 4, 5].map((l) => ({ x: 184 + l * 26, y: 0, z: 0, w: 20, h: 156, d: 132 })),
+          zh: { title: "6 层宽幅系综 Transformer", short: "6层主干 Transformer ★", params: "201.46M (90.47%)", tensor: "(B, 10, 1024) → (B, 2048)", desc: "ZAO 真正的参数主体：6 层超宽 Transformer（d_model=2048, FFN=4096, 8头），将玻尔兹曼加权后的 10 个构象聚合为单一 2,048 维 4D 向量。", note: "源码：zao/model/ensemble_encoder.py · 权重占全模型 90% 以上" },
+          en: { title: "6-Layer Wide Ensemble Transformer", short: "6L Backbone Transformer ★", params: "201.46M (90.47%)", tensor: "(B, 10, 1024) → (B, 2048)", desc: "The main parameter core of ZAO: 6 wide Post-Norm Transformer layers (d=2048, FFN=4096, 8 heads) aggregating 10 poses into 2,048-d.", note: "Source: zao/model/ensemble_encoder.py · >90% of model params" },
         },
         {
-          id: "emb_out",
-          stage: "STAGE 2",
-          title: "2,048 维 4D 表征输出",
-          short: "2048-d 4D 向量",
-          params: "冻结特征向量",
-          tensor: "(B, 2048) float32",
-          desc: "直接导出 .npy / .csv，或喂给下游预测器与 4D 虚拟筛选引擎。",
-          note: "源码：zao/transformers/zao.py",
-          colorKey: "--primary",
-          center: [364, 0, 0],
-          labelOffsetY: 72,
-          camFocus: [350, 0, 0],
+          id: "emb_out", stage: "STAGE 2", colorKey: "--primary", center: [364, 0, 0], labelOffsetY: 72, camFocus: [350, 0, 0],
           boxes: [{ x: 364, y: 0, z: 0, w: 34, h: 92, d: 92 }],
+          zh: { title: "2,048 维 4D 表征输出", short: "2048-d 4D 向量", params: "冻结特征向量", tensor: "(B, 2048) float32", desc: "直接导出 .npy / .csv，或喂给下游预测器与 4D 虚拟筛选引擎。", note: "源码：zao/transformers/zao.py" },
+          en: { title: "2,048-d 4D Molecular Embedding", short: "2048-d 4D Vector", params: "Frozen Features", tensor: "(B, 2048) float32", desc: "Exported as .npy / .csv or passed directly to downstream estimators and 4D virtual screening.", note: "Source: zao/transformers/zao.py" },
         },
         {
-          id: "downstream",
-          stage: "STAGE 3",
-          title: "下游应用生态 (预测 / 筛选 / 多模态)",
-          short: "下游建模与虚拟筛选",
-          params: "SVM + LightGBM",
-          tensor: "2048-d + 9组经典描述符 → ADMET / 骨架跃迁 / DTI",
-          desc: "1) ZAORegressor/Classifier（Optuna + 骨架CV + SVM/LightGBM）；2) 4D 骨架跃迁虚拟筛选；3) 拼接 ESM-2 等做多模态建模。",
-          note: "源码：zao/predictors/estimator.py & examples/",
-          colorKey: "--chart-4",
-          center: [460, 0, 0],
-          labelOffsetY: -102,
-          camFocus: [410, 0, 0],
-          boxes: [
-            { x: 460, y: -64, z: 0, w: 54, h: 40, d: 60 },
-            { x: 460, y: 0, z: 0, w: 54, h: 40, d: 60 },
-            { x: 460, y: 64, z: 0, w: 54, h: 40, d: 60 },
-          ],
+          id: "downstream", stage: "STAGE 3", colorKey: "--chart-4", center: [460, 0, 0], labelOffsetY: -102, camFocus: [410, 0, 0],
+          boxes: [{ x: 460, y: -64, z: 0, w: 54, h: 40, d: 60 }, { x: 460, y: 0, z: 0, w: 54, h: 40, d: 60 }, { x: 460, y: 64, z: 0, w: 54, h: 40, d: 60 }],
+          zh: { title: "下游应用生态 (预测 / 筛选 / 多模态)", short: "下游建模与虚拟筛选", params: "SVM + LightGBM", tensor: "2048-d + 9组经典描述符 → ADMET / 骨架跃迁 / DTI", desc: "1) ZAORegressor/Classifier（Optuna + 骨架CV + SVM/LightGBM）；2) 4D 骨架跃迁虚拟筛选；3) 拼接 ESM-2 等做多模态建模。", note: "源码：zao/predictors/estimator.py & examples/" },
+          en: { title: "Downstream Ecosystem (Predict / Screen / Multimodal)", short: "Downstream & Screening", params: "SVM + LightGBM", tensor: "2048-d + 9 classical blocks → ADMET / Hopping / DTI", desc: "1) ZAORegressor/Classifier (Optuna + scaffold CV + SVM/LGB); 2) 4D scaffold-hopping screen; 3) Multimodal concat (e.g. ESM-2).", note: "Source: zao/predictors/estimator.py & examples/" },
         },
       ];
 
       const CONDUITS = [
-        [[-430, 0, 0], [-325, -46, 0]],
-        [[-430, 0, 0], [-325, 46, 0]],
-        [[-325, -46, 0], [-215, 0, 0]],
-        [[-325, 46, 0], [-215, 0, 0]],
-        [[-215, 0, 0], [-95, -52, 0]],
-        [[-215, 0, 0], [-95, 58, 0]],
-        [[-95, -52, 0], [-12, 0, 0]],
-        [[-95, 58, 0], [-12, 0, 0]],
-        [[-12, 0, 0], [66, 0, 0]],
-        [[66, 0, 0], [134, 0, 0]],
-        [[134, 0, 0], [248, 0, 0]],
-        [[248, 0, 0], [364, 0, 0]],
-        [[364, 0, 0], [460, -64, 0]],
-        [[364, 0, 0], [460, 0, 0]],
-        [[364, 0, 0], [460, 64, 0]],
+        [[-430, 0, 0], [-325, -46, 0]], [[-430, 0, 0], [-325, 46, 0]],
+        [[-325, -46, 0], [-215, 0, 0]], [[-325, 46, 0], [-215, 0, 0]],
+        [[-215, 0, 0], [-95, -52, 0]], [[-215, 0, 0], [-95, 58, 0]],
+        [[-95, -52, 0], [-12, 0, 0]], [[-95, 58, 0], [-12, 0, 0]],
+        [[-12, 0, 0], [66, 0, 0]], [[66, 0, 0], [134, 0, 0]],
+        [[134, 0, 0], [248, 0, 0]], [[248, 0, 0], [364, 0, 0]],
+        [[364, 0, 0], [460, -64, 0]], [[364, 0, 0], [460, 0, 0]], [[364, 0, 0], [460, 64, 0]],
       ];
 
-      const particles = CONDUITS.map((seg, i) => ({
-        seg,
-        t: (i * 0.19) % 1,
-        speed: 0.0075 + (i % 3) * 0.0015,
-      }));
-
+      const particles = CONDUITS.map((seg, i) => ({ seg, t: (i * 0.19) % 1, speed: 0.0075 + (i % 3) * 0.0015 }));
+      let currentLang = new URLSearchParams(window.location.search).get("lang") === "en" ? "en" : "zh";
       let cam = { yaw: -0.46, pitch: 0.32, dist: 1090, targetX: 15, targetY: -8 };
       let targetCam = { ...cam };
       let selectedId = "ensemble_tx";
@@ -405,26 +300,70 @@
         const st = getComputedStyle(document.documentElement);
         const get = (v, fb) => st.getPropertyValue(v).trim() || fb;
         return {
-          bg: get("--background", "#f6f8fa"),
-          card: get("--card", "#ffffff"),
-          border: get("--border", "#dde3ea"),
-          fg: get("--foreground", "#111827"),
-          muted: get("--muted-foreground", "#556275"),
-          primary: get("--primary", "#0f766e"),
-          "--chart-1": get("--chart-1", "#0284c7"),
-          "--chart-2": get("--chart-2", "#0f766e"),
-          "--chart-3": get("--chart-3", "#7c3aed"),
-          "--chart-4": get("--chart-4", "#d97706"),
-          "--chart-5": get("--chart-5", "#059669"),
-          "--primary": get("--primary", "#0f766e"),
+          bg: get("--background", "#f6f8fa"), card: get("--card", "#ffffff"), border: get("--border", "#dde3ea"),
+          fg: get("--foreground", "#111827"), muted: get("--muted-foreground", "#556275"), primary: get("--primary", "#0f766e"),
+          "--chart-1": get("--chart-1", "#0284c7"), "--chart-2": get("--chart-2", "#0f766e"), "--chart-3": get("--chart-3", "#7c3aed"),
+          "--chart-4": get("--chart-4", "#d97706"), "--chart-5": get("--chart-5", "#059669"), "--primary": get("--primary", "#0f766e"),
         };
       }
       let theme = getThemeColors();
 
+      function renderJumpList() {
+        const jumpList = document.getElementById("module-jump-list");
+        jumpList.innerHTML = MODULES.map((m) => {
+          const loc = m[currentLang];
+          return `<button type="button" class="jump-btn${m.id === selectedId ? " active" : ""}" data-id="${m.id}"><span>${loc.short}</span><span class="mono" style="font-size:11px;opacity:0.8">${loc.params.split(" ")[0]}</span></button>`;
+        }).join("");
+        jumpList.querySelectorAll(".jump-btn").forEach((b) => {
+          b.addEventListener("click", () => selectModule(b.dataset.id, true));
+        });
+      }
+
+      function selectModule(id, focusCamera = false) {
+        const mod = MODULES.find((m) => m.id === id);
+        if (!mod) return;
+        selectedId = id;
+        const loc = mod[currentLang];
+        document.getElementById("d3-stage").textContent = mod.stage;
+        document.getElementById("d3-title").textContent = loc.title;
+        document.getElementById("d3-params").textContent = loc.params;
+        document.getElementById("d3-tensor").textContent = loc.tensor;
+        document.getElementById("d3-desc").textContent = loc.desc;
+        document.getElementById("d3-note").textContent = loc.note;
+        renderJumpList();
+        if (focusCamera) {
+          targetCam.targetX = mod.camFocus[0];
+          targetCam.targetY = mod.camFocus[1];
+        }
+      }
+
+      function applyLang(lang) {
+        currentLang = lang === "en" ? "en" : "zh";
+        document.documentElement.lang = currentLang === "en" ? "en" : "zh-CN";
+        const dict = UI_TEXT[currentLang];
+        document.title = dict.docTitle;
+        document.querySelectorAll("[data-i18n]").forEach((el) => {
+          const k = el.getAttribute("data-i18n");
+          if (dict[k] !== undefined) el.textContent = dict[k];
+        });
+        document.getElementById("toggle-lang").textContent = dict.lang_btn;
+        const isDark = document.documentElement.classList.contains("dark");
+        document.getElementById("toggle-theme").textContent = isDark ? dict.theme_light : dict.theme_dark;
+        selectModule(selectedId, false);
+        drawFrame(false);
+      }
+      window.__setLang = applyLang;
+
       document.getElementById("toggle-theme").addEventListener("click", () => {
         const isDark = document.documentElement.classList.toggle("dark");
-        document.getElementById("toggle-theme").textContent = isDark ? "切换亮色" : "切换暗色";
+        const dict = UI_TEXT[currentLang];
+        document.getElementById("toggle-theme").textContent = isDark ? dict.theme_light : dict.theme_dark;
         theme = getThemeColors();
+        drawFrame(false);
+      });
+
+      document.getElementById("toggle-lang").addEventListener("click", () => {
+        applyLang(currentLang === "zh" ? "en" : "zh");
       });
 
       function hexToRgba(color, alpha) {
@@ -450,54 +389,15 @@
       }
 
       function project(px, py, pz, width, height) {
-        const x = px - cam.targetX;
-        const y = py - cam.targetY;
-        const z = pz;
-        const cy = Math.cos(cam.yaw);
-        const sy = Math.sin(cam.yaw);
-        const cp = Math.cos(cam.pitch);
-        const sp = Math.sin(cam.pitch);
-
-        const x1 = x * cy - z * sy;
-        const z1 = x * sy + z * cy;
-        const y2 = y * cp - z1 * sp;
-        const z2 = y * sp + z1 * cp;
-
-        const fov = 780;
-        const depth = cam.dist + z2;
+        const x = px - cam.targetX, y = py - cam.targetY, z = pz;
+        const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw), cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+        const x1 = x * cy - z * sy, z1 = x * sy + z * cy;
+        const y2 = y * cp - z1 * sp, z2 = y * sp + z1 * cp;
+        const fov = 780, depth = cam.dist + z2;
         if (depth < 80) return null;
         const scale = fov / depth;
         return { x: width * 0.5 + x1 * scale, y: height * 0.5 + y2 * scale, z: depth, scale };
       }
-
-      function selectModule(id, focusCamera = false) {
-        const mod = MODULES.find((m) => m.id === id);
-        if (!mod) return;
-        selectedId = id;
-        document.getElementById("d3-stage").textContent = mod.stage;
-        document.getElementById("d3-title").textContent = mod.title;
-        document.getElementById("d3-params").textContent = mod.params;
-        document.getElementById("d3-tensor").textContent = mod.tensor;
-        document.getElementById("d3-desc").textContent = mod.desc;
-        document.getElementById("d3-note").textContent = mod.note;
-
-        document.querySelectorAll(".jump-btn").forEach((b) => {
-          b.className = b.dataset.id === id ? "jump-btn active" : "jump-btn";
-        });
-        if (focusCamera) {
-          targetCam.targetX = mod.camFocus[0];
-          targetCam.targetY = mod.camFocus[1];
-        }
-      }
-
-      const jumpList = document.getElementById("module-jump-list");
-      jumpList.innerHTML = MODULES.map(
-        (m) => `<button type="button" class="jump-btn" data-id="${m.id}"><span>${m.short}</span><span class="mono" style="font-size:11px;opacity:0.8">${m.params.split(" ")[0]}</span></button>`
-      ).join("");
-      jumpList.querySelectorAll(".jump-btn").forEach((b) => {
-        b.addEventListener("click", () => selectModule(b.dataset.id, true));
-      });
-      selectModule("ensemble_tx", false);
 
       const CAM_PRESETS = {
         iso: { yaw: -0.46, pitch: 0.32, dist: 1090, targetX: 15, targetY: -8 },
@@ -524,141 +424,89 @@
 
       function drawFrame(advanceParticles = true) {
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        const w = canvas.width / dpr;
-        const h = canvas.height / dpr;
-
+        const w = canvas.width / dpr, h = canvas.height / dpr;
         ctx.save();
         ctx.scale(dpr, dpr);
         ctx.clearRect(0, 0, w, h);
 
-        // Floor grid
         ctx.strokeStyle = hexToRgba(theme.border, 0.55);
         ctx.lineWidth = 1;
         for (let gx = -460; gx <= 480; gx += 94) {
-          const p1 = project(gx, 130, -140, w, h);
-          const p2 = project(gx, 130, 140, w, h);
-          if (p1 && p2) {
-            ctx.beginPath();
-            ctx.moveTo(p1.x, p1.y);
-            ctx.lineTo(p2.x, p2.y);
-            ctx.stroke();
-          }
+          const p1 = project(gx, 130, -140, w, h), p2 = project(gx, 130, 140, w, h);
+          if (p1 && p2) { ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.stroke(); }
         }
         for (let gz = -140; gz <= 140; gz += 70) {
-          const p1 = project(-460, 130, gz, w, h);
-          const p2 = project(480, 130, gz, w, h);
-          if (p1 && p2) {
-            ctx.beginPath();
-            ctx.moveTo(p1.x, p1.y);
-            ctx.lineTo(p2.x, p2.y);
-            ctx.stroke();
-          }
+          const p1 = project(-460, 130, gz, w, h), p2 = project(480, 130, gz, w, h);
+          if (p1 && p2) { ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.stroke(); }
         }
 
-        // Conduits
         ctx.strokeStyle = hexToRgba(theme.muted, 0.55);
         ctx.lineWidth = 1.6;
         CONDUITS.forEach(([a, b]) => {
-          const pa = project(a[0], a[1], a[2], w, h);
-          const pb = project(b[0], b[1], b[2], w, h);
-          if (pa && pb) {
-            ctx.beginPath();
-            ctx.moveTo(pa.x, pa.y);
-            ctx.lineTo(pb.x, pb.y);
-            ctx.stroke();
-          }
+          const pa = project(a[0], a[1], a[2], w, h), pb = project(b[0], b[1], b[2], w, h);
+          if (pa && pb) { ctx.beginPath(); ctx.moveTo(pa.x, pa.y); ctx.lineTo(pb.x, pb.y); ctx.stroke(); }
         });
 
-        const faces = [];
-        const newHits = [];
-
+        const faces = [], newHits = [];
         MODULES.forEach((mod) => {
           const baseColor = theme[mod.colorKey] || theme.primary;
-          const isSel = mod.id === selectedId;
-          const isHov = mod.id === hoveredId;
-
+          const isSel = mod.id === selectedId, isHov = mod.id === hoveredId;
           let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, avgZ = 0, ptsCount = 0;
 
           mod.boxes.forEach((b, boxIdx) => {
             const hw = b.w / 2, hh = b.h / 2, hd = b.d / 2;
             const corners3d = [
-              [b.x - hw, b.y - hh, b.z - hd],
-              [b.x + hw, b.y - hh, b.z - hd],
-              [b.x + hw, b.y + hh, b.z - hd],
-              [b.x - hw, b.y + hh, b.z - hd],
-              [b.x - hw, b.y - hh, b.z + hd],
-              [b.x + hw, b.y - hh, b.z + hd],
-              [b.x + hw, b.y + hh, b.z + hd],
-              [b.x - hw, b.y + hh, b.z + hd],
+              [b.x - hw, b.y - hh, b.z - hd], [b.x + hw, b.y - hh, b.z - hd],
+              [b.x + hw, b.y + hh, b.z - hd], [b.x - hw, b.y + hh, b.z - hd],
+              [b.x - hw, b.y - hh, b.z + hd], [b.x + hw, b.y - hh, b.z + hd],
+              [b.x + hw, b.y + hh, b.z + hd], [b.x - hw, b.y + hh, b.z + hd],
             ];
             const pts = corners3d.map((c) => project(c[0], c[1], c[2], w, h));
             if (pts.some((p) => !p)) return;
-
             pts.forEach((p) => {
-              if (p.x < minX) minX = p.x;
-              if (p.x > maxX) maxX = p.x;
-              if (p.y < minY) minY = p.y;
-              if (p.y > maxY) maxY = p.y;
-              avgZ += p.z;
-              ptsCount++;
+              if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
+              if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y;
+              avgZ += p.z; ptsCount++;
             });
 
             const boltzBoost = mod.id === "confs" ? 0.32 - boxIdx * 0.02 : isSel ? 0.36 : isHov ? 0.30 : 0.21;
-            const boxFaces = [
-              { idx: [0, 1, 2, 3], shade: 0.92 },
-              { idx: [4, 5, 6, 7], shade: 1.06 },
-              { idx: [0, 1, 5, 4], shade: 1.15 },
-              { idx: [2, 3, 7, 6], shade: 0.72 },
-              { idx: [1, 2, 6, 5], shade: 0.85 },
-              { idx: [0, 3, 7, 4], shade: 0.80 },
-            ];
-            boxFaces.forEach((f) => {
+            [
+              { idx: [0, 1, 2, 3], shade: 0.92 }, { idx: [4, 5, 6, 7], shade: 1.06 },
+              { idx: [0, 1, 5, 4], shade: 1.15 }, { idx: [2, 3, 7, 6], shade: 0.72 },
+              { idx: [1, 2, 6, 5], shade: 0.85 }, { idx: [0, 3, 7, 4], shade: 0.80 },
+            ].forEach((f) => {
               const fPts = f.idx.map((i) => pts[i]);
-              const fz = fPts.reduce((s, p) => s + p.z, 0) / 4;
               faces.push({
                 pts: fPts,
-                z: fz,
+                z: fPts.reduce((s, p) => s + p.z, 0) / 4,
                 fill: hexToRgba(shadeHex(baseColor, f.shade), boltzBoost),
                 stroke: isSel ? theme.fg : isHov ? baseColor : hexToRgba(baseColor, 0.85),
                 lineWidth: isSel ? 1.8 : isHov ? 1.5 : 1.0,
               });
             });
           });
-
           if (ptsCount > 0) newHits.push({ id: mod.id, minX, maxX, minY, maxY, z: avgZ / ptsCount });
         });
 
         hitBoxes = newHits;
         faces.sort((a, b) => b.z - a.z);
-
         faces.forEach((f) => {
           ctx.beginPath();
           ctx.moveTo(f.pts[0].x, f.pts[0].y);
           for (let i = 1; i < f.pts.length; i++) ctx.lineTo(f.pts[i].x, f.pts[i].y);
           ctx.closePath();
-          ctx.fillStyle = f.fill;
-          ctx.fill();
-          ctx.strokeStyle = f.stroke;
-          ctx.lineWidth = f.lineWidth;
-          ctx.stroke();
+          ctx.fillStyle = f.fill; ctx.fill();
+          ctx.strokeStyle = f.stroke; ctx.lineWidth = f.lineWidth; ctx.stroke();
         });
 
         if (document.getElementById("chk-particles").checked) {
           particles.forEach((pt) => {
             if (advanceParticles) pt.t = (pt.t + pt.speed) % 1;
             const [a, b] = pt.seg;
-            const p = project(
-              a[0] + (b[0] - a[0]) * pt.t,
-              a[1] + (b[1] - a[1]) * pt.t,
-              a[2] + (b[2] - a[2]) * pt.t,
-              w,
-              h
-            );
+            const p = project(a[0] + (b[0] - a[0]) * pt.t, a[1] + (b[1] - a[1]) * pt.t, a[2] + (b[2] - a[2]) * pt.t, w, h);
             if (p) {
-              ctx.beginPath();
-              ctx.arc(p.x, p.y, Math.max(2.8, 4.4 * p.scale), 0, Math.PI * 2);
-              ctx.fillStyle = theme.primary;
-              ctx.fill();
+              ctx.beginPath(); ctx.arc(p.x, p.y, Math.max(2.8, 4.4 * p.scale), 0, Math.PI * 2);
+              ctx.fillStyle = theme.primary; ctx.fill();
             }
           });
         }
@@ -671,24 +519,26 @@
             const anchor = project(mod.center[0], mod.center[1] + mod.labelOffsetY * 0.55, mod.center[2], w, h);
             const p = project(mod.center[0], mod.center[1] + mod.labelOffsetY, mod.center[2], w, h);
             if (!p || !anchor) return;
-            const text = mod.short;
+            const text = mod[currentLang].short;
             const tw = ctx.measureText(text).width + 12;
-            labelItems.push({ mod, anchor, x: p.x, y: p.y, z: p.z, tw, th: 20, text });
+            labelItems.push({ mod, anchor, x: p.x, y: p.y, z: p.z, tw, text });
           });
           labelItems.sort((a, b) => a.z - b.z);
           const placed = [];
           labelItems.forEach((it) => {
             let lx = Math.max(it.tw / 2 + 8, Math.min(w - it.tw / 2 - 8, it.x));
             let ly = Math.max(16, Math.min(h - 16, it.y));
-            const overlaps = (cx, cy) =>
-              placed.some((b) => Math.abs(cx - b.x) < (it.tw + b.tw) * 0.5 + 6 && Math.abs(cy - b.y) < 24);
+            const overlaps = (cx, cy) => placed.some((b) => Math.abs(cx - b.x) < (it.tw + b.tw) * 0.5 + 6 && Math.abs(cy - b.y) < 24);
             if (overlaps(lx, ly)) {
-              for (const step of [-26, 26, -52, 52, -78, 78, -104, 104]) {
-                const candY = Math.max(16, Math.min(h - 16, ly + step));
-                if (!overlaps(lx, candY)) {
-                  ly = candY;
-                  break;
-                }
+              const offsets = [
+                [0, -28], [0, 28], [-95, 0], [95, 0],
+                [-95, -26], [95, -26], [-95, 26], [95, 26],
+                [0, -56], [0, 56], [0, -84], [0, 84],
+              ];
+              for (const [dx, dy] of offsets) {
+                const cx = Math.max(it.tw / 2 + 8, Math.min(w - it.tw / 2 - 8, lx + dx));
+                const cy = Math.max(16, Math.min(h - 16, ly + dy));
+                if (!overlaps(cx, cy)) { lx = cx; ly = cy; break; }
               }
             }
             placed.push({ x: lx, y: ly, tw: it.tw });
@@ -696,19 +546,12 @@
             if (Math.hypot(lx - it.anchor.x, ly - it.anchor.y) > 12) {
               ctx.strokeStyle = hexToRgba(theme.muted, 0.45);
               ctx.lineWidth = 1;
-              ctx.beginPath();
-              ctx.moveTo(it.anchor.x, it.anchor.y);
-              ctx.lineTo(lx, ly);
-              ctx.stroke();
+              ctx.beginPath(); ctx.moveTo(it.anchor.x, it.anchor.y); ctx.lineTo(lx, ly); ctx.stroke();
             }
-
             ctx.fillStyle = hexToRgba(theme.card, 0.92);
             ctx.strokeStyle = it.mod.id === selectedId ? theme.primary : theme.border;
             ctx.lineWidth = it.mod.id === selectedId ? 1.5 : 1;
-            ctx.beginPath();
-            ctx.roundRect(lx - it.tw / 2, ly - 10, it.tw, 20, 4);
-            ctx.fill();
-            ctx.stroke();
+            ctx.beginPath(); ctx.roundRect(lx - it.tw / 2, ly - 10, it.tw, 20, 4); ctx.fill(); ctx.stroke();
             ctx.fillStyle = theme.fg;
             ctx.fillText(it.text, lx, ly + 4);
           });
@@ -719,9 +562,7 @@
 
       function loop() {
         if (!window.__pauseLoop) {
-          if (document.getElementById("chk-autorotate").checked && !dragging) {
-            targetCam.yaw += 0.004;
-          }
+          if (document.getElementById("chk-autorotate").checked && !dragging) targetCam.yaw += 0.004;
           cam.yaw += (targetCam.yaw - cam.yaw) * 0.12;
           cam.pitch += (targetCam.pitch - cam.pitch) * 0.12;
           cam.dist += (targetCam.dist - cam.dist) * 0.12;
@@ -734,26 +575,16 @@
 
       window.__setOrbitCapture = ({ yaw, pitch, dist, targetX, targetY, stepParticles = 1 }) => {
         window.__pauseLoop = true;
-        cam.yaw = targetCam.yaw = yaw;
-        cam.pitch = targetCam.pitch = pitch;
-        cam.dist = targetCam.dist = dist;
-        cam.targetX = targetCam.targetX = targetX;
-        cam.targetY = targetCam.targetY = targetY;
-        for (let s = 0; s < stepParticles; s++) {
-          particles.forEach((pt) => { pt.t = (pt.t + pt.speed * 4) % 1; });
-        }
+        cam.yaw = targetCam.yaw = yaw; cam.pitch = targetCam.pitch = pitch;
+        cam.dist = targetCam.dist = dist; cam.targetX = targetCam.targetX = targetX; cam.targetY = targetCam.targetY = targetY;
+        for (let s = 0; s < stepParticles; s++) particles.forEach((pt) => { pt.t = (pt.t + pt.speed * 4) % 1; });
         drawFrame(false);
       };
 
-      canvas.addEventListener("pointerdown", (e) => {
-        dragging = true;
-        lastPtr = { x: e.clientX, y: e.clientY };
-        canvas._moved = false;
-      });
+      canvas.addEventListener("pointerdown", (e) => { dragging = true; lastPtr = { x: e.clientX, y: e.clientY }; canvas._moved = false; });
       window.addEventListener("pointermove", (e) => {
         if (dragging) {
-          const dx = e.clientX - lastPtr.x;
-          const dy = e.clientY - lastPtr.y;
+          const dx = e.clientX - lastPtr.x, dy = e.clientY - lastPtr.y;
           if (Math.abs(dx) + Math.abs(dy) > 3) canvas._moved = true;
           targetCam.yaw += dx * 0.007;
           targetCam.pitch = Math.max(-1.35, Math.min(1.45, targetCam.pitch + dy * 0.007));
@@ -761,33 +592,21 @@
           return;
         }
         const rect = canvas.getBoundingClientRect();
-        const mx = e.clientX - rect.left;
-        const my = e.clientY - rect.top;
-        if (mx < 0 || my < 0 || mx > rect.width || my > rect.height) {
-          hoveredId = null;
-          hoverPill.classList.add("hidden");
-          return;
-        }
+        const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+        if (mx < 0 || my < 0 || mx > rect.width || my > rect.height) { hoveredId = null; hoverPill.classList.add("hidden"); return; }
         const hits = hitBoxes.filter((b) => mx >= b.minX && mx <= b.maxX && my >= b.minY && my <= b.maxY);
         hits.sort((a, b) => a.z - b.z);
         hoveredId = hits.length ? hits[0].id : null;
         if (hoveredId) {
           const m = MODULES.find((x) => x.id === hoveredId);
-          hoverPill.textContent = `${m.title} · ${m.params}`;
+          hoverPill.textContent = `${m[currentLang].title} · ${m[currentLang].params}`;
           hoverPill.classList.remove("hidden");
-        } else {
-          hoverPill.classList.add("hidden");
-        }
+        } else hoverPill.classList.add("hidden");
       });
-      window.addEventListener("pointerup", () => {
-        if (dragging && !canvas._moved && hoveredId) selectModule(hoveredId, false);
-        dragging = false;
-      });
-      canvas.addEventListener("wheel", (e) => {
-        e.preventDefault();
-        targetCam.dist = Math.max(380, Math.min(1550, targetCam.dist + e.deltaY * 0.7));
-      }, { passive: false });
+      window.addEventListener("pointerup", () => { if (dragging && !canvas._moved && hoveredId) selectModule(hoveredId, false); dragging = false; });
+      canvas.addEventListener("wheel", (e) => { e.preventDefault(); targetCam.dist = Math.max(380, Math.min(1550, targetCam.dist + e.deltaY * 0.7)); }, { passive: false });
 
+      applyLang(currentLang);
       requestAnimationFrame(loop);
     })();
   </script>

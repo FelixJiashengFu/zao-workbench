@@ -1,5 +1,7 @@
 # ZAO 分子工作台 (ZAO Molecular Workbench)
 
+**简体中文** | [English](README.en.md)
+
 为 **SyntheticGestalt ZAO**（4D 多构象小分子基础模型）打造的本地桌面图形化工作台，提供无黑框独立应用窗口体验，并支持 **Windows 原生引擎** 与 **WSL2 `nvMolKit` 全 GPU 引擎** 一键切换。
 
 ---
