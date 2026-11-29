@@ -1,0 +1,795 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ZAO 4D 分子基础模型 · 3D 立体技术架构图</title>
+  <style>
+    :root {
+      --background: #f6f8fa;
+      --card: #ffffff;
+      --secondary: #eef2f6;
+      --secondary-foreground: #334155;
+      --border: #dde3ea;
+      --foreground: #111827;
+      --muted-foreground: #556275;
+      --primary: #0f766e;
+      --primary-foreground: #ffffff;
+      --chart-1: #0284c7;
+      --chart-2: #0f766e;
+      --chart-3: #7c3aed;
+      --chart-4: #d97706;
+      --chart-5: #059669;
+    }
+    html.dark {
+      --background: #0b1120;
+      --card: #111827;
+      --secondary: #1e293b;
+      --secondary-foreground: #cbd5e1;
+      --border: #263244;
+      --foreground: #f1f5f9;
+      --muted-foreground: #94a3b8;
+      --primary: #14b8a6;
+      --primary-foreground: #042f2e;
+      --chart-1: #38bdf8;
+      --chart-2: #2dd4bf;
+      --chart-3: #a78bfa;
+      --chart-4: #fbbf24;
+      --chart-5: #34d399;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 16px 20px;
+      background: var(--background);
+      color: var(--foreground);
+      font-family: "Segoe UI", "Microsoft YaHei UI", system-ui, -apple-system, sans-serif;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    .container { max-width: 1400px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 12px 16px; }
+    .header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+    .title-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    h1 { margin: 0; font-size: 17px; font-weight: 700; }
+    .pill {
+      font-family: "Cascadia Code", Consolas, monospace;
+      font-size: 11.5px;
+      padding: 2px 8px;
+      border-radius: 5px;
+      background: var(--secondary);
+      color: var(--secondary-foreground);
+      border: 1px solid var(--border);
+    }
+    .sub { margin: 2px 0 0; font-size: 12px; color: var(--muted-foreground); }
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .seg { display: inline-flex; background: var(--background); border: 1px solid var(--border); border-radius: 6px; padding: 2px; gap: 2px; }
+    button {
+      font-family: inherit;
+      font-size: 12px;
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: var(--background);
+      color: var(--foreground);
+      border-radius: 5px;
+      padding: 5px 10px;
+      font-weight: 500;
+    }
+    .seg button { border: none; background: transparent; color: var(--muted-foreground); }
+    .seg button.active { background: var(--primary); color: var(--primary-foreground); }
+    .chk-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 5px;
+      border: 1px solid var(--border);
+      background: var(--background);
+      cursor: pointer;
+      font-size: 12px;
+    }
+    .main-grid { display: grid; grid-template-columns: 1fr 310px; gap: 14px; }
+    .canvas-card { padding: 8px; position: relative; }
+    #scene3d { width: 100%; height: 590px; display: block; border-radius: 6px; cursor: grab; }
+    #scene3d:active { cursor: grabbing; }
+    .hover-pill {
+      position: absolute;
+      top: 14px;
+      left: 14px;
+      font-family: "Cascadia Code", Consolas, monospace;
+      font-size: 12px;
+      padding: 4px 10px;
+      border-radius: 6px;
+      background: var(--card);
+      border: 1px solid var(--primary);
+      pointer-events: none;
+    }
+    .hidden { display: none; }
+    .side { display: flex; flex-direction: column; gap: 12px; }
+    .insp-head { display: flex; justify-content: space-between; align-items: center; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+    .mono { font-family: "Cascadia Code", Consolas, monospace; }
+    .kv-box { background: var(--background); border: 1px solid var(--border); border-radius: 6px; padding: 7px 10px; font-size: 12px; }
+    .jump-list { display: flex; flex-direction: column; gap: 3px; }
+    .jump-btn {
+      width: 100%;
+      text-align: left;
+      border: none;
+      background: transparent;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 6px 8px;
+      border-radius: 5px;
+    }
+    .jump-btn:hover { background: var(--secondary); }
+    .jump-btn.active { background: var(--primary); color: var(--primary-foreground); }
+    @media (max-width: 1020px) { .main-grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="card header">
+      <div>
+        <div class="title-row">
+          <h1>ZAO 4D 分子基础模型 · 3D 立体技术架构图</h1>
+          <span class="pill">按真实参数量比例立体建模</span>
+        </div>
+        <p class="sub">鼠标左键拖拽 360° 旋转 · 滚轮缩放 · 点击任意 3D 模块查看张量与参数详情</p>
+      </div>
+      <div class="controls">
+        <div class="seg" role="group" aria-label="视角预设">
+          <button type="button" class="cam-preset active" data-cam="iso">等轴测全景</button>
+          <button type="button" class="cam-preset" data-cam="front">正视数据流</button>
+          <button type="button" class="cam-preset" data-cam="top">俯视拓扑</button>
+          <button type="button" class="cam-preset" data-cam="hero">特写 6 层大底座</button>
+        </div>
+        <label class="chk-pill"><input id="chk-autorotate" type="checkbox" /><span>自动旋转</span></label>
+        <label class="chk-pill"><input id="chk-particles" type="checkbox" checked /><span>信号粒子流</span></label>
+        <label class="chk-pill"><input id="chk-labels" type="checkbox" checked /><span>立体标注</span></label>
+        <button type="button" id="toggle-theme">切换暗色</button>
+      </div>
+    </header>
+
+    <div class="main-grid">
+      <div class="card canvas-card">
+        <canvas id="scene3d"></canvas>
+        <div id="hover-pill" class="hover-pill hidden"></div>
+      </div>
+
+      <aside class="side">
+        <div class="card" style="display:flex;flex-direction:column;gap:10px">
+          <div class="insp-head">
+            <span id="d3-stage" class="pill">STAGE 2</span>
+            <span id="d3-params" class="mono" style="font-size:12px;font-weight:600;color:var(--primary)">201.46M (90.47%)</span>
+          </div>
+          <h2 id="d3-title" style="margin:0;font-size:14.5px;font-weight:600">6 层宽幅系综 Transformer</h2>
+          <div id="d3-tensor" class="kv-box mono">(B, 10, 1024) → (B, 2048)</div>
+          <p id="d3-desc" style="margin:0;font-size:12px;color:var(--muted-foreground)">
+            ZAO 真正的参数主体：6 层超宽 Transformer（d_model=2048, FFN=4096, 8头），将玻尔兹曼加权后的 10 个构象聚合为单一 2,048 维 4D 向量。
+          </p>
+          <div id="d3-note" class="kv-box" style="color:var(--muted-foreground)">
+            源码：zao/model/ensemble_encoder.py · 权重占全模型 90% 以上
+          </div>
+        </div>
+
+        <div class="card" style="flex:1">
+          <div style="font-size:12px;font-weight:600;margin-bottom:6px">快速定位 3D 模块</div>
+          <div id="module-jump-list" class="jump-list"></div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      const canvas = document.getElementById("scene3d");
+      const ctx = canvas.getContext("2d");
+      const hoverPill = document.getElementById("hover-pill");
+
+      const MODULES = [
+        {
+          id: "smiles",
+          stage: "STAGE 0",
+          title: "SMILES 输入与标准化",
+          short: "SMILES 标准化",
+          params: "0 参数",
+          tensor: "SMILES → 规范分子 (100 < MW < 1000 Da)",
+          desc: "提取最大母核、去盐中和，过滤掉超出 100 原子（含氢）或缺少 MMFF94 参数的分子。",
+          note: "源码：zao/preprocess/standardize.py",
+          colorKey: "--chart-1",
+          center: [-430, 0, 0],
+          labelOffsetY: -44,
+          camFocus: [-360, 0, 0],
+          boxes: [{ x: -430, y: 0, z: 0, w: 64, h: 46, d: 64 }],
+        },
+        {
+          id: "prep",
+          stage: "STAGE 0",
+          title: "双路构象引擎 (nvMolKit / RDKit)",
+          short: "nvMolKit / RDKit",
+          params: "物理加速",
+          tensor: "ETKDGv3 + MMFF94 (1000步优化)",
+          desc: "WSL2/Linux 启用 NVIDIA nvMolKit 在 GPU 并行生成构象（~20x 加速）；Windows/macOS 自动回退 RDKit CPU 多线程。",
+          note: "源码：zao/preprocess/conformers.py",
+          colorKey: "--chart-1",
+          center: [-325, 0, 0],
+          labelOffsetY: -78,
+          camFocus: [-300, 0, 0],
+          boxes: [
+            { x: -325, y: -46, z: 0, w: 62, h: 34, d: 54 },
+            { x: -325, y: 46, z: 0, w: 62, h: 34, d: 54 },
+          ],
+        },
+        {
+          id: "confs",
+          stage: "STAGE 0",
+          title: "10 个 3D 构象系综叠层",
+          short: "10× 3D 构象系综",
+          params: "K = 10 构象",
+          tensor: "(B·10, 100, 7+9) + coords(3) + energy(1)",
+          desc: "同一分子不同构象重原子 RMSD 平均 1.81 Å。10 张构象层按 MMFF94 能量由低到高排列并计算局部手性、键角与二面角统计。",
+          note: "源码：zao/preprocess/features.py",
+          colorKey: "--chart-1",
+          center: [-215, 0, 0],
+          labelOffsetY: -60,
+          camFocus: [-200, 0, 0],
+          boxes: Array.from({ length: 10 }, (_, k) => ({
+            x: -215,
+            y: 0,
+            z: (k - 4.5) * 17,
+            w: 56,
+            h: 80,
+            d: 6,
+          })),
+        },
+        {
+          id: "egnn",
+          stage: "STAGE 1",
+          title: "3D 分支：3 层 EGNN",
+          short: "3层 3D EGNN",
+          params: "2.48M (1.11%)",
+          tensor: "(B·10, 100, 16+3) → h_out(256)",
+          desc: "3 层 E(n)-等变图神经网络（k=16 近邻，5 类化学键边），直接读取 3D 原子坐标与局部几何，保持旋转平移等变性。",
+          note: "源码：zao/model/conformer_encoder.py",
+          colorKey: "--chart-2",
+          center: [-95, -52, 0],
+          labelOffsetY: -44,
+          camFocus: [-95, -20, 0],
+          boxes: [0, 1, 2].map((l) => ({ x: -120 + l * 26, y: -52, z: 0, w: 20, h: 52, d: 62 })),
+        },
+        {
+          id: "gin",
+          stage: "STAGE 1",
+          title: "2D 分支：3 层 GIN",
+          short: "3层 2D GIN",
+          params: "0.47M (0.21%)",
+          tensor: "(B, 100, 7) → 广播至 (B·10, 100, 256)",
+          desc: "3 层带化学键嵌入的图同构网络，每个分子只算一次并广播给 10 个构象，补充精确的 2D 共价键拓扑信息。",
+          note: "源码：zao/model/mol_graph_encoder.py",
+          colorKey: "--chart-5",
+          center: [-95, 58, 0],
+          labelOffsetY: 42,
+          camFocus: [-95, 20, 0],
+          boxes: [0, 1, 2].map((l) => ({ x: -120 + l * 26, y: 58, z: 0, w: 18, h: 34, d: 42 })),
+        },
+        {
+          id: "queries",
+          stage: "STAGE 1",
+          title: "64-Query 子结构交叉注意力",
+          short: "64-Query 池化",
+          params: "0.42M (0.19%)",
+          tensor: "3D+2D → 64× 子结构(1024) + 质心距离(64×64)",
+          desc: "64 个正交可学习 Query 从原子特征中汇聚药效团级子结构，并同步计算子结构 3D 质心间距矩阵。",
+          note: "源码：zao/model/conformer_encoder.py",
+          colorKey: "--chart-2",
+          center: [-12, 0, 0],
+          labelOffsetY: -64,
+          camFocus: [-10, 0, 0],
+          boxes: [{ x: -12, y: 0, z: 0, w: 34, h: 86, d: 70 }],
+        },
+        {
+          id: "conf_tx",
+          stage: "STAGE 1",
+          title: "3 层 RBF 距离 Transformer",
+          short: "RBF Transformer (1024-d)",
+          params: "15.76M (7.08%)",
+          tensor: "(B·10, 64, 1024) → (B, 10, 1024)",
+          desc: "利用 16 中心高斯 RBF 把子结构 3D 空间距离转化为注意力偏置，经 3 层 Transformer 编码为 1,024 维单构象向量。",
+          note: "源码：zao/model/conformer_encoder.py",
+          colorKey: "--chart-2",
+          center: [66, 0, 0],
+          labelOffsetY: 72,
+          camFocus: [60, 0, 0],
+          boxes: [0, 1, 2].map((l) => ({ x: 40 + l * 26, y: 0, z: 0, w: 20, h: 96, d: 82 })),
+        },
+        {
+          id: "boltzmann",
+          stage: "STAGE 2",
+          title: "玻尔兹曼能量门控",
+          short: "玻尔兹曼加权",
+          params: "物理公式 (T=1.0)",
+          tensor: "w = softmax(-(E - E_min)/T) × 10",
+          desc: "按构象的 MMFF94 相对能量做指数加权，让物理上占主导的低能优势构象决定最终分子表征。",
+          note: "源码：zao/model/zao.py",
+          colorKey: "--chart-3",
+          center: [134, 0, 0],
+          labelOffsetY: -74,
+          camFocus: [140, 0, 0],
+          boxes: [{ x: 134, y: 0, z: 0, w: 26, h: 108, d: 90 }],
+        },
+        {
+          id: "ensemble_tx",
+          stage: "STAGE 2",
+          title: "6 层宽幅系综 Transformer",
+          short: "6层主干 Transformer ★",
+          params: "201.46M (90.47%)",
+          tensor: "(B, 10, 1024) → (B, 2048)",
+          desc: "ZAO 真正的参数主体：6 层超宽 Transformer（d_model=2048, FFN=4096, 8头），将玻尔兹曼加权后的 10 个构象聚合为单一 2,048 维 4D 向量。",
+          note: "源码：zao/model/ensemble_encoder.py · 权重占全模型 90% 以上",
+          colorKey: "--chart-3",
+          center: [248, 0, 0],
+          labelOffsetY: -98,
+          camFocus: [248, 0, 0],
+          boxes: [0, 1, 2, 3, 4, 5].map((l) => ({ x: 184 + l * 26, y: 0, z: 0, w: 20, h: 156, d: 132 })),
+        },
+        {
+          id: "emb_out",
+          stage: "STAGE 2",
+          title: "2,048 维 4D 表征输出",
+          short: "2048-d 4D 向量",
+          params: "冻结特征向量",
+          tensor: "(B, 2048) float32",
+          desc: "直接导出 .npy / .csv，或喂给下游预测器与 4D 虚拟筛选引擎。",
+          note: "源码：zao/transformers/zao.py",
+          colorKey: "--primary",
+          center: [364, 0, 0],
+          labelOffsetY: 72,
+          camFocus: [350, 0, 0],
+          boxes: [{ x: 364, y: 0, z: 0, w: 34, h: 92, d: 92 }],
+        },
+        {
+          id: "downstream",
+          stage: "STAGE 3",
+          title: "下游应用生态 (预测 / 筛选 / 多模态)",
+          short: "下游建模与虚拟筛选",
+          params: "SVM + LightGBM",
+          tensor: "2048-d + 9组经典描述符 → ADMET / 骨架跃迁 / DTI",
+          desc: "1) ZAORegressor/Classifier（Optuna + 骨架CV + SVM/LightGBM）；2) 4D 骨架跃迁虚拟筛选；3) 拼接 ESM-2 等做多模态建模。",
+          note: "源码：zao/predictors/estimator.py & examples/",
+          colorKey: "--chart-4",
+          center: [460, 0, 0],
+          labelOffsetY: -102,
+          camFocus: [410, 0, 0],
+          boxes: [
+            { x: 460, y: -64, z: 0, w: 54, h: 40, d: 60 },
+            { x: 460, y: 0, z: 0, w: 54, h: 40, d: 60 },
+            { x: 460, y: 64, z: 0, w: 54, h: 40, d: 60 },
+          ],
+        },
+      ];
+
+      const CONDUITS = [
+        [[-430, 0, 0], [-325, -46, 0]],
+        [[-430, 0, 0], [-325, 46, 0]],
+        [[-325, -46, 0], [-215, 0, 0]],
+        [[-325, 46, 0], [-215, 0, 0]],
+        [[-215, 0, 0], [-95, -52, 0]],
+        [[-215, 0, 0], [-95, 58, 0]],
+        [[-95, -52, 0], [-12, 0, 0]],
+        [[-95, 58, 0], [-12, 0, 0]],
+        [[-12, 0, 0], [66, 0, 0]],
+        [[66, 0, 0], [134, 0, 0]],
+        [[134, 0, 0], [248, 0, 0]],
+        [[248, 0, 0], [364, 0, 0]],
+        [[364, 0, 0], [460, -64, 0]],
+        [[364, 0, 0], [460, 0, 0]],
+        [[364, 0, 0], [460, 64, 0]],
+      ];
+
+      const particles = CONDUITS.map((seg, i) => ({
+        seg,
+        t: (i * 0.19) % 1,
+        speed: 0.0075 + (i % 3) * 0.0015,
+      }));
+
+      let cam = { yaw: -0.46, pitch: 0.32, dist: 1090, targetX: 15, targetY: -8 };
+      let targetCam = { ...cam };
+      let selectedId = "ensemble_tx";
+      let hoveredId = null;
+      let hitBoxes = [];
+      let dragging = false;
+      let lastPtr = { x: 0, y: 0 };
+      window.__pauseLoop = false;
+
+      function getThemeColors() {
+        const st = getComputedStyle(document.documentElement);
+        const get = (v, fb) => st.getPropertyValue(v).trim() || fb;
+        return {
+          bg: get("--background", "#f6f8fa"),
+          card: get("--card", "#ffffff"),
+          border: get("--border", "#dde3ea"),
+          fg: get("--foreground", "#111827"),
+          muted: get("--muted-foreground", "#556275"),
+          primary: get("--primary", "#0f766e"),
+          "--chart-1": get("--chart-1", "#0284c7"),
+          "--chart-2": get("--chart-2", "#0f766e"),
+          "--chart-3": get("--chart-3", "#7c3aed"),
+          "--chart-4": get("--chart-4", "#d97706"),
+          "--chart-5": get("--chart-5", "#059669"),
+          "--primary": get("--primary", "#0f766e"),
+        };
+      }
+      let theme = getThemeColors();
+
+      document.getElementById("toggle-theme").addEventListener("click", () => {
+        const isDark = document.documentElement.classList.toggle("dark");
+        document.getElementById("toggle-theme").textContent = isDark ? "切换亮色" : "切换暗色";
+        theme = getThemeColors();
+      });
+
+      function hexToRgba(color, alpha) {
+        if (color.startsWith("rgb")) {
+          const nums = color.match(/[\d.]+/g);
+          if (nums && nums.length >= 3) return `rgba(${nums[0]}, ${nums[1]}, ${nums[2]}, ${alpha})`;
+        }
+        const m = color.replace("#", "");
+        if (m.length === 6) {
+          return `rgba(${parseInt(m.slice(0, 2), 16)}, ${parseInt(m.slice(2, 4), 16)}, ${parseInt(m.slice(4, 6), 16)}, ${alpha})`;
+        }
+        return color;
+      }
+
+      function shadeHex(color, factor) {
+        if (color.startsWith("#") && color.length === 7) {
+          const r = Math.min(255, Math.max(0, Math.round(parseInt(color.slice(1, 3), 16) * factor)));
+          const g = Math.min(255, Math.max(0, Math.round(parseInt(color.slice(3, 5), 16) * factor)));
+          const b = Math.min(255, Math.max(0, Math.round(parseInt(color.slice(5, 7), 16) * factor)));
+          return `rgb(${r},${g},${b})`;
+        }
+        return color;
+      }
+
+      function project(px, py, pz, width, height) {
+        const x = px - cam.targetX;
+        const y = py - cam.targetY;
+        const z = pz;
+        const cy = Math.cos(cam.yaw);
+        const sy = Math.sin(cam.yaw);
+        const cp = Math.cos(cam.pitch);
+        const sp = Math.sin(cam.pitch);
+
+        const x1 = x * cy - z * sy;
+        const z1 = x * sy + z * cy;
+        const y2 = y * cp - z1 * sp;
+        const z2 = y * sp + z1 * cp;
+
+        const fov = 780;
+        const depth = cam.dist + z2;
+        if (depth < 80) return null;
+        const scale = fov / depth;
+        return { x: width * 0.5 + x1 * scale, y: height * 0.5 + y2 * scale, z: depth, scale };
+      }
+
+      function selectModule(id, focusCamera = false) {
+        const mod = MODULES.find((m) => m.id === id);
+        if (!mod) return;
+        selectedId = id;
+        document.getElementById("d3-stage").textContent = mod.stage;
+        document.getElementById("d3-title").textContent = mod.title;
+        document.getElementById("d3-params").textContent = mod.params;
+        document.getElementById("d3-tensor").textContent = mod.tensor;
+        document.getElementById("d3-desc").textContent = mod.desc;
+        document.getElementById("d3-note").textContent = mod.note;
+
+        document.querySelectorAll(".jump-btn").forEach((b) => {
+          b.className = b.dataset.id === id ? "jump-btn active" : "jump-btn";
+        });
+        if (focusCamera) {
+          targetCam.targetX = mod.camFocus[0];
+          targetCam.targetY = mod.camFocus[1];
+        }
+      }
+
+      const jumpList = document.getElementById("module-jump-list");
+      jumpList.innerHTML = MODULES.map(
+        (m) => `<button type="button" class="jump-btn" data-id="${m.id}"><span>${m.short}</span><span class="mono" style="font-size:11px;opacity:0.8">${m.params.split(" ")[0]}</span></button>`
+      ).join("");
+      jumpList.querySelectorAll(".jump-btn").forEach((b) => {
+        b.addEventListener("click", () => selectModule(b.dataset.id, true));
+      });
+      selectModule("ensemble_tx", false);
+
+      const CAM_PRESETS = {
+        iso: { yaw: -0.46, pitch: 0.32, dist: 1090, targetX: 15, targetY: -8 },
+        front: { yaw: 0.0, pitch: 0.06, dist: 1060, targetX: 15, targetY: -8 },
+        top: { yaw: 0.0, pitch: 1.28, dist: 1080, targetX: 15, targetY: 0 },
+        hero: { yaw: -0.52, pitch: 0.28, dist: 560, targetX: 220, targetY: 0 },
+      };
+      document.querySelectorAll(".cam-preset").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          document.querySelectorAll(".cam-preset").forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          targetCam = { ...CAM_PRESETS[btn.dataset.cam] };
+        });
+      });
+
+      function resizeCanvas() {
+        const rect = canvas.getBoundingClientRect();
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.max(300, Math.round(rect.width * dpr));
+        canvas.height = Math.max(300, Math.round(rect.height * dpr));
+      }
+      window.addEventListener("resize", resizeCanvas);
+      resizeCanvas();
+
+      function drawFrame(advanceParticles = true) {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const w = canvas.width / dpr;
+        const h = canvas.height / dpr;
+
+        ctx.save();
+        ctx.scale(dpr, dpr);
+        ctx.clearRect(0, 0, w, h);
+
+        // Floor grid
+        ctx.strokeStyle = hexToRgba(theme.border, 0.55);
+        ctx.lineWidth = 1;
+        for (let gx = -460; gx <= 480; gx += 94) {
+          const p1 = project(gx, 130, -140, w, h);
+          const p2 = project(gx, 130, 140, w, h);
+          if (p1 && p2) {
+            ctx.beginPath();
+            ctx.moveTo(p1.x, p1.y);
+            ctx.lineTo(p2.x, p2.y);
+            ctx.stroke();
+          }
+        }
+        for (let gz = -140; gz <= 140; gz += 70) {
+          const p1 = project(-460, 130, gz, w, h);
+          const p2 = project(480, 130, gz, w, h);
+          if (p1 && p2) {
+            ctx.beginPath();
+            ctx.moveTo(p1.x, p1.y);
+            ctx.lineTo(p2.x, p2.y);
+            ctx.stroke();
+          }
+        }
+
+        // Conduits
+        ctx.strokeStyle = hexToRgba(theme.muted, 0.55);
+        ctx.lineWidth = 1.6;
+        CONDUITS.forEach(([a, b]) => {
+          const pa = project(a[0], a[1], a[2], w, h);
+          const pb = project(b[0], b[1], b[2], w, h);
+          if (pa && pb) {
+            ctx.beginPath();
+            ctx.moveTo(pa.x, pa.y);
+            ctx.lineTo(pb.x, pb.y);
+            ctx.stroke();
+          }
+        });
+
+        const faces = [];
+        const newHits = [];
+
+        MODULES.forEach((mod) => {
+          const baseColor = theme[mod.colorKey] || theme.primary;
+          const isSel = mod.id === selectedId;
+          const isHov = mod.id === hoveredId;
+
+          let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, avgZ = 0, ptsCount = 0;
+
+          mod.boxes.forEach((b, boxIdx) => {
+            const hw = b.w / 2, hh = b.h / 2, hd = b.d / 2;
+            const corners3d = [
+              [b.x - hw, b.y - hh, b.z - hd],
+              [b.x + hw, b.y - hh, b.z - hd],
+              [b.x + hw, b.y + hh, b.z - hd],
+              [b.x - hw, b.y + hh, b.z - hd],
+              [b.x - hw, b.y - hh, b.z + hd],
+              [b.x + hw, b.y - hh, b.z + hd],
+              [b.x + hw, b.y + hh, b.z + hd],
+              [b.x - hw, b.y + hh, b.z + hd],
+            ];
+            const pts = corners3d.map((c) => project(c[0], c[1], c[2], w, h));
+            if (pts.some((p) => !p)) return;
+
+            pts.forEach((p) => {
+              if (p.x < minX) minX = p.x;
+              if (p.x > maxX) maxX = p.x;
+              if (p.y < minY) minY = p.y;
+              if (p.y > maxY) maxY = p.y;
+              avgZ += p.z;
+              ptsCount++;
+            });
+
+            const boltzBoost = mod.id === "confs" ? 0.32 - boxIdx * 0.02 : isSel ? 0.36 : isHov ? 0.30 : 0.21;
+            const boxFaces = [
+              { idx: [0, 1, 2, 3], shade: 0.92 },
+              { idx: [4, 5, 6, 7], shade: 1.06 },
+              { idx: [0, 1, 5, 4], shade: 1.15 },
+              { idx: [2, 3, 7, 6], shade: 0.72 },
+              { idx: [1, 2, 6, 5], shade: 0.85 },
+              { idx: [0, 3, 7, 4], shade: 0.80 },
+            ];
+            boxFaces.forEach((f) => {
+              const fPts = f.idx.map((i) => pts[i]);
+              const fz = fPts.reduce((s, p) => s + p.z, 0) / 4;
+              faces.push({
+                pts: fPts,
+                z: fz,
+                fill: hexToRgba(shadeHex(baseColor, f.shade), boltzBoost),
+                stroke: isSel ? theme.fg : isHov ? baseColor : hexToRgba(baseColor, 0.85),
+                lineWidth: isSel ? 1.8 : isHov ? 1.5 : 1.0,
+              });
+            });
+          });
+
+          if (ptsCount > 0) newHits.push({ id: mod.id, minX, maxX, minY, maxY, z: avgZ / ptsCount });
+        });
+
+        hitBoxes = newHits;
+        faces.sort((a, b) => b.z - a.z);
+
+        faces.forEach((f) => {
+          ctx.beginPath();
+          ctx.moveTo(f.pts[0].x, f.pts[0].y);
+          for (let i = 1; i < f.pts.length; i++) ctx.lineTo(f.pts[i].x, f.pts[i].y);
+          ctx.closePath();
+          ctx.fillStyle = f.fill;
+          ctx.fill();
+          ctx.strokeStyle = f.stroke;
+          ctx.lineWidth = f.lineWidth;
+          ctx.stroke();
+        });
+
+        if (document.getElementById("chk-particles").checked) {
+          particles.forEach((pt) => {
+            if (advanceParticles) pt.t = (pt.t + pt.speed) % 1;
+            const [a, b] = pt.seg;
+            const p = project(
+              a[0] + (b[0] - a[0]) * pt.t,
+              a[1] + (b[1] - a[1]) * pt.t,
+              a[2] + (b[2] - a[2]) * pt.t,
+              w,
+              h
+            );
+            if (p) {
+              ctx.beginPath();
+              ctx.arc(p.x, p.y, Math.max(2.8, 4.4 * p.scale), 0, Math.PI * 2);
+              ctx.fillStyle = theme.primary;
+              ctx.fill();
+            }
+          });
+        }
+
+        if (document.getElementById("chk-labels").checked) {
+          ctx.font = "600 11.5px Segoe UI, Microsoft YaHei UI, sans-serif";
+          ctx.textAlign = "center";
+          const labelItems = [];
+          MODULES.forEach((mod) => {
+            const anchor = project(mod.center[0], mod.center[1] + mod.labelOffsetY * 0.55, mod.center[2], w, h);
+            const p = project(mod.center[0], mod.center[1] + mod.labelOffsetY, mod.center[2], w, h);
+            if (!p || !anchor) return;
+            const text = mod.short;
+            const tw = ctx.measureText(text).width + 12;
+            labelItems.push({ mod, anchor, x: p.x, y: p.y, z: p.z, tw, th: 20, text });
+          });
+          labelItems.sort((a, b) => a.z - b.z);
+          const placed = [];
+          labelItems.forEach((it) => {
+            let lx = Math.max(it.tw / 2 + 8, Math.min(w - it.tw / 2 - 8, it.x));
+            let ly = Math.max(16, Math.min(h - 16, it.y));
+            const overlaps = (cx, cy) =>
+              placed.some((b) => Math.abs(cx - b.x) < (it.tw + b.tw) * 0.5 + 6 && Math.abs(cy - b.y) < 24);
+            if (overlaps(lx, ly)) {
+              for (const step of [-26, 26, -52, 52, -78, 78, -104, 104]) {
+                const candY = Math.max(16, Math.min(h - 16, ly + step));
+                if (!overlaps(lx, candY)) {
+                  ly = candY;
+                  break;
+                }
+              }
+            }
+            placed.push({ x: lx, y: ly, tw: it.tw });
+
+            if (Math.hypot(lx - it.anchor.x, ly - it.anchor.y) > 12) {
+              ctx.strokeStyle = hexToRgba(theme.muted, 0.45);
+              ctx.lineWidth = 1;
+              ctx.beginPath();
+              ctx.moveTo(it.anchor.x, it.anchor.y);
+              ctx.lineTo(lx, ly);
+              ctx.stroke();
+            }
+
+            ctx.fillStyle = hexToRgba(theme.card, 0.92);
+            ctx.strokeStyle = it.mod.id === selectedId ? theme.primary : theme.border;
+            ctx.lineWidth = it.mod.id === selectedId ? 1.5 : 1;
+            ctx.beginPath();
+            ctx.roundRect(lx - it.tw / 2, ly - 10, it.tw, 20, 4);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = theme.fg;
+            ctx.fillText(it.text, lx, ly + 4);
+          });
+        }
+
+        ctx.restore();
+      }
+
+      function loop() {
+        if (!window.__pauseLoop) {
+          if (document.getElementById("chk-autorotate").checked && !dragging) {
+            targetCam.yaw += 0.004;
+          }
+          cam.yaw += (targetCam.yaw - cam.yaw) * 0.12;
+          cam.pitch += (targetCam.pitch - cam.pitch) * 0.12;
+          cam.dist += (targetCam.dist - cam.dist) * 0.12;
+          cam.targetX += (targetCam.targetX - cam.targetX) * 0.12;
+          cam.targetY += (targetCam.targetY - cam.targetY) * 0.12;
+          drawFrame(true);
+        }
+        requestAnimationFrame(loop);
+      }
+
+      window.__setOrbitCapture = ({ yaw, pitch, dist, targetX, targetY, stepParticles = 1 }) => {
+        window.__pauseLoop = true;
+        cam.yaw = targetCam.yaw = yaw;
+        cam.pitch = targetCam.pitch = pitch;
+        cam.dist = targetCam.dist = dist;
+        cam.targetX = targetCam.targetX = targetX;
+        cam.targetY = targetCam.targetY = targetY;
+        for (let s = 0; s < stepParticles; s++) {
+          particles.forEach((pt) => { pt.t = (pt.t + pt.speed * 4) % 1; });
+        }
+        drawFrame(false);
+      };
+
+      canvas.addEventListener("pointerdown", (e) => {
+        dragging = true;
+        lastPtr = { x: e.clientX, y: e.clientY };
+        canvas._moved = false;
+      });
+      window.addEventListener("pointermove", (e) => {
+        if (dragging) {
+          const dx = e.clientX - lastPtr.x;
+          const dy = e.clientY - lastPtr.y;
+          if (Math.abs(dx) + Math.abs(dy) > 3) canvas._moved = true;
+          targetCam.yaw += dx * 0.007;
+          targetCam.pitch = Math.max(-1.35, Math.min(1.45, targetCam.pitch + dy * 0.007));
+          lastPtr = { x: e.clientX, y: e.clientY };
+          return;
+        }
+        const rect = canvas.getBoundingClientRect();
+        const mx = e.clientX - rect.left;
+        const my = e.clientY - rect.top;
+        if (mx < 0 || my < 0 || mx > rect.width || my > rect.height) {
+          hoveredId = null;
+          hoverPill.classList.add("hidden");
+          return;
+        }
+        const hits = hitBoxes.filter((b) => mx >= b.minX && mx <= b.maxX && my >= b.minY && my <= b.maxY);
+        hits.sort((a, b) => a.z - b.z);
+        hoveredId = hits.length ? hits[0].id : null;
+        if (hoveredId) {
+          const m = MODULES.find((x) => x.id === hoveredId);
+          hoverPill.textContent = `${m.title} · ${m.params}`;
+          hoverPill.classList.remove("hidden");
+        } else {
+          hoverPill.classList.add("hidden");
+        }
+      });
+      window.addEventListener("pointerup", () => {
+        if (dragging && !canvas._moved && hoveredId) selectModule(hoveredId, false);
+        dragging = false;
+      });
+      canvas.addEventListener("wheel", (e) => {
+        e.preventDefault();
+        targetCam.dist = Math.max(380, Math.min(1550, targetCam.dist + e.deltaY * 0.7));
+      }, { passive: false });
+
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>

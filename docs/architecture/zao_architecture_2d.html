@@ -1,0 +1,619 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ZAO 4D 分子基础模型 · 2D 全景技术架构图</title>
+  <style>
+    :root {
+      --background: #f6f8fa;
+      --card: #ffffff;
+      --secondary: #eef2f6;
+      --secondary-foreground: #334155;
+      --border: #dde3ea;
+      --foreground: #111827;
+      --muted-foreground: #556275;
+      --primary: #0f766e;
+      --primary-foreground: #ffffff;
+      --chart-1: #0284c7;
+      --chart-2: #0f766e;
+      --chart-3: #7c3aed;
+      --chart-4: #d97706;
+      --chart-5: #059669;
+    }
+    html.dark {
+      --background: #0b1120;
+      --card: #111827;
+      --secondary: #1e293b;
+      --secondary-foreground: #cbd5e1;
+      --border: #263244;
+      --foreground: #f1f5f9;
+      --muted-foreground: #94a3b8;
+      --primary: #14b8a6;
+      --primary-foreground: #042f2e;
+      --chart-1: #38bdf8;
+      --chart-2: #2dd4bf;
+      --chart-3: #a78bfa;
+      --chart-4: #fbbf24;
+      --chart-5: #34d399;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 16px 20px;
+      background: var(--background);
+      color: var(--foreground);
+      font-family: "Segoe UI", "Microsoft YaHei UI", system-ui, -apple-system, sans-serif;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    .container { max-width: 1400px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px; }
+    .header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+    .title-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    h1 { margin: 0; font-size: 17px; font-weight: 700; }
+    .pill {
+      font-family: "Cascadia Code", Consolas, monospace;
+      font-size: 11.5px;
+      padding: 2px 8px;
+      border-radius: 5px;
+      background: var(--secondary);
+      color: var(--secondary-foreground);
+      border: 1px solid var(--border);
+    }
+    .sub { margin: 3px 0 0; font-size: 12px; color: var(--muted-foreground); }
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .seg { display: inline-flex; background: var(--background); border: 1px solid var(--border); border-radius: 6px; padding: 2px; gap: 2px; }
+    button {
+      font-family: inherit;
+      font-size: 12px;
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: var(--background);
+      color: var(--foreground);
+      border-radius: 5px;
+      padding: 5px 10px;
+      font-weight: 500;
+    }
+    .seg button { border: none; background: transparent; color: var(--muted-foreground); }
+    .seg button.active { background: var(--primary); color: var(--primary-foreground); }
+    .svg-box { padding: 10px; overflow: auto; }
+    .zoom-wrap { transform-origin: top left; transition: transform 0.15s ease; }
+    @keyframes dashFlow { to { stroke-dashoffset: -24; } }
+    .flow-edge { stroke-dasharray: 6 6; animation: dashFlow 1.2s linear infinite; }
+    .flow-paused .flow-edge { animation-play-state: paused; }
+    .node-group { cursor: pointer; transition: opacity 0.2s ease; }
+    .node-group:hover .node-rect { stroke-width: 2.6px; }
+    .bottom-grid { display: grid; grid-template-columns: 2fr 1fr; gap: 14px; }
+    .insp-head { display: flex; justify-content: space-between; align-items: center; padding-bottom: 8px; border-bottom: 1px solid var(--border); gap: 8px; }
+    .insp-title-wrap { display: flex; align-items: center; gap: 8px; }
+    .insp-title-wrap h2 { margin: 0; font-size: 14px; font-weight: 600; }
+    .insp-params { font-family: "Cascadia Code", Consolas, monospace; font-size: 12px; font-weight: 600; color: var(--primary); }
+    .insp-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; font-size: 12px; }
+    .kv-box { background: var(--background); border: 1px solid var(--border); border-radius: 6px; padding: 7px 10px; }
+    .mono { font-family: "Cascadia Code", Consolas, monospace; }
+    .muted { color: var(--muted-foreground); }
+    .bar-wrap { width: 100%; height: 18px; border-radius: 5px; overflow: hidden; display: flex; border: 1px solid var(--border); margin: 8px 0 10px; }
+    .bar-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; font-size: 12px; }
+    .bar-list li { display: flex; justify-content: space-between; align-items: center; }
+    .swatch { width: 10px; height: 10px; border-radius: 2px; display: inline-block; margin-right: 6px; }
+    @media (max-width: 980px) { .bottom-grid, .insp-cols { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="card header">
+      <div>
+        <div class="title-row">
+          <h1>ZAO 4D 分子基础模型 · 全景技术架构关系图（2D）</h1>
+          <span class="pill">222,692,486 参数 · 110 亿构象预训练</span>
+        </div>
+        <p class="sub">点击任意模块节点可高亮上下游张量流向，并在下方查看精确参数占比、张量维度与源码位置。</p>
+      </div>
+      <div class="controls">
+        <div class="seg" role="group" aria-label="阶段筛选">
+          <button type="button" class="stage-filter active" data-filter="all">全部视图</button>
+          <button type="button" class="stage-filter" data-filter="prep">预处理与构象</button>
+          <button type="button" class="stage-filter" data-filter="backbone">2.23亿神经底座</button>
+          <button type="button" class="stage-filter" data-filter="downstream">下游建模与筛选</button>
+        </div>
+        <button type="button" id="toggle-flow">暂停流动</button>
+        <button type="button" id="toggle-theme">切换暗色</button>
+        <div class="seg">
+          <button type="button" id="zoom-out">−</button>
+          <span id="zoom-label" class="mono" style="padding:5px 8px;color:var(--foreground)">100%</span>
+          <button type="button" id="zoom-in">+</button>
+          <button type="button" id="zoom-reset">重置</button>
+        </div>
+      </div>
+    </header>
+
+    <div class="card svg-box">
+      <div id="svg-zoom-wrap" class="zoom-wrap">
+        <svg id="arch-svg" viewBox="0 0 1380 740" style="width:100%;height:auto;min-width:1020px;display:block;user-select:none" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="var(--muted-foreground)" />
+            </marker>
+            <marker id="arrow-active" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="var(--primary)" />
+            </marker>
+          </defs>
+
+          <!-- Swimlanes -->
+          <g>
+            <rect x="12" y="14" width="290" height="712" rx="10" fill="var(--background)" stroke="var(--border)" stroke-dasharray="4 4" />
+            <text x="26" y="38" font-size="12.5" font-weight="700" fill="var(--chart-1)">STAGE 0 · 输入与物理构象生成（非 AI）</text>
+
+            <rect x="318" y="14" width="388" height="712" rx="10" fill="var(--background)" stroke="var(--border)" stroke-dasharray="4 4" />
+            <text x="332" y="38" font-size="12.5" font-weight="700" fill="var(--chart-2)">STAGE 1 · 单构象双路编码 (19.13M / 8.59%)</text>
+
+            <rect x="722" y="14" width="318" height="712" rx="10" fill="var(--background)" stroke="var(--border)" stroke-dasharray="4 4" />
+            <text x="736" y="38" font-size="12.5" font-weight="700" fill="var(--chart-3)">STAGE 2 · 构象系综聚合 (203.57M / 91.41%)</text>
+
+            <rect x="1056" y="14" width="312" height="712" rx="10" fill="var(--background)" stroke="var(--border)" stroke-dasharray="4 4" />
+            <text x="1070" y="38" font-size="12.5" font-weight="700" fill="var(--chart-4)">STAGE 3 · 下游应用生态与出口</text>
+          </g>
+
+          <!-- Edges Layer (clean non-overlapping routing) -->
+          <g id="edges-layer" fill="none" stroke="var(--muted-foreground)" stroke-width="1.8">
+            <path class="edge flow-edge" data-from="smiles" data-to="nvmolkit" d="M 157 126 L 95 178" marker-end="url(#arrow)" />
+            <path class="edge flow-edge" data-from="smiles" data-to="rdkit" d="M 157 126 L 220 178" marker-end="url(#arrow)" />
+            <path class="edge flow-edge" data-from="nvmolkit" data-to="conformers" d="M 95 270 L 145 316" marker-end="url(#arrow)" />
+            <path class="edge flow-edge" data-from="rdkit" data-to="conformers" d="M 220 270 L 170 316" marker-end="url(#arrow)" />
+            <path class="edge flow-edge" data-from="conformers" data-to="tensors" d="M 157 444 L 157 492" marker-end="url(#arrow)" />
+
+            <!-- Stage 0 -> Stage 1 -->
+            <path class="edge flow-edge" data-from="tensors" data-to="egnn" d="M 284 548 C 312 548, 308 166, 340 166" marker-end="url(#arrow)" />
+            <path class="edge flow-edge" data-from="tensors" data-to="gin" d="M 284 580 C 310 580, 312 362, 340 362" marker-end="url(#arrow)" />
+            <!-- MMFF94 Energy -> Boltzmann routed cleanly along bottom gutter y=714 and divider x=712 -->
+            <path class="edge flow-edge" data-from="tensors" data-to="boltzmann" d="M 157 656 L 157 714 L 712 714 L 712 192 L 740 192" marker-end="url(#arrow)" />
+
+            <!-- Stage 1 internal (EGNN routes around right gutter x=694 so it never crosses GIN) -->
+            <path class="edge flow-edge" data-from="egnn" data-to="queries" d="M 684 196 L 696 196 L 696 474 L 686 474" marker-end="url(#arrow)" />
+            <path class="edge flow-edge" data-from="gin" data-to="queries" d="M 512 418 L 512 444" marker-end="url(#arrow)" />
+            <path class="edge flow-edge" data-from="queries" data-to="conf_tx" d="M 512 534 L 512 572" marker-end="url(#arrow)" />
+
+            <!-- Stage 1 -> Stage 2 -->
+            <path class="edge flow-edge" data-from="conf_tx" data-to="boltzmann" d="M 684 630 L 728 630 L 728 156 L 740 156" marker-end="url(#arrow)" />
+            <path class="edge flow-edge" data-from="boltzmann" data-to="ensemble_tx" d="M 881 226 L 881 276" marker-end="url(#arrow)" />
+            <path class="edge flow-edge" data-from="ensemble_tx" data-to="emb_out" d="M 881 482 L 881 538" marker-end="url(#arrow)" />
+
+            <!-- Stage 2 -> Stage 3 -->
+            <path class="edge flow-edge" data-from="emb_out" data-to="descriptors" d="M 1018 574 C 1046 574, 1046 166, 1076 166" marker-end="url(#arrow)" />
+            <path class="edge flow-edge" data-from="descriptors" data-to="estimators" d="M 1212 246 L 1212 286" marker-end="url(#arrow)" />
+            <path class="edge flow-edge" data-from="emb_out" data-to="hopping" d="M 1018 594 C 1046 594, 1046 488, 1076 488" marker-end="url(#arrow)" />
+            <path class="edge flow-edge" data-from="emb_out" data-to="multimodal" d="M 1018 618 C 1046 618, 1046 618, 1076 618" marker-end="url(#arrow)" />
+          </g>
+
+          <!-- Edge Pills -->
+          <g font-size="10.5" font-family="Cascadia Code, Consolas, monospace" fill="var(--muted-foreground)">
+            <rect x="436" y="704" width="118" height="19" rx="4" fill="var(--card)" stroke="var(--border)" />
+            <text x="495" y="717" text-anchor="middle">MMFF94 Energy</text>
+
+            <rect x="676" y="246" width="96" height="19" rx="4" fill="var(--card)" stroke="var(--border)" />
+            <text x="724" y="259" text-anchor="middle">(B, 10, 1024)</text>
+
+            <rect x="843" y="500" width="76" height="19" rx="4" fill="var(--card)" stroke="var(--border)" />
+            <text x="881" y="513" text-anchor="middle">(B, 2048)</text>
+          </g>
+
+          <!-- Nodes Layer -->
+          <g id="nodes-layer">
+            <!-- Stage 0 -->
+            <g class="node-group" data-id="smiles" data-stage="prep">
+              <rect class="node-rect" x="30" y="56" width="254" height="70" rx="8" fill="var(--card)" stroke="var(--chart-1)" stroke-width="1.6" />
+              <text x="44" y="80" font-size="13" font-weight="700" fill="var(--foreground)">SMILES 输入与标准化</text>
+              <text x="44" y="100" font-size="11" fill="var(--muted-foreground)">主核去盐 · 100 &lt; MW &lt; 1000 Da · ≤100 原子</text>
+            </g>
+
+            <g class="node-group" data-id="nvmolkit" data-stage="prep">
+              <rect class="node-rect" x="28" y="182" width="128" height="88" rx="8" fill="var(--card)" stroke="var(--chart-1)" stroke-width="1.6" />
+              <text x="40" y="205" font-size="12.5" font-weight="700" fill="var(--foreground)">nvMolKit (GPU)</text>
+              <text x="40" y="224" font-size="10.5" fill="var(--muted-foreground)">Linux / WSL2</text>
+              <text x="40" y="241" font-size="10.5" fill="var(--muted-foreground)">~20x 构象加速</text>
+              <text x="40" y="258" font-size="10.5" fill="var(--chart-1)">110亿语料同款</text>
+            </g>
+
+            <g class="node-group" data-id="rdkit" data-stage="prep">
+              <rect class="node-rect" x="164" y="182" width="122" height="88" rx="8" fill="var(--card)" stroke="var(--border)" stroke-width="1.6" />
+              <text x="176" y="205" font-size="12.5" font-weight="700" fill="var(--foreground)">RDKit (CPU)</text>
+              <text x="176" y="224" font-size="10.5" fill="var(--muted-foreground)">Win / macOS 兜底</text>
+              <text x="176" y="241" font-size="10.5" fill="var(--muted-foreground)">ETKDGv3 + MMFF94</text>
+              <text x="176" y="258" font-size="10.5" fill="var(--muted-foreground)">C++ 多线程</text>
+            </g>
+
+            <g class="node-group" data-id="conformers" data-stage="prep">
+              <rect class="node-rect" x="30" y="320" width="254" height="124" rx="8" fill="var(--card)" stroke="var(--chart-1)" stroke-width="1.6" />
+              <text x="44" y="344" font-size="13" font-weight="700" fill="var(--foreground)">10 个 3D 构象系综 (4D)</text>
+              <text x="44" y="364" font-size="11" fill="var(--muted-foreground)">ETKDGv3 采样 + MMFF94 力场优化 (1000步)</text>
+              <text x="44" y="382" font-size="11" fill="var(--muted-foreground)">按能量排序 · 计算原子 MMFF 局部电荷</text>
+              <rect x="44" y="396" width="226" height="34" rx="5" fill="var(--background)" stroke="var(--border)" />
+              <text x="54" y="417" font-size="10.5" font-family="Cascadia Code, Consolas, monospace" fill="var(--foreground)">同分子重原子 RMSD 平均 ~1.81 Å</text>
+            </g>
+
+            <g class="node-group" data-id="tensors" data-stage="prep">
+              <rect class="node-rect" x="30" y="496" width="254" height="160" rx="8" fill="var(--card)" stroke="var(--chart-1)" stroke-width="1.6" />
+              <text x="44" y="520" font-size="13" font-weight="700" fill="var(--foreground)">输入张量构建</text>
+              <text x="44" y="544" font-size="11" font-family="Cascadia Code, Consolas, monospace" fill="var(--muted-foreground)">feats: (B·K, 100, 7)</text>
+              <text x="44" y="564" font-size="11" font-family="Cascadia Code, Consolas, monospace" fill="var(--muted-foreground)">coors: (B·K, 100, 3)</text>
+              <text x="44" y="584" font-size="11" font-family="Cascadia Code, Consolas, monospace" fill="var(--muted-foreground)">bonds: (B·K, 100, 100)</text>
+              <text x="44" y="604" font-size="11" font-family="Cascadia Code, Consolas, monospace" fill="var(--muted-foreground)">energy: (B·K, 1) kcal/mol</text>
+              <text x="44" y="628" font-size="11" fill="var(--chart-1)">+ 9 维局部几何 (手性/键角/二面角)</text>
+            </g>
+
+            <!-- Stage 1 -->
+            <g class="node-group" data-id="egnn" data-stage="backbone">
+              <rect class="node-rect" x="342" y="88" width="342" height="156" rx="8" fill="var(--card)" stroke="var(--chart-2)" stroke-width="1.8" />
+              <text x="356" y="114" font-size="13.5" font-weight="700" fill="var(--foreground)">3D 几何分支：3 层 EGNN</text>
+              <text x="670" y="114" text-anchor="end" font-size="11" font-family="Cascadia Code, Consolas, monospace" fill="var(--chart-2)">2.48M (1.11%)</text>
+              <text x="356" y="138" font-size="11.5" fill="var(--muted-foreground)">• egnn-pytorch · hidden_dim = 256 · k = 16 近邻</text>
+              <text x="356" y="158" font-size="11.5" fill="var(--muted-foreground)">• 输入 7 维原子特征 + 9 维局部 3D 几何 + 5 类键边</text>
+              <text x="356" y="178" font-size="11.5" fill="var(--muted-foreground)">• 严格保持 E(3) 旋转/平移等变性与坐标归一化</text>
+              <rect x="356" y="194" width="314" height="34" rx="5" fill="var(--background)" stroke="var(--border)" />
+              <text x="364" y="215" font-size="10" font-family="Cascadia Code, Consolas, monospace" fill="var(--foreground)">输出: h_out (B·K,100,256) + coors_out (B·K,100,3)</text>
+            </g>
+
+            <g class="node-group" data-id="gin" data-stage="backbone">
+              <rect class="node-rect" x="342" y="278" width="342" height="140" rx="8" fill="var(--card)" stroke="var(--chart-2)" stroke-width="1.8" />
+              <text x="356" y="304" font-size="13.5" font-weight="700" fill="var(--foreground)">2D 拓扑分支：3 层 GIN</text>
+              <text x="670" y="304" text-anchor="end" font-size="11" font-family="Cascadia Code, Consolas, monospace" fill="var(--chart-2)">0.47M (0.21%)</text>
+              <text x="356" y="328" font-size="11.5" fill="var(--muted-foreground)">• MolGraphEncoder · 5 种化学键类型 Embedding</text>
+              <text x="356" y="348" font-size="11.5" fill="var(--muted-foreground)">• 每个分子仅计算 1 次，广播至全部 10 个构象</text>
+              <rect x="356" y="366" width="314" height="34" rx="5" fill="var(--background)" stroke="var(--border)" />
+              <text x="366" y="387" font-size="11" font-family="Cascadia Code, Consolas, monospace" fill="var(--foreground)">输出: h_gin (B·K, 100, 256)</text>
+            </g>
+
+            <g class="node-group" data-id="queries" data-stage="backbone">
+              <rect class="node-rect" x="342" y="446" width="342" height="88" rx="8" fill="var(--card)" stroke="var(--chart-2)" stroke-width="1.8" />
+              <text x="356" y="472" font-size="13.5" font-weight="700" fill="var(--foreground)">64-Query 子结构交叉注意力</text>
+              <text x="670" y="472" text-anchor="end" font-size="11" font-family="Cascadia Code, Consolas, monospace" fill="var(--chart-2)">0.42M (0.19%)</text>
+              <text x="356" y="494" font-size="11.5" fill="var(--muted-foreground)">• 64 个正交可学习 Query 聚合 3D+2D 原子特征</text>
+              <text x="356" y="514" font-size="11.5" fill="var(--muted-foreground)">• 同步计算 64 个子结构 3D 质心与两两欧氏距离 (64×64)</text>
+            </g>
+
+            <g class="node-group" data-id="conf_tx" data-stage="backbone">
+              <rect class="node-rect" x="342" y="574" width="342" height="114" rx="8" fill="var(--card)" stroke="var(--chart-2)" stroke-width="1.8" />
+              <text x="356" y="600" font-size="13.5" font-weight="700" fill="var(--foreground)">单构象 RBF 距离 Transformer</text>
+              <text x="670" y="600" text-anchor="end" font-size="11" font-family="Cascadia Code, Consolas, monospace" fill="var(--chart-2)">15.76M (7.08%)</text>
+              <text x="356" y="624" font-size="11.5" fill="var(--muted-foreground)">• 16 中心高斯 RBF 距离注意力偏置 (0~20 Å)</text>
+              <text x="356" y="644" font-size="11.5" fill="var(--muted-foreground)">• 3 层 Transformer (d=1024, 8头) + [CLS] 池化</text>
+              <text x="356" y="666" font-size="11" font-family="Cascadia Code, Consolas, monospace" fill="var(--chart-2)">输出单构象向量: (B, 10, 1024)</text>
+            </g>
+
+            <!-- Stage 2 -->
+            <g class="node-group" data-id="boltzmann" data-stage="backbone">
+              <rect class="node-rect" x="742" y="106" width="276" height="120" rx="8" fill="var(--card)" stroke="var(--chart-3)" stroke-width="1.8" />
+              <text x="756" y="132" font-size="13.5" font-weight="700" fill="var(--foreground)">玻尔兹曼能量加权聚合</text>
+              <text x="756" y="156" font-size="11.5" fill="var(--muted-foreground)">以构象相对 MMFF94 能量定权重：</text>
+              <rect x="756" y="168" width="248" height="42" rx="5" fill="var(--background)" stroke="var(--border)" />
+              <text x="766" y="186" font-size="11" font-family="Cascadia Code, Consolas, monospace" fill="var(--foreground)">w = softmax(-(E - E_min) / T)</text>
+              <text x="766" y="202" font-size="10.5" fill="var(--chart-3)">低能优势构象占主导 (T = 1.0)</text>
+            </g>
+
+            <g class="node-group" data-id="ensemble_tx" data-stage="backbone">
+              <rect class="node-rect" x="742" y="278" width="276" height="204" rx="8" fill="var(--card)" stroke="var(--chart-3)" stroke-width="2.6" />
+              <rect x="742" y="278" width="276" height="28" rx="8" fill="var(--chart-3)" fill-opacity="0.16" />
+              <text x="756" y="297" font-size="12" font-weight="700" fill="var(--chart-3)">核心重参数主干 · 91.41% 模型体量</text>
+              <text x="756" y="330" font-size="14" font-weight="700" fill="var(--foreground)">6 层宽幅系综 Transformer</text>
+              <text x="756" y="354" font-size="11.5" font-family="Cascadia Code, Consolas, monospace" fill="var(--chart-3)">203.57M 参数 (主层 201.46M / 90.47%)</text>
+              <text x="756" y="380" font-size="11.5" fill="var(--muted-foreground)">• 投影升维: 1024 → 2048 (2.10M)</text>
+              <text x="756" y="400" font-size="11.5" fill="var(--muted-foreground)">• 6 层 Post-Norm Transformer</text>
+              <text x="756" y="420" font-size="11.5" fill="var(--muted-foreground)">• d_model = 2048 · 8 头 · FFN = 4096</text>
+              <text x="756" y="440" font-size="11.5" fill="var(--muted-foreground)">• GELU 激活 + [CLS] 聚合 10 构象</text>
+              <text x="756" y="464" font-size="11" fill="var(--chart-3)">注: CC≥8.0 用 BF16, RTX 2080 用 FP32</text>
+            </g>
+
+            <g class="node-group" data-id="emb_out" data-stage="backbone">
+              <rect class="node-rect" x="742" y="540" width="276" height="106" rx="8" fill="var(--card)" stroke="var(--primary)" stroke-width="2.2" />
+              <text x="756" y="566" font-size="13.5" font-weight="700" fill="var(--foreground)">2,048 维 4D 分子表征向量</text>
+              <text x="756" y="588" font-size="11.5" font-family="Cascadia Code, Consolas, monospace" fill="var(--primary)">Embedding: (B, 2048) float32</text>
+              <text x="756" y="610" font-size="11" fill="var(--muted-foreground)">冻结主干特征输出 · 支持 .npy / .csv</text>
+              <text x="756" y="628" font-size="11" fill="var(--muted-foreground)">流式 .stream() 支持百万级大库</text>
+            </g>
+
+            <!-- Stage 3 -->
+            <g class="node-group" data-id="descriptors" data-stage="downstream">
+              <rect class="node-rect" x="1078" y="88" width="268" height="158" rx="8" fill="var(--card)" stroke="var(--chart-4)" stroke-width="1.6" />
+              <text x="1092" y="114" font-size="13" font-weight="700" fill="var(--foreground)">拼接 9 组经典化学描述符</text>
+              <text x="1092" y="136" font-size="11" fill="var(--muted-foreground)">• ECFP4 / FCFP4 / AtomPair / Torsion</text>
+              <text x="1092" y="156" font-size="11" fill="var(--muted-foreground)">• Avalon / MACCS (167) / ErG (315)</text>
+              <text x="1092" y="176" font-size="11" fill="var(--muted-foreground)">• RDKit 2D 全分子理化描述符</text>
+              <text x="1092" y="196" font-size="11" fill="var(--muted-foreground)">• Mordred 1,613 维 (可选)</text>
+              <text x="1092" y="224" font-size="11" fill="var(--chart-4)">FeatureUnion 自动与 ZAO 2048 拼接</text>
+            </g>
+
+            <g class="node-group" data-id="estimators" data-stage="downstream">
+              <rect class="node-rect" x="1078" y="288" width="268" height="128" rx="8" fill="var(--card)" stroke="var(--chart-4)" stroke-width="1.6" />
+              <text x="1092" y="314" font-size="13" font-weight="700" fill="var(--foreground)">ZAORegressor / Classifier</text>
+              <text x="1092" y="336" font-size="11" fill="var(--muted-foreground)">• scaffold_groups 骨架防泄漏交叉验证</text>
+              <text x="1092" y="356" font-size="11" fill="var(--muted-foreground)">• Optuna 自动调参 + 自动开关特征块</text>
+              <text x="1092" y="376" font-size="11" fill="var(--muted-foreground)">• SVM (RBF) + LightGBM 软投票集成</text>
+              <text x="1092" y="398" font-size="11" fill="var(--chart-4)">ADMET / 清除率 / 毒性 / pIC50</text>
+            </g>
+
+            <g class="node-group" data-id="hopping" data-stage="downstream">
+              <rect class="node-rect" x="1078" y="442" width="268" height="96" rx="8" fill="var(--card)" stroke="var(--chart-5)" stroke-width="1.6" />
+              <text x="1092" y="468" font-size="13" font-weight="700" fill="var(--foreground)">4D 骨架跃迁虚拟筛选</text>
+              <text x="1092" y="490" font-size="11" fill="var(--muted-foreground)">在百万级 .npy 库中检索高 ZAO 余弦</text>
+              <text x="1092" y="508" font-size="11" fill="var(--muted-foreground)">但低 2D ECFP4 Tanimoto 的新母核</text>
+              <text x="1092" y="526" font-size="10.5" fill="var(--chart-5)">examples/scaffold_hopping_screen.py</text>
+            </g>
+
+            <g class="node-group" data-id="multimodal" data-stage="downstream">
+              <rect class="node-rect" x="1078" y="566" width="268" height="96" rx="8" fill="var(--card)" stroke="var(--chart-5)" stroke-width="1.6" />
+              <text x="1092" y="592" font-size="13" font-weight="700" fill="var(--foreground)">多模态拼接与自定义模型</text>
+              <text x="1092" y="614" font-size="11" fill="var(--muted-foreground)">ZAO 2048-d + 蛋白表征 (如 ESM-2)</text>
+              <text x="1092" y="632" font-size="11" fill="var(--muted-foreground)">或实验特征 → XGBoost / PyTorch MLP</text>
+              <text x="1092" y="650" font-size="10.5" fill="var(--chart-5)">DTI 药物-靶点互作 / 酶底物预测</text>
+            </g>
+          </g>
+        </svg>
+      </div>
+    </div>
+
+    <div class="bottom-grid">
+      <div class="card">
+        <div class="insp-head">
+          <div class="insp-title-wrap">
+            <span id="insp-badge" class="pill">STAGE 2</span>
+            <h2 id="insp-title">6 层宽幅系综 Transformer (ConformerEnsembleEncoder)</h2>
+          </div>
+          <span id="insp-params" class="insp-params">203,567,104 参数 (91.41%)</span>
+        </div>
+        <div class="insp-cols">
+          <div>
+            <div class="muted" style="margin-bottom:4px">张量流向 / 源码位置</div>
+            <div id="insp-tensor" class="kv-box mono">(B, 10, 1024) → (B, 2048) · zao/model/ensemble_encoder.py</div>
+          </div>
+          <div>
+            <div class="muted" style="margin-bottom:4px">工程与硬件提示</div>
+            <div id="insp-tip" class="kv-box">90% 以上参数集中于此层。计算能力 ≥8.0 自动开启 BF16，RTX 2080 (7.5) 运行 FP32，建议 batch_size=16。</div>
+          </div>
+        </div>
+        <p id="insp-desc" class="muted" style="margin:10px 0 0;font-size:12px">
+          先将 1,024 维单构象向量投影至 2,048 维，再与可学习 [CLS] token 一起送入 6 层 Post-Norm Transformer（8 头注意力、FFN 维度 4,096、GELU 激活），把经过玻尔兹曼加权的 10 个构象分布压缩为单一稳定的 2,048 维分子级特征。
+        </p>
+      </div>
+
+      <div class="card" style="display:flex;flex-direction:column;justify-content:space-between">
+        <div>
+          <h2 style="margin:0;font-size:14px;font-weight:600">2.23 亿参数构成比例</h2>
+          <div class="bar-wrap" aria-label="参数比例条">
+            <div style="width:90.47%;background:var(--chart-3)"></div>
+            <div style="width:7.08%;background:var(--chart-2)"></div>
+            <div style="width:1.13%;background:var(--chart-4)"></div>
+            <div style="width:1.11%;background:var(--chart-1)"></div>
+            <div style="width:0.21%;background:var(--chart-5)"></div>
+          </div>
+          <ul class="bar-list">
+            <li><span><span class="swatch" style="background:var(--chart-3)"></span>6 层系综 Transformer</span><span class="mono">201.46M (90.47%)</span></li>
+            <li><span><span class="swatch" style="background:var(--chart-2)"></span>3 层子结构 Transformer</span><span class="mono">15.76M (7.08%)</span></li>
+            <li><span><span class="swatch" style="background:var(--chart-4)"></span>投影 / Query / Norm 层</span><span class="mono">2.53M (1.13%)</span></li>
+            <li><span><span class="swatch" style="background:var(--chart-1)"></span>3 层 3D EGNN</span><span class="mono">2.48M (1.11%)</span></li>
+            <li><span><span class="swatch" style="background:var(--chart-5)"></span>3 层 2D GIN</span><span class="mono">0.47M (0.21%)</span></li>
+          </ul>
+        </div>
+        <div class="muted" style="padding-top:8px;border-top:1px solid var(--border);margin-top:8px;font-size:12px">
+          总计: <span class="mono" style="color:var(--foreground)">222,692,486</span> 参数 (~890 MB FP32)
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      const MODULE_INFO = {
+        smiles: {
+          stage: "STAGE 0",
+          title: "SMILES 输入与标准化 (standardize_smiles)",
+          params: "物理规则预处理 (0 参数)",
+          tensor: "str → 规范 SMILES · zao/preprocess/standardize.py",
+          tip: "自动提取最大母核并去盐中和；同一化合物的不同盐型会被映射为同一分子。",
+          desc: "严格过滤化学域：分子量须在 (100, 1000) Da 开区间，含显式氢原子数 ≤ 100，且必须具备 MMFF94 力场参数；不满足的分子对应行输出 NaN。",
+        },
+        nvmolkit: {
+          stage: "STAGE 0",
+          title: "NVIDIA nvMolKit GPU 构象引擎",
+          params: "CUDA 物理加速库 (非神经网络)",
+          tensor: "Mol → 10× 3D 坐标 + 能量 · Linux/WSL2 (CC ≥ 7.0)",
+          tip: "ZAO 预训练 110 亿构象的同款工具；GPU 构象存在微小随机性，做对比实验建议缓存 .npy。",
+          desc: "在 GPU 上并行执行 ETKDGv3 距离几何嵌入与 MMFF94 力场优化，吞吐比 CPU 版 RDKit 快约 20 倍。",
+        },
+        rdkit: {
+          stage: "STAGE 0",
+          title: "RDKit CPU 构象引擎",
+          params: "C++ 多线程兜底后端",
+          tensor: "Mol → 10× 3D 坐标 + 能量 · zao/preprocess/conformers.py",
+          tip: "Windows / macOS 原生环境自动启用，单分子内按构象数开启 C++ 多线程，适合几十～数千分子。",
+          desc: "与 nvMolKit 执行完全一致的 ETKDGv3 + MMFF94 算法逻辑，保证跨平台兼容性。",
+        },
+        conformers: {
+          stage: "STAGE 0",
+          title: "10 个 3D 构象系综 (4D 表示)",
+          params: "K = 10 构象 / 分子",
+          tensor: "10× (坐标 + MMFF能量 + 局部电荷) · max_iters=1000",
+          tip: "柔性小分子同分子不同构象重原子 RMSD 平均 1.81 Å，多构象系综可消除单构象随机偏差。",
+          desc: "每个分子保留能量在 [-300, 3000] kcal/mol 范围内的构象并按能量从低到高排序，同时附加 MMFF94 原子局部电荷。",
+        },
+        tensors: {
+          stage: "STAGE 0",
+          title: "模型输入张量构建与几何特征",
+          params: "7 维化学 + 9 维局部 3D 几何",
+          tensor: "feats(B·K,100,7), coors(B·K,100,3), bonds(B·K,100,100)",
+          tip: "9 维几何特征在模型前向传播内实时计算（4近邻手性体积 + 键角统计 + 二面角统计）。",
+          desc: "将可变大小分子统一零填充至 max_atoms=100，附带原子掩码 mask 与 5 类化学键邻接矩阵。",
+        },
+        egnn: {
+          stage: "STAGE 1",
+          title: "3D 等变图网络 (EGNN_Network)",
+          params: "2,481,138 参数 (1.11%)",
+          tensor: "(B·K, 100, 16) + (B·K, 100, 3) → h_out(256), coors_out(3)",
+          tip: "使用 egnn-pytorch 实现，3 层消息传递、k=16 近邻图，保持 E(3) 旋转与平移等变性。",
+          desc: "联合原子化学特征、局部 3D 几何特征与化学键类型边特征，学习每个构象精细的 3D 空间原子表征。",
+        },
+        gin: {
+          stage: "STAGE 1",
+          title: "2D 拓扑图网络 (MolGraphEncoder / GIN)",
+          params: "465,923 参数 (0.21%)",
+          tensor: "(B, 100, 7) + bonds → 广播至 (B·K, 100, 256)",
+          tip: "每个分子只需跑 1 次 2D GIN 并广播给 10 个构象，几乎不增加额外计算耗时。",
+          desc: "3 层带化学键嵌入的 Graph Isomorphism Network，补充精确的 2D 共价键拓扑连接信息。",
+        },
+        queries: {
+          stage: "STAGE 1",
+          title: "64-Query 子结构交叉注意力池化与投影",
+          params: "420,497 参数 (0.19%)",
+          tensor: "h_out + h_gin → 64× 子结构向量(1024) + 质心距离(64×64)",
+          tip: "64 个正交初始化的可学习 Query 自动发现药效团级别的局部子结构簇。",
+          desc: "利用 3D 特征计算原子注意力权重，同时聚合 3D 与 2D 原子特征及更新后的 3D 坐标质心，构造子结构间空间距离矩阵。",
+        },
+        conf_tx: {
+          stage: "STAGE 1",
+          title: "单构象 RBF 距离偏置 Transformer",
+          params: "15,757,824 参数 (7.08%)",
+          tensor: "(B·K, 64, 1024) + 距离(64,64) → (B, 10, 1024)",
+          tip: "16 个可学习高斯 RBF 核将 0~20 Å 子结构距离转化为每层注意力的空间偏置。",
+          desc: "3 层 Transformer (d_model=1024, 8头) 结合 [CLS] token，将 64 个子结构及其 3D 相对空间排布汇总为 1,024 维单构象向量。",
+        },
+        boltzmann: {
+          stage: "STAGE 2",
+          title: "玻尔兹曼能量加权 (Boltzmann Weighting)",
+          params: "无参物理先验公式 (T = 1.0)",
+          tensor: "(B, 10, 1024) × softmax(-(E - E_min)/T) × 10",
+          tip: "完全遵循热力学玻尔兹曼分布假设，低能量优势构象自然获得更高的表征贡献度。",
+          desc: "利用每个构象的 MMFF94 相对能量计算权重，抑制高能不稳定构象带来的噪声。",
+        },
+        ensemble_tx: {
+          stage: "STAGE 2",
+          title: "6 层宽幅系综 Transformer (ConformerEnsembleEncoder)",
+          params: "203,567,104 参数 (91.41%)",
+          tensor: "(B, 10, 1024) → (B, 2048) · zao/model/ensemble_encoder.py",
+          tip: "90% 以上参数集中于此层。计算能力 ≥8.0 自动开启 BF16，RTX 2080 (7.5) 运行 FP32，建议 batch_size=16。",
+          desc: "先将 1,024 维单构象向量投影至 2,048 维，再与可学习 [CLS] token 一起送入 6 层 Post-Norm Transformer（8 头注意力、FFN 维度 4,096、GELU 激活），把 10 个构象分布压缩为单一 2,048 维分子表征。",
+        },
+        emb_out: {
+          stage: "STAGE 2",
+          title: "2,048 维 4D 分子表征向量",
+          params: "冻结通用表征出口",
+          tensor: "(B, 2048) float32 · ZAOTransformer / encode()",
+          tip: "官方建议冻结主干直接提取特征，大库可通过 .stream() 以恒定内存导出 memmap .npy。",
+          desc: "融合了 2D 拓扑、3D 立体构象与热力学能量分布的 2,048 维稠密向量，可直接用于回归、分类、聚类与虚拟筛选。",
+        },
+        descriptors: {
+          stage: "STAGE 3",
+          title: "9 组经典化学描述符拼接 (FeatureUnion)",
+          params: "与 ZAO 2,048 维互补融合",
+          tensor: "ECFP4 + FCFP4 + AP + TT + Avalon + MACCS + ErG + RDKit + Mordred",
+          tip: "Mordred 含 1,613 维描述符但耗时较长；16 GB 内存环境下建议按需开启并限制 n_jobs=4。",
+          desc: "ZAO 与经典 2D 指纹/理化描述符拼接后，可在下游由 Optuna 自动搜索每个特征块的开关状态。",
+        },
+        estimators: {
+          stage: "STAGE 3",
+          title: "ZAORegressor / ZAOClassifier 集成建模",
+          params: "SVM (RBF) + LightGBM 软投票",
+          tensor: "scaffold_groups 交叉验证 + Optuna 调参 · zao/predictors/",
+          tip: "不平衡分类任务推荐传入 scoring='roc_auc'，并在未见骨架 Holdout 集上评估真实泛化能力。",
+          desc: "内置骨架防泄漏划分、缺失值填补、特征块优选与超参调优，适合小样本 ADMET、溶解度、清除率与毒性预测。",
+        },
+        hopping: {
+          stage: "STAGE 3",
+          title: "4D 骨架跃迁虚拟筛选 (Scaffold Hopping)",
+          params: "余弦相似度检索 vs 2D Tanimoto",
+          tensor: "Query(2048) @ Library(N, 2048).T · examples/scaffold_hopping_screen.py",
+          tip: "专找 ZAO 4D 余弦 ≥ 0.70 且 ECFP4 2D Tanimoto ≤ 0.35 的全新母核，助力专利规避与苗头拓展。",
+          desc: "基于 4D 构象空间形状与电子相似性在大库中检索跨骨架候选分子。",
+        },
+        multimodal: {
+          stage: "STAGE 3",
+          title: "多模态特征拼接与自定义模型",
+          params: "开放生态接口",
+          tensor: "np.hstack([X_zao, X_protein_assay]) → XGBoost / PyTorch MLP",
+          tip: "可与 ESM-2 蛋白序列向量或实验条件向量拼接，用于 DTI 结合亲和力或酶催化预测。",
+          desc: "ZAO 作为通用小分子编码器，可无缝嵌入任意自定义机器学习或深度学习多模态管线。",
+        },
+      };
+
+      const svg = document.getElementById("arch-svg");
+      const zoomWrap = document.getElementById("svg-zoom-wrap");
+      const zoomLabel = document.getElementById("zoom-label");
+      let zoom = 1.0;
+
+      function setZoom(val) {
+        zoom = Math.max(0.65, Math.min(1.6, val));
+        zoomWrap.style.transform = `scale(${zoom})`;
+        zoomLabel.textContent = `${Math.round(zoom * 100)}%`;
+      }
+      document.getElementById("zoom-in").addEventListener("click", () => setZoom(zoom + 0.1));
+      document.getElementById("zoom-out").addEventListener("click", () => setZoom(zoom - 0.1));
+      document.getElementById("zoom-reset").addEventListener("click", () => setZoom(1.0));
+
+      const toggleFlow = document.getElementById("toggle-flow");
+      toggleFlow.addEventListener("click", () => {
+        const paused = svg.classList.toggle("flow-paused");
+        toggleFlow.textContent = paused ? "恢复流动" : "暂停流动";
+      });
+
+      const toggleTheme = document.getElementById("toggle-theme");
+      toggleTheme.addEventListener("click", () => {
+        const isDark = document.documentElement.classList.toggle("dark");
+        toggleTheme.textContent = isDark ? "切换亮色" : "切换暗色";
+      });
+
+      function selectNode(id) {
+        const info = MODULE_INFO[id];
+        if (!info) return;
+        document.getElementById("insp-badge").textContent = info.stage;
+        document.getElementById("insp-title").textContent = info.title;
+        document.getElementById("insp-params").textContent = info.params;
+        document.getElementById("insp-tensor").textContent = info.tensor;
+        document.getElementById("insp-tip").textContent = info.tip;
+        document.getElementById("insp-desc").textContent = info.desc;
+
+        const connected = new Set([id]);
+        document.querySelectorAll("#edges-layer .edge").forEach((edge) => {
+          const isRel = edge.dataset.from === id || edge.dataset.to === id;
+          if (isRel) {
+            connected.add(edge.dataset.from);
+            connected.add(edge.dataset.to);
+            edge.setAttribute("stroke", "var(--primary)");
+            edge.setAttribute("stroke-width", "2.6");
+            edge.setAttribute("marker-end", "url(#arrow-active)");
+            edge.setAttribute("opacity", "1");
+          } else {
+            edge.setAttribute("stroke", "var(--muted-foreground)");
+            edge.setAttribute("stroke-width", "1.4");
+            edge.setAttribute("marker-end", "url(#arrow)");
+            edge.setAttribute("opacity", "0.28");
+          }
+        });
+
+        document.querySelectorAll(".node-group").forEach((g) => {
+          g.style.opacity = connected.has(g.dataset.id) ? "1" : "0.42";
+        });
+      }
+
+      document.querySelectorAll(".node-group").forEach((g) => {
+        g.addEventListener("click", () => selectNode(g.dataset.id));
+      });
+
+      document.querySelectorAll(".stage-filter").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          document.querySelectorAll(".stage-filter").forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          const f = btn.dataset.filter;
+          document.querySelectorAll(".node-group").forEach((g) => {
+            g.style.opacity = f === "all" || g.dataset.stage === f ? "1" : "0.25";
+          });
+          document.querySelectorAll("#edges-layer .edge").forEach((edge) => {
+            edge.setAttribute("stroke", "var(--muted-foreground)");
+            edge.setAttribute("stroke-width", "1.8");
+            edge.setAttribute("marker-end", "url(#arrow)");
+            edge.setAttribute("opacity", f === "all" ? "1" : "0.35");
+          });
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

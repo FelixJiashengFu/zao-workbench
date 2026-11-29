@@ -43,6 +43,26 @@
 
 ---
 
+## ZAO 全景技术架构图（2D + 3D）
+
+仓库的 [`docs/architecture/`](docs/architecture/) 目录下提供了**完全离线可用**的交互式技术架构图（支持亮/暗色切换、点击任意模块查看精确参数量与张量维度）：
+
+### 1. 2D 全景工程架构与张量数据流
+完整展示从 SMILES 标准化、`nvMolKit` / RDKit 10 构象生成、双路 `3D EGNN + 2D GIN`、64-Query 子结构池化、玻尔兹曼能量加权到 6 层 2,048 维主干 Transformer（占全模型 **90.47%** 参数）与下游三大出口的完整链路：
+
+![ZAO 2D 全景技术架构图](docs/screenshots/05-architecture-2d.png)
+
+👉 交互式原文件（离线双击可用）：[docs/architecture/zao_architecture_2d.html](docs/architecture/zao_architecture_2d.html)
+
+### 2. 3D 立体技术架构 360° 旋转演示
+按各层真实参数比例构建的 3D 立体模型，直观呈现前端轻量级几何编码器与后端 2.01 亿参数 6 层主干 Transformer 的体量对比及信号流动：
+
+![ZAO 3D 立体技术架构旋转演示](docs/screenshots/06-architecture-3d-orbit.gif)
+
+👉 交互式原文件（支持拖拽 360° 旋转、滚轮缩放、视角切换）：[docs/architecture/zao_architecture_3d.html](docs/architecture/zao_architecture_3d.html)
+
+---
+
 ## 能力边界与使用限制
 
 在将本工作台用于科研或实际项目前，建议先了解 **ZAO 模型本身的边界** 与 **当前桌面工作台 (v1) 的功能范围**：
