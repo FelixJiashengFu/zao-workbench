@@ -1,0 +1,336 @@
+"""WSL2 GPU compute worker for ZAO (uses nvMolKit + PyTorch CUDA inside Ubuntu)."""
+
+import argparse
+import csv
+import json
+import math
+import time
+import traceback
+from pathlib import Path
+
+import joblib
+import numpy as np
+import torch
+from sklearn.metrics import accuracy_score, f1_score, mean_absolute_error, r2_score, root_mean_squared_error
+from zao import ZAOClassifier, ZAORegressor, ZAOTransformer
+from zao.predictors.estimator import default_features
+
+
+def log_line(log_file: Path, msg: str) -> None:
+    ts = time.strftime("%H:%M:%S")
+    with log_file.open("a", encoding="utf-8") as f:
+        f.write(f"[{ts}] {msg}\n")
+        f.flush()
+
+
+def compute_pca_2d(valid_emb: np.ndarray) -> tuple[list[list[float]], list[float]]:
+    n = valid_emb.shape[0]
+    if n == 0:
+        return [], [0.0, 0.0]
+    if n == 1:
+        return [[0.0, 0.0]], [1.0, 0.0]
+    centered = valid_emb - valid_emb.mean(axis=0, keepdims=True)
+    _, s, vt = np.linalg.svd(centered, full_matrices=False)
+    coords = centered @ vt[:2].T
+    if coords.shape[1] < 2:
+        pad = np.zeros((n, 2 - coords.shape[1]), dtype=np.float32)
+        coords = np.hstack([coords, pad])
+    var = (s ** 2)
+    total_var = float(var.sum()) if float(var.sum()) > 1e-12 else 1.0
+    ratio = [float(var[i] / total_var) if i < len(var) else 0.0 for i in range(2)]
+    return coords.tolist(), ratio
+
+
+def compute_cosine_matrix(valid_emb: np.ndarray) -> list[list[float]]:
+    if valid_emb.shape[0] == 0:
+        return []
+    norms = np.linalg.norm(valid_emb, axis=1, keepdims=True)
+    norms = np.where(norms > 1e-12, norms, 1.0)
+    unit = valid_emb / norms
+    sim = np.clip(unit @ unit.T, -1.0, 1.0)
+    return sim.tolist()
+
+
+def run_encode(req: dict, log_file: Path) -> dict:
+    smiles: list[str] = req["smiles"]
+    names: list[str] = req["names"]
+    num_conformers = int(req.get("num_conformers", 10))
+    batch_size = int(req.get("batch_size", 16))
+    chunk_size = int(req.get("chunk_size", 200))
+    n_jobs = int(req.get("n_jobs", 4))
+    output_npy = Path(req["output_npy"])
+    output_csv = Path(req["output_csv"])
+
+    log_line(
+        log_file,
+        f"WSL2 nvMolKit GPU 编码开始：共 {len(smiles)} 个分子，"
+        f"conformers={num_conformers}, batch_size={batch_size}, chunk_size={chunk_size}",
+    )
+
+    if torch.cuda.is_available():
+        torch.cuda.reset_peak_memory_stats()
+
+    t0 = time.perf_counter()
+    transformer = ZAOTransformer(
+        device="cuda",
+        conformer_backend="gpu",
+        num_conformers=num_conformers,
+        batch_size=batch_size,
+        chunk_size=chunk_size,
+        n_jobs=n_jobs,
+    )
+    X = transformer.transform(smiles)
+    elapsed = time.perf_counter() - t0
+    peak_vram = torch.cuda.max_memory_allocated() / (1024 ** 2) if torch.cuda.is_available() else 0.0
+
+    output_npy.parent.mkdir(parents=True, exist_ok=True)
+    np.save(output_npy, X)
+    with output_csv.open("w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(["name", "smiles"] + [f"zao{i}" for i in range(X.shape[1])])
+        for nm, smi, row in zip(names, smiles, X, strict=True):
+            writer.writerow([nm, smi] + ["" if np.isnan(v) else f"{float(v):.9g}" for v in row])
+
+    valid_mask = ~np.isnan(X[:, 0])
+    valid_indices = [int(i) for i in np.flatnonzero(valid_mask)]
+    failed_indices = [int(i) for i in np.flatnonzero(~valid_mask)]
+
+    norms = [None if np.isnan(row[0]) else float(np.linalg.norm(row)) for row in X]
+    previews = [
+        [] if np.isnan(row[0]) else [round(float(v), 5) for v in row[:4]]
+        for row in X
+    ]
+
+    valid_emb = X[valid_mask]
+    pca_coords_valid, pca_ratio = compute_pca_2d(valid_emb)
+    pca_points = []
+    for idx_in_valid, orig_idx in enumerate(valid_indices):
+        pca_points.append(
+            {
+                "index": orig_idx,
+                "name": names[orig_idx],
+                "smiles": smiles[orig_idx],
+                "x": pca_coords_valid[idx_in_valid][0],
+                "y": pca_coords_valid[idx_in_valid][1],
+                "norm": norms[orig_idx],
+            }
+        )
+
+    sim_limit = min(len(valid_indices), 60)
+    cosine_names = [names[i] for i in valid_indices[:sim_limit]]
+    cosine_matrix = compute_cosine_matrix(valid_emb[:sim_limit])
+
+    log_line(
+        log_file,
+        f"编码完成：成功 {len(valid_indices)}/{len(smiles)}，耗时 {elapsed:.2f}s，峰值显存 {peak_vram:.1f} MiB",
+    )
+
+    return {
+        "ok": True,
+        "engine": "wsl2",
+        "conformer_backend": "gpu",
+        "total_count": len(smiles),
+        "valid_count": len(valid_indices),
+        "failed_indices": failed_indices,
+        "dim": int(X.shape[1]),
+        "elapsed_sec": round(elapsed, 2),
+        "peak_vram_mib": round(peak_vram, 1),
+        "output_npy_name": output_npy.name,
+        "output_csv_name": output_csv.name,
+        "rows": [
+            {
+                "index": i,
+                "name": names[i],
+                "smiles": smiles[i],
+                "ok": bool(valid_mask[i]),
+                "norm": None if norms[i] is None else round(norms[i], 4),
+                "preview": previews[i],
+            }
+            for i in range(len(smiles))
+        ],
+        "pca": {"points": pca_points, "explained_ratio": [round(r, 4) for r in pca_ratio]},
+        "cosine": {"names": cosine_names, "matrix": cosine_matrix},
+    }
+
+
+def run_train(req: dict, log_file: Path) -> dict:
+    smiles: list[str] = req["smiles"]
+    y_raw = req["y"]
+    task_type: str = req["task_type"]
+    n_trials = int(req.get("n_trials", 10))
+    cv = int(req.get("cv", 5))
+    scoring = req.get("scoring") or None
+    search_blocks = bool(req.get("search_blocks", True))
+    use_zao = bool(req.get("use_zao", True))
+    use_mordred = bool(req.get("use_mordred", False))
+    num_conformers = int(req.get("num_conformers", 10))
+    batch_size = int(req.get("batch_size", 16))
+    chunk_size = int(req.get("chunk_size", 200))
+    n_jobs = int(req.get("n_jobs", 4))
+    model_path = Path(req["model_path"])
+
+    log_line(
+        log_file,
+        f"WSL2 nvMolKit GPU 训练开始：任务={task_type}, 样本数={len(smiles)}, "
+        f"n_trials={n_trials}, cv={cv}, use_zao={use_zao}, use_mordred={use_mordred}",
+    )
+
+    if torch.cuda.is_available():
+        torch.cuda.reset_peak_memory_stats()
+
+    zao_arg = (
+        ZAOTransformer(
+            device="cuda",
+            conformer_backend="gpu",
+            num_conformers=num_conformers,
+            batch_size=batch_size,
+            chunk_size=chunk_size,
+            n_jobs=n_jobs,
+        )
+        if use_zao
+        else False
+    )
+    features = default_features(zao=zao_arg, mordred=use_mordred, n_jobs=n_jobs)
+    cls = ZAOClassifier if task_type == "classification" else ZAORegressor
+    est = cls(
+        features=features,
+        n_trials=n_trials,
+        cv=cv,
+        scoring=scoring,
+        search_blocks=search_blocks,
+        n_jobs=n_jobs,
+    )
+
+    t0 = time.perf_counter()
+    y_arr = [float(v) for v in y_raw] if task_type == "regression" else list(y_raw)
+    est.fit(smiles, y_arr)
+    pred = est.predict(smiles)
+    elapsed = time.perf_counter() - t0
+    peak_vram = torch.cuda.max_memory_allocated() / (1024 ** 2) if torch.cuda.is_available() else 0.0
+
+    model_path.parent.mkdir(parents=True, exist_ok=True)
+    joblib.dump(est, model_path)
+
+    cv_scores = {}
+    for name, learner in zip([n for n, _ in est.model_.estimators], est.model_.estimators_, strict=True):
+        cv_scores[name] = round(float(learner.best_score_), 4)
+
+    valid_pairs = [
+        (y_arr[i], pred[i])
+        for i in range(len(smiles))
+        if pred[i] is not None and not (isinstance(pred[i], float) and math.isnan(pred[i]))
+    ]
+    metrics = {}
+    parity = []
+    if task_type == "regression" and valid_pairs:
+        yt = np.array([a for a, _ in valid_pairs], dtype=float)
+        yp = np.array([b for _, b in valid_pairs], dtype=float)
+        metrics = {
+            "r2": round(float(r2_score(yt, yp)), 4),
+            "rmse": round(float(root_mean_squared_error(yt, yp)), 4),
+            "mae": round(float(mean_absolute_error(yt, yp)), 4),
+        }
+        parity = [
+            {"smiles": smiles[i], "actual": float(y_arr[i]), "predicted": float(pred[i])}
+            for i in range(len(smiles))
+            if pred[i] is not None and not (isinstance(pred[i], float) and math.isnan(pred[i]))
+        ]
+    elif task_type == "classification" and valid_pairs:
+        yt = [a for a, _ in valid_pairs]
+        yp = [b for _, b in valid_pairs]
+        metrics = {
+            "accuracy": round(float(accuracy_score(yt, yp)), 4),
+            "f1_weighted": round(float(f1_score(yt, yp, average="weighted", zero_division=0)), 4),
+        }
+
+    log_line(log_file, f"训练完成：耗时 {elapsed:.2f}s，CV 得分={cv_scores}，模型已保存至 {model_path.name}")
+
+    return {
+        "ok": True,
+        "engine": "wsl2",
+        "task_type": task_type,
+        "model_name": model_path.stem,
+        "n_samples": len(smiles),
+        "cv_scores": cv_scores,
+        "blocks": est.blocks_,
+        "metrics": metrics,
+        "parity": parity,
+        "elapsed_sec": round(elapsed, 2),
+        "peak_vram_mib": round(peak_vram, 1),
+    }
+
+
+def run_predict(req: dict, log_file: Path) -> dict:
+    smiles: list[str] = req["smiles"]
+    names: list[str] = req["names"]
+    model_path = Path(req["model_path"])
+    output_csv = Path(req["output_csv"])
+
+    log_line(log_file, f"WSL2 预测开始：模型={model_path.name}，分子数={len(smiles)}")
+    t0 = time.perf_counter()
+    est = joblib.load(model_path)
+    pred = est.predict(smiles)
+    elapsed = time.perf_counter() - t0
+
+    rows = []
+    output_csv.parent.mkdir(parents=True, exist_ok=True)
+    with output_csv.open("w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(["name", "smiles", "prediction"])
+        for i, (nm, smi, p) in enumerate(zip(names, smiles, pred, strict=True)):
+            if p is None or (isinstance(p, (float, np.floating)) and np.isnan(p)):
+                val = None
+                str_val = ""
+            elif isinstance(p, (float, np.floating)):
+                val = round(float(p), 5)
+                str_val = f"{float(p):.6g}"
+            else:
+                val = str(p)
+                str_val = str(p)
+            writer.writerow([nm, smi, str_val])
+            rows.append({"index": i, "name": nm, "smiles": smi, "prediction": val})
+
+    log_line(log_file, f"预测完成：耗时 {elapsed:.2f}s，结果已导出 {output_csv.name}")
+    return {
+        "ok": True,
+        "engine": "wsl2",
+        "elapsed_sec": round(elapsed, 2),
+        "output_csv_name": output_csv.name,
+        "rows": rows,
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--job-dir", required=True)
+    args = parser.parse_args()
+
+    job_dir = Path(args.job_dir)
+    req = json.loads((job_dir / "request.json").read_text(encoding="utf-8"))
+    log_file = job_dir / "progress.log"
+    result_file = job_dir / "result.json"
+
+    try:
+        task = req["task"]
+        if task == "encode":
+            res = run_encode(req, log_file)
+        elif task == "train":
+            res = run_train(req, log_file)
+        elif task == "predict":
+            res = run_predict(req, log_file)
+        else:
+            raise ValueError(f"Unknown task: {task}")
+        result_file.write_text(json.dumps(res, ensure_ascii=False), encoding="utf-8")
+    except Exception as exc:
+        err_msg = f"{type(exc).__name__}: {exc}"
+        log_line(log_file, f"错误：{err_msg}")
+        log_line(log_file, traceback.format_exc())
+        result_file.write_text(
+            json.dumps({"ok": False, "error": err_msg}, ensure_ascii=False),
+            encoding="utf-8",
+        )
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()

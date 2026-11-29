@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ZAO 分子工作台</title>
+  <link rel="icon" type="image/x-icon" href="/favicon.ico" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Bar -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+              <polygon points="12 2 20 7 20 17 12 22 4 17 4 7"></polygon>
+              <circle cx="12" cy="12" r="3"></circle>
+            </svg>
+          </span>
+          <h1>ZAO 分子工作台</h1>
+          <span class="version-pill" id="zao-version-pill">v0.1.0</span>
+        </div>
+
+        <div class="engine-switch" role="group" aria-label="计算引擎切换">
+          <button type="button" class="engine-btn active" id="eng-btn-windows" data-engine="windows">
+            <span class="dot ok" id="dot-windows"></span>
+            <span>Windows 原生</span>
+            <small>CPU 构象 + GPU 推理</small>
+          </button>
+          <button type="button" class="engine-btn" id="eng-btn-wsl2" data-engine="wsl2">
+            <span class="dot" id="dot-wsl2"></span>
+            <span>WSL2 全 GPU</span>
+            <small>nvMolKit + GPU 推理</small>
+          </button>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <div class="telemetry-group">
+          <span class="telemetry-pill" id="pill-vram" title="NVIDIA RTX 2080 显存占用">显存: 检测中…</span>
+          <span class="telemetry-pill" id="pill-ram" title="系统可用内存">内存可用: 检测中…</span>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-unload-vram">释放显存</button>
+        <button type="button" class="btn btn-danger-outline btn-sm" id="btn-shutdown">关闭服务</button>
+      </div>
+    </header>
+
+    <div class="workspace-body">
+      <!-- Left Sidebar -->
+      <aside class="sidebar">
+        <nav class="nav-list" role="tablist" aria-label="工作台功能模块">
+          <button type="button" class="nav-item active" role="tab" id="tab-btn-encode" aria-selected="true" aria-controls="panel-encode">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"></path>
+              <path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"></path>
+            </svg>
+            <span>分子编码与分析</span>
+          </button>
+          <button type="button" class="nav-item" role="tab" id="tab-btn-train" aria-selected="false" aria-controls="panel-train">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <path d="M3 3v18h18"></path>
+              <path d="M7 15l4-4 3 3 5-6"></path>
+            </svg>
+            <span>性质预测建模</span>
+          </button>
+          <button type="button" class="nav-item" role="tab" id="tab-btn-scaffold" aria-selected="false" aria-controls="panel-scaffold">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <rect x="3" y="4" width="7" height="7" rx="1"></rect>
+              <rect x="14" y="4" width="7" height="7" rx="1"></rect>
+              <rect x="8.5" y="14" width="7" height="7" rx="1"></rect>
+            </svg>
+            <span>骨架划分工具</span>
+          </button>
+          <button type="button" class="nav-item" role="tab" id="tab-btn-system" aria-selected="false" aria-controls="panel-system">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+            </svg>
+            <span>环境与文件管理</span>
+          </button>
+        </nav>
+
+        <div class="sidebar-footer">
+          <div class="hardware-note">
+            <div class="note-title">RTX 2080 8GB 安全配置</div>
+            <p>已默认锁定 <code>batch_size=16</code>、<code>n_jobs=4</code>，切换至 WSL2 引擎时会自动卸载 Windows 显存缓存。</p>
+          </div>
+          <button type="button" class="btn btn-secondary btn-full" id="btn-open-outputs">打开输出文件夹</button>
+        </div>
+      </aside>
+
+      <!-- Main Panels -->
+      <main class="main-content">
+        <!-- Global Banner -->
+        <div id="global-toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+        <!-- TAB 1: Encode & Explore -->
+        <section id="panel-encode" class="tab-panel active" role="tabpanel" aria-labelledby="tab-btn-encode">
+          <div class="panel-header">
+            <div>
+              <h2>分子 4D 构象编码与空间分析</h2>
+              <p class="subtitle">输入 SMILES，生成 10 构象聚合的 2,048 维 ZAO 表征向量，并输出余弦相似度与 2D PCA 分布。</p>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-toolbar">
+              <div class="toolbar-group">
+                <label for="encode-preset-select" class="inline-label">示例分子集</label>
+                <select id="encode-preset-select" class="input-select">
+                  <option value="classic_drugs">经典小分子药物 (8 个)</option>
+                  <option value="kinase_inhibitors">激酶抑制剂 (6 个)</option>
+                </select>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-load-encode-preset">载入示例</button>
+              </div>
+              <div class="toolbar-group">
+                <label for="encode-file-input" class="btn btn-secondary btn-sm file-label">导入 .csv / .smi 文件</label>
+                <input type="file" id="encode-file-input" accept=".csv,.smi,.txt" class="sr-only" />
+              </div>
+            </div>
+
+            <div id="encode-csv-mapper" class="csv-mapper hidden">
+              <span id="encode-csv-info"></span>
+              <label for="encode-csv-smiles-col">SMILES 列</label>
+              <select id="encode-csv-smiles-col" class="input-select input-sm"></select>
+              <label for="encode-csv-name-col">名称列</label>
+              <select id="encode-csv-name-col" class="input-select input-sm"></select>
+              <button type="button" class="btn btn-primary btn-sm" id="btn-apply-encode-csv">应用列</button>
+            </div>
+
+            <label for="encode-smiles-input" class="field-label">SMILES 列表（每行一个，支持 <code>名称,SMILES</code> 或 <code>SMILES 名称</code>）</label>
+            <textarea id="encode-smiles-input" class="code-textarea" rows="6" placeholder="例如：&#10;Aspirin,CC(=O)Oc1ccccc1C(=O)O&#10;Caffeine,Cn1cnc2c1c(=O)n(C)c(=O)n2C"></textarea>
+
+            <div class="param-grid">
+              <div class="param-field">
+                <label for="enc-conformers">构象数 (num_conformers)</label>
+                <input id="enc-conformers" type="number" min="1" max="50" value="10" class="input-text" />
+              </div>
+              <div class="param-field">
+                <label for="enc-batch">批大小 (batch_size)</label>
+                <input id="enc-batch" type="number" min="1" max="128" value="16" class="input-text" />
+              </div>
+              <div class="param-field">
+                <label for="enc-chunk">分块大小 (chunk_size)</label>
+                <input id="enc-chunk" type="number" min="10" max="5000" value="500" class="input-text" />
+              </div>
+              <div class="param-field">
+                <label for="enc-jobs">CPU 并发 (n_jobs)</label>
+                <input id="enc-jobs" type="number" min="1" max="16" value="4" class="input-text" />
+              </div>
+              <div class="param-field">
+                <label for="enc-prefix">输出文件前缀</label>
+                <input id="enc-prefix" type="text" value="zao_embeddings" class="input-text" />
+              </div>
+              <div class="param-action">
+                <button type="button" class="btn btn-primary" id="btn-run-encode">开始编码</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Live Structure Preview -->
+          <div class="card">
+            <div class="card-header-row">
+              <h3>分子结构实时校验预览</h3>
+              <span class="muted-text" id="inspect-summary">等待输入 SMILES…</span>
+            </div>
+            <div id="inspect-grid" class="mol-grid">
+              <div class="empty-state">在上方输入 SMILES 或点击「载入示例」，将自动渲染 2D 结构并校验分子量 (100~1000 Da)、原子数 (≤100) 与 MMFF94 力场兼容性。</div>
+            </div>
+          </div>
+
+          <!-- Job Progress -->
+          <div id="encode-progress-card" class="card hidden">
+            <div class="card-header-row">
+              <h3>编码执行日志</h3>
+              <span class="badge badge-running" id="encode-status-badge">运行中</span>
+            </div>
+            <pre id="encode-log-box" class="log-box"></pre>
+          </div>
+
+          <!-- Encode Results -->
+          <div id="encode-results" class="hidden">
+            <div class="metrics-strip">
+              <div class="metric-box"><span class="metric-label">有效分子</span><strong id="res-enc-valid">-</strong></div>
+              <div class="metric-box"><span class="metric-label">向量维度</span><strong id="res-enc-dim">2048</strong></div>
+              <div class="metric-box"><span class="metric-label">总耗时</span><strong id="res-enc-time">-</strong></div>
+              <div class="metric-box"><span class="metric-label">峰值显存</span><strong id="res-enc-vram">-</strong></div>
+              <div class="metric-box"><span class="metric-label">构象后端</span><strong id="res-enc-backend">-</strong></div>
+              <div class="metric-actions">
+                <a id="dl-enc-npy" class="btn btn-secondary btn-sm" download>下载 .npy</a>
+                <a id="dl-enc-csv" class="btn btn-primary btn-sm" download>下载 .csv</a>
+              </div>
+            </div>
+
+            <div class="two-col-grid">
+              <div class="card">
+                <div class="card-header-row">
+                  <h3>表征余弦相似度热力图</h3>
+                  <span class="muted-text" id="cos-hover-info">悬停格子查看数值</span>
+                </div>
+                <div id="cosine-svg-wrap" class="viz-wrap"></div>
+              </div>
+              <div class="card">
+                <div class="card-header-row">
+                  <h3>2D PCA 化学空间投影</h3>
+                  <span class="muted-text" id="pca-hover-info">悬停散点查看分子</span>
+                </div>
+                <div id="pca-svg-wrap" class="viz-wrap"></div>
+              </div>
+            </div>
+
+            <div class="card">
+              <h3>编码明细表</h3>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr><th>#</th><th>名称</th><th>SMILES</th><th>状态</th><th>L2 范数</th><th>前 4 维预览</th></tr>
+                  </thead>
+                  <tbody id="encode-result-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 2: Train & Predict -->
+        <section id="panel-train" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-train">
+          <div class="panel-header">
+            <div>
+              <h2>分子性质预测建模 (ZAORegressor / ZAOClassifier)</h2>
+              <p class="subtitle">基于骨架交叉验证与 Optuna 自动调参，融合 SVM + LightGBM 训练回归或分类模型，并支持加载已保存模型预测新分子。</p>
+            </div>
+          </div>
+
+          <div class="two-col-grid">
+            <!-- Left: Train -->
+            <div class="card">
+              <div class="card-header-row">
+                <h3>1. 训练新模型</h3>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-load-esol-demo">载入 ESOL 水溶性示例 (24 分子)</button>
+              </div>
+
+              <div class="toolbar-row">
+                <label for="train-file-input" class="btn btn-secondary btn-sm file-label">导入训练 CSV</label>
+                <input type="file" id="train-file-input" accept=".csv" class="sr-only" />
+                <span class="muted-text" id="train-dataset-status">尚未载入数据集</span>
+              </div>
+
+              <div id="train-csv-mapper" class="csv-mapper hidden">
+                <label for="train-smiles-col">SMILES 列</label>
+                <select id="train-smiles-col" class="input-select input-sm"></select>
+                <label for="train-target-col">目标标签列 (y)</label>
+                <select id="train-target-col" class="input-select input-sm"></select>
+                <button type="button" class="btn btn-primary btn-sm" id="btn-apply-train-csv">确认列</button>
+              </div>
+
+              <div class="param-grid param-grid-2">
+                <div class="param-field">
+                  <label for="tr-model-name">模型保存名称</label>
+                  <input id="tr-model-name" type="text" value="esol_solubility_model" class="input-text" />
+                </div>
+                <div class="param-field">
+                  <label for="tr-task-type">任务类型</label>
+                  <select id="tr-task-type" class="input-select">
+                    <option value="regression">回归 (ZAORegressor)</option>
+                    <option value="classification">分类 (ZAOClassifier)</option>
+                  </select>
+                </div>
+                <div class="param-field">
+                  <label for="tr-trials">Optuna 调参次数 (n_trials)</label>
+                  <input id="tr-trials" type="number" min="5" max="200" value="10" class="input-text" />
+                </div>
+                <div class="param-field">
+                  <label for="tr-cv">骨架折数 (cv)</label>
+                  <input id="tr-cv" type="number" min="2" max="10" value="5" class="input-text" />
+                </div>
+                <div class="param-field">
+                  <label for="tr-jobs">CPU 并发 (n_jobs)</label>
+                  <input id="tr-jobs" type="number" min="1" max="16" value="4" class="input-text" />
+                </div>
+                <div class="param-field">
+                  <label for="tr-batch">ZAO 批大小 (batch_size)</label>
+                  <input id="tr-batch" type="number" min="1" max="128" value="16" class="input-text" />
+                </div>
+              </div>
+
+              <div class="checkbox-row">
+                <label class="check-item"><input type="checkbox" id="tr-use-zao" checked /> 启用 ZAO 4D 表征</label>
+                <label class="check-item"><input type="checkbox" id="tr-search-blocks" checked /> 自动优选特征块</label>
+                <label class="check-item"><input type="checkbox" id="tr-use-mordred" /> 启用 Mordred 1,613 维描述符（较慢且吃内存）</label>
+              </div>
+
+              <div class="action-row">
+                <button type="button" class="btn btn-primary" id="btn-run-train">开始训练模型</button>
+              </div>
+
+              <div id="train-progress-wrap" class="hidden" style="margin-top: 12px;">
+                <div class="card-header-row">
+                  <span class="field-label">训练日志</span>
+                  <span class="badge badge-running" id="train-status-badge">训练中</span>
+                </div>
+                <pre id="train-log-box" class="log-box"></pre>
+              </div>
+
+              <div id="train-results" class="hidden" style="margin-top: 14px;">
+                <div class="metrics-strip compact" id="train-metrics-strip"></div>
+                <div id="train-blocks-wrap" class="blocks-wrap"></div>
+                <div id="parity-svg-wrap" class="viz-wrap"></div>
+              </div>
+            </div>
+
+            <!-- Right: Predict -->
+            <div class="card">
+              <div class="card-header-row">
+                <h3>2. 使用已保存模型预测新分子</h3>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-refresh-models">刷新模型列表</button>
+              </div>
+
+              <div class="param-field" style="margin-bottom: 10px;">
+                <label for="pred-model-select">选择本地模型 (models/*.joblib)</label>
+                <select id="pred-model-select" class="input-select">
+                  <option value="">暂无已保存模型，请先在左侧训练</option>
+                </select>
+              </div>
+
+              <label for="pred-smiles-input" class="field-label">待预测 SMILES（每行一个，支持 <code>名称,SMILES</code>）</label>
+              <textarea id="pred-smiles-input" class="code-textarea" rows="6" placeholder="Aspirin,CC(=O)Oc1ccccc1C(=O)O&#10;Naproxen,COc1ccc2cc(C(C)C(=O)O)ccc2c1"></textarea>
+
+              <div class="action-row">
+                <button type="button" class="btn btn-primary" id="btn-run-predict">开始预测</button>
+                <a id="dl-pred-csv" class="btn btn-secondary btn-sm hidden" download>下载预测 CSV</a>
+              </div>
+
+              <div id="pred-progress-wrap" class="hidden" style="margin-top: 12px;">
+                <pre id="pred-log-box" class="log-box"></pre>
+              </div>
+
+              <div id="pred-results" class="hidden" style="margin-top: 12px;">
+                <div class="table-wrap">
+                  <table class="data-table">
+                    <thead><tr><th>#</th><th>名称</th><th>SMILES</th><th>预测结果</th></tr></thead>
+                    <tbody id="pred-result-tbody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 3: Scaffold Split -->
+        <section id="panel-scaffold" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-scaffold">
+          <div class="panel-header">
+            <div>
+              <h2>分子骨架划分与防泄漏检查</h2>
+              <p class="subtitle">基于 Bemis-Murcko 骨架将同类核心母核约束在同一划分中，避免随机划分导致的测试集信息泄漏。</p>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-toolbar">
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-load-scaffold-preset">载入骨架对比示例 (12 分子)</button>
+              <div class="toolbar-group">
+                <label for="scaf-type">骨架定义</label>
+                <select id="scaf-type" class="input-select input-sm">
+                  <option value="generic">generic（碳骨架，更严格）</option>
+                  <option value="murcko">murcko（保留杂原子与键级）</option>
+                </select>
+                <label for="scaf-mode">划分方式</label>
+                <select id="scaf-mode" class="input-select input-sm">
+                  <option value="kfold">GroupKFold (K 折)</option>
+                  <option value="shuffle">GroupShuffleSplit (Train/Test)</option>
+                </select>
+                <label for="scaf-param" id="scaf-param-label">折数</label>
+                <input id="scaf-param" type="number" min="2" max="20" value="4" class="input-text input-xs" />
+                <button type="button" class="btn btn-primary btn-sm" id="btn-run-scaffold">执行划分</button>
+              </div>
+            </div>
+
+            <label for="scaffold-smiles-input" class="field-label">SMILES 列表（每行一个，支持 <code>名称,SMILES</code>）</label>
+            <textarea id="scaffold-smiles-input" class="code-textarea" rows="5" placeholder="点击「载入骨架对比示例」或粘贴自己的 SMILES 列表…"></textarea>
+          </div>
+
+          <div id="scaffold-results" class="hidden">
+            <div class="metrics-strip">
+              <div class="metric-box"><span class="metric-label">总分子数</span><strong id="scaf-stat-total">-</strong></div>
+              <div class="metric-box"><span class="metric-label">独特骨架数</span><strong id="scaf-stat-unique">-</strong></div>
+              <div class="metric-box"><span class="metric-label">最大骨架簇占比</span><strong id="scaf-stat-max">-</strong></div>
+              <div class="metric-actions">
+                <a id="dl-scaf-csv" class="btn btn-primary btn-sm" download>导出划分 CSV</a>
+              </div>
+            </div>
+
+            <div class="card">
+              <h3>高频分子骨架结构 (Top 16)</h3>
+              <div id="scaffold-svg-grid" class="mol-grid"></div>
+            </div>
+
+            <div class="card">
+              <h3>逐分子划分结果</h3>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead><tr><th>#</th><th>名称</th><th>SMILES</th><th>所属骨架</th><th>划分归属</th></tr></thead>
+                  <tbody id="scaffold-result-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 4: System & Files -->
+        <section id="panel-system" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-system">
+          <div class="panel-header">
+            <div>
+              <h2>双环境状态监控与文件管理</h2>
+              <p class="subtitle">实时查看 RTX 2080 显存、系统内存、Windows/WSL2 引擎状态，以及本地模型与输出文件。</p>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-refresh-system">刷新全部状态</button>
+          </div>
+
+          <div class="two-col-grid">
+            <div class="card">
+              <h3>硬件与双引擎状态</h3>
+              <div id="system-cards-body" class="sys-kv-list">加载中…</div>
+            </div>
+            <div class="card">
+              <div class="card-header-row">
+                <h3>已保存预测模型 (models/)</h3>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-open-models-dir">打开目录</button>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead><tr><th>模型名</th><th>类型</th><th>引擎</th><th>指标</th><th>操作</th></tr></thead>
+                  <tbody id="sys-models-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header-row">
+              <h3>最近输出文件 (outputs/)</h3>
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-open-outputs-dir">打开目录</button>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>文件名</th><th>大小</th><th>生成时间</th><th>下载</th></tr></thead>
+                <tbody id="sys-outputs-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,28 @@
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Python caches
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Runtime outputs, models, jobs, logs
+outputs/
+models/
+jobs/
+logs/
+
+# Weights & large binaries
+*.safetensors
+*.joblib
+*.npy
+*.pt
+*.pth
+
+# Secrets & OS files
+.env
+.env.*
+.DS_Store
+Thumbs.db
