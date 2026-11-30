@@ -1,4 +1,4 @@
-"""FastAPI backend for ZAO 分子工作台 (Windows native + WSL2 nvMolKit GPU)."""
+"""FastAPI backend for ZAO 分子工作台 (Windows / macOS native + WSL2 nvMolKit GPU)."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ import io
 import json
 import math
 import os
+import platform
 import re
 import subprocess
 import threading
@@ -43,6 +44,10 @@ LOGS_DIR = WORKSPACE_DIR / "logs"
 
 for _d in (OUTPUTS_DIR, MODELS_DIR, JOBS_DIR, LOGS_DIR):
     _d.mkdir(parents=True, exist_ok=True)
+
+IS_WINDOWS = platform.system() == "Windows"
+IS_MACOS = platform.system() == "Darwin"
+IS_LINUX = platform.system() == "Linux"
 
 app = FastAPI(title="ZAO 分子工作台", version=zao_pkg.__version__)
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
@@ -145,7 +150,7 @@ def safe_filename(name: str, default: str = "zao_output") -> str:
     return cleaned or default
 
 
-def get_ram_info() -> dict[str, float]:
+def _get_ram_info_windows() -> dict[str, float]:
     class MEMORYSTATUSEX(ctypes.Structure):
         _fields_ = [
             ("dwLength", ctypes.c_ulong),
@@ -169,7 +174,66 @@ def get_ram_info() -> dict[str, float]:
     }
 
 
+def _get_ram_info_macos() -> dict[str, float]:
+    page_size = os.sysconf("SC_PAGE_SIZE")
+    total_bytes = os.sysconf("SC_PHYS_PAGES") * page_size
+    free_pages = 0
+    try:
+        out = subprocess.check_output(["vm_stat"], text=True, timeout=3)
+        stats = {}
+        for line in out.splitlines():
+            if ":" not in line:
+                continue
+            key, _, val = line.partition(":")
+            stats[key.strip()] = val.strip().rstrip(".")
+        free_pages = int(stats.get("Pages free", "0") or 0) + int(stats.get("Pages inactive", "0") or 0)
+    except Exception:
+        pass
+    avail_bytes = free_pages * page_size
+    total_gb = total_bytes / (1024 ** 3)
+    avail_gb = avail_bytes / (1024 ** 3)
+    used_percent = 100.0 * (1 - avail_gb / total_gb) if total_gb else 0.0
+    return {
+        "total_gb": round(total_gb, 2),
+        "avail_gb": round(avail_gb, 2),
+        "used_percent": round(used_percent, 1),
+    }
+
+
+def _get_ram_info_linux() -> dict[str, float]:
+    info = {}
+    try:
+        with open("/proc/meminfo", encoding="utf-8") as f:
+            for line in f:
+                key, _, val = line.partition(":")
+                info[key.strip()] = int(val.strip().split()[0])  # kB
+    except Exception:
+        pass
+    total_kb = info.get("MemTotal", 0)
+    avail_kb = info.get("MemAvailable", info.get("MemFree", 0))
+    total_gb = total_kb / (1024 ** 2)
+    avail_gb = avail_kb / (1024 ** 2)
+    used_percent = 100.0 * (1 - avail_gb / total_gb) if total_gb else 0.0
+    return {
+        "total_gb": round(total_gb, 2),
+        "avail_gb": round(avail_gb, 2),
+        "used_percent": round(used_percent, 1),
+    }
+
+
+def get_ram_info() -> dict[str, float]:
+    try:
+        if IS_WINDOWS:
+            return _get_ram_info_windows()
+        if IS_MACOS:
+            return _get_ram_info_macos()
+        return _get_ram_info_linux()
+    except Exception:
+        return {"total_gb": 0.0, "avail_gb": 0.0, "used_percent": 0.0}
+
+
 def get_gpu_info() -> dict[str, Any]:
+    creationflags = subprocess.CREATE_NO_WINDOW if IS_WINDOWS else 0
     try:
         out = subprocess.check_output(
             [
@@ -180,7 +244,7 @@ def get_gpu_info() -> dict[str, Any]:
             stderr=subprocess.DEVNULL,
             text=True,
             timeout=3,
-            creationflags=subprocess.CREATE_NO_WINDOW,
+            creationflags=creationflags,
         ).strip()
         first = out.splitlines()[0].split(",")
         return {
@@ -194,12 +258,19 @@ def get_gpu_info() -> dict[str, Any]:
             "driver": first[6].strip(),
         }
     except Exception:
+        # No NVIDIA GPU (e.g. Apple Silicon / Intel Mac) — report Apple GPU via MPS instead.
+        if IS_MACOS and torch.backends.mps.is_available():
+            return {"available": False, "apple_mps": True}
         return {"available": False}
 
 
 def check_wsl_status(force: bool = False) -> dict[str, Any]:
     global _wsl_status_cache
     if _wsl_status_cache is not None and not force:
+        return _wsl_status_cache
+    if not IS_WINDOWS:
+        # WSL2 只存在于 Windows；macOS / Linux 上直接报告不可用，前端会自动回退到本机引擎。
+        _wsl_status_cache = {"available": False, "error": "WSL2 仅支持 Windows 系统"}
         return _wsl_status_cache
     try:
         cmd = (
@@ -245,7 +316,18 @@ def unload_windows_model() -> bool:
     gc.collect()
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
+    elif IS_MACOS and torch.backends.mps.is_available():
+        torch.mps.empty_cache()
     return was_loaded
+
+
+def _pick_local_device() -> str:
+    """Best inference device for the local (non-WSL2) engine on this OS."""
+    if torch.cuda.is_available():
+        return "cuda"
+    if IS_MACOS and torch.backends.mps.is_available():
+        return "mps"
+    return "cpu"
 
 
 def get_windows_transformer(num_conformers: int, batch_size: int, chunk_size: int, n_jobs: int) -> ZAOTransformer:
@@ -254,7 +336,7 @@ def get_windows_transformer(num_conformers: int, batch_size: int, chunk_size: in
     if _win_transformer is None or _win_transformer_key != key:
         unload_windows_model()
         _win_transformer = ZAOTransformer(
-            device="cuda" if torch.cuda.is_available() else "cpu",
+            device=_pick_local_device(),
             conformer_backend="cpu",
             num_conformers=num_conformers,
             batch_size=batch_size,
@@ -413,6 +495,8 @@ def append_job_log(job_id: str, msg: str) -> None:
 
 def run_wsl_job(job_id: str, req_payload: dict[str, Any]) -> dict[str, Any]:
     """Unload Windows VRAM, dispatch job to WSL2 worker, stream progress.log, and return result."""
+    if not IS_WINDOWS:
+        raise RuntimeError("WSL2 引擎仅支持 Windows 系统，请切换到本机引擎")
     if unload_windows_model():
         append_job_log(job_id, "已自动卸载 Windows GPU 模型缓存，为 WSL2 腾出显存")
 
@@ -550,6 +634,7 @@ def health():
 @app.get("/api/system")
 def system_status(refresh_wsl: bool = False):
     return {
+        "platform": platform.system(),
         "gpu": get_gpu_info(),
         "ram": get_ram_info(),
         "windows": {
@@ -639,6 +724,8 @@ def start_encode(req: EncodeRequest):
         raise HTTPException(status_code=400, detail="请至少输入一个 SMILES")
     if req.engine not in ("windows", "wsl2"):
         raise HTTPException(status_code=400, detail="engine 必须为 windows 或 wsl2")
+    if req.engine == "wsl2" and not IS_WINDOWS:
+        raise HTTPException(status_code=400, detail="WSL2 引擎仅支持 Windows 系统，请使用本机引擎")
 
     names = req.names or [f"Mol_{i + 1}" for i in range(len(req.smiles))]
     if len(names) != len(req.smiles):
@@ -774,6 +861,8 @@ def start_train(req: TrainRequest):
         raise HTTPException(status_code=400, detail="SMILES 与标签数量不匹配，或样本数少于交叉验证折数")
     if req.task_type not in ("regression", "classification"):
         raise HTTPException(status_code=400, detail="task_type 必须为 regression 或 classification")
+    if req.engine == "wsl2" and not IS_WINDOWS:
+        raise HTTPException(status_code=400, detail="WSL2 引擎仅支持 Windows 系统，请使用本机引擎")
 
     # Pre-check scaffold diversity before starting GPU work
     try:
@@ -1123,7 +1212,12 @@ def download_file(folder: str, filename: str):
 @app.post("/api/open-folder")
 def open_folder(req: OpenFolderRequest):
     target = OUTPUTS_DIR if req.folder == "outputs" else MODELS_DIR if req.folder == "models" else WORKSPACE_DIR
-    os.startfile(str(target))
+    if IS_WINDOWS:
+        os.startfile(str(target))  # noqa: S606 (Windows-only API, guarded above)
+    elif IS_MACOS:
+        subprocess.run(["open", str(target)], check=False)
+    else:
+        subprocess.run(["xdg-open", str(target)], check=False)
     return {"ok": True, "path": str(target)}
 
 
