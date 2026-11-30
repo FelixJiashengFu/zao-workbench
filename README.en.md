@@ -4,7 +4,7 @@
 
 📖 **Hands-On Guide**: [ZAO Experiment Guide (From Quickstart to Publication Benchmarks)](docs/guides/EXPERIMENT_GUIDE.en.md)
 
-A local desktop GUI workbench for **SyntheticGestalt ZAO** (a 4D multi-conformer small-molecule foundation model), launched as a standalone borderless app window with one-click switching between the **Windows native engine** and the **WSL2 `nvMolKit` full-GPU engine**.
+A local desktop GUI workbench for **SyntheticGestalt ZAO** (a 4D multi-conformer small-molecule foundation model), launched as a standalone borderless app window. Runs on **Windows** (native engine, with one-click switching to the **WSL2 `nvMolKit` full-GPU engine**) and on **macOS** (CPU, with automatic Apple Silicon MPS acceleration).
 
 ---
 
@@ -188,6 +188,33 @@ powershell -ExecutionPolicy Bypass -File .\scripts\create_shortcut.ps1
 Double-click **`ZAO 分子工作台`** on your Desktop, or launch directly:
 ```powershell
 .\.venv\Scripts\python.exe -m uvicorn app.server:app --host 127.0.0.1 --port 8765
+```
+
+---
+
+## macOS Installation & Launch
+
+ZAO Molecular Workbench also runs on **macOS** (Apple Silicon or Intel). WSL2 and `nvMolKit` are Windows-only components, so there is no "full-GPU engine" option on macOS — the top bar automatically hides/disables the WSL2 button and always uses the **native engine**: on Apple Silicon, PyTorch automatically uses **MPS** (Metal) acceleration; on Intel Macs it falls back to CPU inference. RDKit conformer generation is CPU-multithreaded on every platform and is unaffected.
+
+### 1. Install the Python Environment (Required)
+Recommended via [`uv`](https://docs.astral.sh/uv/) (Python 3.12):
+```bash
+uv venv --python 3.12 .venv
+uv pip install --python .venv/bin/python3 torch zao
+uv pip install --python .venv/bin/python3 -r requirements.txt
+```
+
+### 2. Create Desktop Shortcut & Launch
+```bash
+bash scripts/create_shortcut_mac.sh
+```
+This creates **`ZAO 分子工作台.command`** on your Desktop — double-click it to launch the standalone app window (if macOS blocks it on first run, allow it under System Settings → Privacy & Security). You can also launch directly for debugging:
+```bash
+.venv/bin/python3 -m uvicorn app.server:app --host 127.0.0.1 --port 8765
+```
+or run the cross-platform launcher directly (the macOS equivalent of Windows' `launch_zao_ui.pyw`):
+```bash
+.venv/bin/python3 launch_zao_ui_mac.py
 ```
 
 ---

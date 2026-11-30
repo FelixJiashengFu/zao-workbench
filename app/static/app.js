@@ -137,7 +137,7 @@
     $("system-cards-body").innerHTML = `
       <div class="sys-kv"><span>GPU 显卡与显存</span><span>${escapeHtml(gpuStr)}</span></div>
       <div class="sys-kv"><span>主机系统内存</span><span>可用 ${data.ram.avail_gb} GB / 共 ${data.ram.total_gb} GB (${data.ram.used_percent}%)</span></div>
-      <div class="sys-kv"><span>Windows 原生引擎</span><span>torch ${escapeHtml(data.windows.torch)} · CUDA=${data.windows.cuda_available} · 模型已驻留=${data.windows.model_loaded ? "是" : "否"}</span></div>
+      <div class="sys-kv"><span>本机引擎</span><span>torch ${escapeHtml(data.windows.torch)} · CUDA=${data.windows.cuda_available} · 模型已驻留=${data.windows.model_loaded ? "是" : "否"}</span></div>
       <div class="sys-kv"><span>WSL2 全 GPU 引擎</span><span>${escapeHtml(wslStr)}</span></div>
       <div class="sys-kv"><span>HF 权重本地缓存</span><span>${data.windows.weights_cached ? "已缓存 (model.safetensors)" : "首次编码时自动下载"}</span></div>
     `;
@@ -196,7 +196,7 @@
   $("btn-unload-vram").addEventListener("click", async () => {
     try {
       const res = await apiJson("/api/unload", { method: "POST" });
-      showToast(res.was_loaded ? "已卸载 Windows GPU 模型并释放显存" : "当前无驻留模型，已清理 CUDA 缓存");
+      showToast(res.was_loaded ? "已卸载本机 GPU 模型并释放显存" : "当前无驻留模型，已清理 CUDA 缓存");
       refreshSystem();
     } catch (err) {
       showToast(err.message, "error");

@@ -4,7 +4,7 @@
 
 📖 **新手与科研必读**：[ZAO 实验实战使用指南（从桌面入门到论文级消融实验）](docs/guides/EXPERIMENT_GUIDE.md)
 
-为 **SyntheticGestalt ZAO**（4D 多构象小分子基础模型）打造的本地桌面图形化工作台，提供无黑框独立应用窗口体验，并支持 **Windows 原生引擎** 与 **WSL2 `nvMolKit` 全 GPU 引擎** 一键切换。
+为 **SyntheticGestalt ZAO**（4D 多构象小分子基础模型）打造的本地桌面图形化工作台，提供无黑框独立应用窗口体验，支持 **Windows**（原生引擎 / WSL2 `nvMolKit` 全 GPU 引擎一键切换）与 **macOS**（CPU，Apple Silicon 自动启用 MPS 加速）。
 
 ---
 
@@ -217,6 +217,33 @@ powershell -ExecutionPolicy Bypass -File .\scripts\create_shortcut.ps1
 运行后会在桌面生成 **`ZAO 分子工作台.lnk`**，双击即可启动独立应用窗口；也可直接用命令启动调试：
 ```powershell
 .\.venv\Scripts\python.exe -m uvicorn app.server:app --host 127.0.0.1 --port 8765
+```
+
+---
+
+## macOS 安装与启动
+
+ZAO 分子工作台同样支持在 **macOS**（Apple Silicon / Intel）上运行。由于 WSL2 与 `nvMolKit` 是 Windows 专属组件，macOS 上没有「全 GPU 引擎」选项——顶栏会自动隐藏/禁用 WSL2 按钮，固定使用**本机引擎**：Apple Silicon 上 PyTorch 会自动走 **MPS**（Metal）加速，Intel Mac 则使用 CPU 推理，RDKit 构象生成本身一直是 CPU 多线程，不受影响。
+
+### 1. 安装 Python 环境（必需）
+推荐使用 [`uv`](https://docs.astral.sh/uv/)（Python 3.12）：
+```bash
+uv venv --python 3.12 .venv
+uv pip install --python .venv/bin/python3 torch zao
+uv pip install --python .venv/bin/python3 -r requirements.txt
+```
+
+### 2. 创建桌面快捷方式并启动
+```bash
+bash scripts/create_shortcut_mac.sh
+```
+运行后会在桌面生成 **`ZAO 分子工作台.command`**，双击即可启动独立应用窗口（首次运行若被系统阻止，请在「系统设置 → 隐私与安全性」中允许打开）；也可直接用命令启动调试：
+```bash
+.venv/bin/python3 -m uvicorn app.server:app --host 127.0.0.1 --port 8765
+```
+或直接运行跨平台启动器（等价于 Windows 的 `launch_zao_ui.pyw`）：
+```bash
+.venv/bin/python3 launch_zao_ui_mac.py
 ```
 
 ---
