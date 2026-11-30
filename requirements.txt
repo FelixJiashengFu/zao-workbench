@@ -1,9 +1,16 @@
-# Core workbench dependencies (Windows native)
-# Recommended installation with uv & CUDA 12.8 PyTorch:
+# Core workbench dependencies.
+#
+# Windows (native CUDA):
 #   uv pip install --torch-backend=cu128 torch zao
 #   uv pip install -r requirements.txt
-# Optional WSL2 Ubuntu full-GPU conformer backend:
+# Optional WSL2 Ubuntu full-GPU conformer backend (Windows only):
 #   uv pip install --torch-backend=cu128 torch "zao[gpu]"
+#
+# macOS (CPU, or Apple Silicon MPS acceleration — no CUDA/WSL2 needed):
+#   uv pip install torch zao
+#   uv pip install -r requirements.txt
+# (Apple Silicon Macs automatically use the GPU via PyTorch's MPS backend when available;
+#  Intel Macs fall back to CPU. There is no WSL2/nvMolKit option on macOS.)
 
 zao>=0.1.0
 fastapi>=0.115
