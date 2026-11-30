@@ -204,6 +204,13 @@ uv pip install --python .venv/bin/python3 torch zao
 uv pip install --python .venv/bin/python3 -r requirements.txt
 ```
 
+On an **exFAT external drive**, macOS can create AppleDouble metadata files such as `._numba`, causing `uv pip install` to fail wheel `RECORD` validation. Install dependencies with `pip` in a fresh virtual environment or move the project to an APFS volume. [uv #18790](https://github.com/astral-sh/uv/issues/18790)
+
+```bash
+.venv/bin/python3 -m ensurepip
+.venv/bin/python3 -m pip install --no-compile torch -r requirements.txt
+```
+
 ### 2. Create Desktop Shortcut & Launch
 ```bash
 bash scripts/create_shortcut_mac.sh

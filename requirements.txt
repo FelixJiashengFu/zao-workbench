@@ -13,6 +13,9 @@
 #  Intel Macs fall back to CPU. There is no WSL2/nvMolKit option on macOS.)
 
 zao>=0.1.0
+# macOS arm64 wheels for RDKit 2026.9.2 and 2026.9.3 fail Murcko scaffold extraction.
+# https://github.com/rdkit/rdkit/issues/9836
+rdkit==2026.9.1; sys_platform == "darwin" and platform_machine == "arm64"
 fastapi>=0.115
 uvicorn>=0.30
 python-multipart>=0.0.9

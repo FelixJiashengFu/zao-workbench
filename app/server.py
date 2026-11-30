@@ -1,4 +1,4 @@
-"""FastAPI backend for ZAO 分子工作台 (Windows / macOS native + WSL2 nvMolKit GPU)."""
+"""FastAPI backend for ZAO 分子工作台 with local and WSL2 engines."""
 
 from __future__ import annotations
 
@@ -258,7 +258,7 @@ def get_gpu_info() -> dict[str, Any]:
             "driver": first[6].strip(),
         }
     except Exception:
-        # No NVIDIA GPU (e.g. Apple Silicon / Intel Mac) — report Apple GPU via MPS instead.
+        # Check for MPS on macOS when NVIDIA telemetry is unavailable.
         if IS_MACOS and torch.backends.mps.is_available():
             return {"available": False, "apple_mps": True}
         return {"available": False}
@@ -494,11 +494,11 @@ def append_job_log(job_id: str, msg: str) -> None:
 
 
 def run_wsl_job(job_id: str, req_payload: dict[str, Any]) -> dict[str, Any]:
-    """Unload Windows VRAM, dispatch job to WSL2 worker, stream progress.log, and return result."""
+    """Unload the local model, run the WSL2 worker, and stream its progress log."""
     if not IS_WINDOWS:
         raise RuntimeError("WSL2 引擎仅支持 Windows 系统，请切换到本机引擎")
     if unload_windows_model():
-        append_job_log(job_id, "已自动卸载 Windows GPU 模型缓存，为 WSL2 腾出显存")
+        append_job_log(job_id, "已卸载本机模型并清理 GPU 缓存，为 WSL2 腾出显存")
 
     job_dir = JOBS_DIR / job_id
     job_dir.mkdir(parents=True, exist_ok=True)
@@ -768,8 +768,8 @@ def start_encode(req: EncodeRequest):
                 else:
                     append_job_log(
                         job_id,
-                        f"Windows 原生引擎开始编码：共 {len(req.smiles)} 个分子 "
-                        f"(RDKit CPU 构象 + RTX 2080 GPU 推理, batch_size={req.batch_size})",
+                        f"本机引擎开始编码，共 {len(req.smiles)} 个分子 "
+                        f"（RDKit CPU 构象与本机推理，batch_size={req.batch_size}）",
                     )
                     if torch.cuda.is_available():
                         torch.cuda.reset_peak_memory_stats()
@@ -864,7 +864,7 @@ def start_train(req: TrainRequest):
     if req.engine == "wsl2" and not IS_WINDOWS:
         raise HTTPException(status_code=400, detail="WSL2 引擎仅支持 Windows 系统，请使用本机引擎")
 
-    # Pre-check scaffold diversity before starting GPU work
+    # Check scaffold diversity before starting training.
     try:
         groups = scaffold_groups(req.smiles)
         n_unique_scaffolds = len(set(groups))
@@ -918,7 +918,7 @@ def start_train(req: TrainRequest):
                 else:
                     append_job_log(
                         job_id,
-                        f"Windows 引擎开始训练 {req.task_type} 模型：{len(req.smiles)} 个样本，"
+                        f"本机引擎开始训练 {req.task_type} 模型，共 {len(req.smiles)} 个样本，"
                         f"n_trials={req.n_trials}, cv={req.cv}, use_zao={req.use_zao}, use_mordred={req.use_mordred}",
                     )
                     if torch.cuda.is_available():
@@ -1068,7 +1068,7 @@ def start_predict(req: PredictRequest):
                         },
                     )
                 else:
-                    append_job_log(job_id, f"Windows 引擎开始预测：模型={model_stem}，分子数={len(req.smiles)}")
+                    append_job_log(job_id, f"本机引擎开始预测，模型={model_stem}，分子数={len(req.smiles)}")
                     t0 = time.perf_counter()
                     est = joblib.load(model_path)
                     pred = est.predict(req.smiles)
