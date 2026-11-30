@@ -10,6 +10,7 @@
   };
 
   const $ = (id) => document.getElementById(id);
+  const APPLE_MPS_LABEL = "Apple GPU (MPS) 可用";
 
   function showToast(msg, type = "success") {
     const el = $("global-toast");
@@ -88,6 +89,10 @@
     $("enc-chunk").value = eng === "wsl2" ? "200" : "500";
   }
 
+  function engineLabel(engine) {
+    return engine === "windows" ? "本机引擎" : engine;
+  }
+
   $("eng-btn-windows").addEventListener("click", () => setEngine("windows"));
   $("eng-btn-wsl2").addEventListener("click", () => setEngine("wsl2"));
 
@@ -100,10 +105,12 @@
       const data = await apiJson(`/api/system?refresh_wsl=${refreshWsl ? "true" : "false"}`);
       $("zao-version-pill").textContent = `v${data.windows.zao}`;
 
-      if (data.gpu && data.gpu.available) {
+      if (data.gpu?.apple_mps === true) {
+        $("pill-vram").textContent = APPLE_MPS_LABEL;
+      } else if (data.gpu?.available) {
         const usedGb = (data.gpu.vram_used_mib / 1024).toFixed(1);
         const totalGb = (data.gpu.vram_total_mib / 1024).toFixed(1);
-        $("pill-vram").textContent = `RTX 2080: ${usedGb} / ${totalGb} GB (${data.gpu.temp_c}°C)`;
+        $("pill-vram").textContent = `${data.gpu.name} · ${usedGb} / ${totalGb} GB (${data.gpu.temp_c}°C)`;
       } else {
         $("pill-vram").textContent = "GPU: 未检测到";
       }
@@ -127,15 +134,18 @@
   }
 
   function renderSystemTab(data) {
-    const gpuStr = data.gpu?.available
-      ? `${data.gpu.name} · ${data.gpu.vram_used_mib}/${data.gpu.vram_total_mib} MiB · 驱动 ${data.gpu.driver}`
-      : "不可用";
+    let gpuStr = "未检测到";
+    if (data.gpu?.apple_mps === true) {
+      gpuStr = APPLE_MPS_LABEL;
+    } else if (data.gpu?.available) {
+      gpuStr = `${data.gpu.name} · ${data.gpu.vram_used_mib}/${data.gpu.vram_total_mib} MiB · 驱动 ${data.gpu.driver}`;
+    }
     const wslStr = data.wsl2?.available
       ? `可用 (nvMolKit ${data.wsl2.nvmolkit}, ZAO ${data.wsl2.zao})`
       : `不可用 (${data.wsl2?.error || "未检测到环境"})`;
 
     $("system-cards-body").innerHTML = `
-      <div class="sys-kv"><span>GPU 显卡与显存</span><span>${escapeHtml(gpuStr)}</span></div>
+      <div class="sys-kv"><span>GPU 状态</span><span>${escapeHtml(gpuStr)}</span></div>
       <div class="sys-kv"><span>主机系统内存</span><span>可用 ${data.ram.avail_gb} GB / 共 ${data.ram.total_gb} GB (${data.ram.used_percent}%)</span></div>
       <div class="sys-kv"><span>本机引擎</span><span>torch ${escapeHtml(data.windows.torch)} · CUDA=${data.windows.cuda_available} · 模型已驻留=${data.windows.model_loaded ? "是" : "否"}</span></div>
       <div class="sys-kv"><span>WSL2 全 GPU 引擎</span><span>${escapeHtml(wslStr)}</span></div>
@@ -152,7 +162,7 @@
             return `<tr>
               <td><strong>${escapeHtml(m.name)}</strong></td>
               <td>${escapeHtml(m.task_type)}</td>
-              <td><code>${escapeHtml(m.engine)}</code></td>
+              <td><code>${escapeHtml(engineLabel(m.engine))}</code></td>
               <td class="mono-cell">${escapeHtml(metricTxt)}</td>
               <td><a class="btn btn-secondary btn-sm" href="/api/download/models/${encodeURIComponent(m.filename)}" download>下载</a></td>
             </tr>`;
@@ -185,7 +195,7 @@
     sel.innerHTML = models
       .map(
         (m) =>
-          `<option value="${escapeHtml(m.name)}">${escapeHtml(m.name)} (${m.task_type} · ${m.engine})</option>`
+          `<option value="${escapeHtml(m.name)}">${escapeHtml(m.name)} (${escapeHtml(m.task_type)} · ${escapeHtml(engineLabel(m.engine))})</option>`
       )
       .join("");
     if (models.some((m) => m.name === prev)) {
@@ -196,7 +206,7 @@
   $("btn-unload-vram").addEventListener("click", async () => {
     try {
       const res = await apiJson("/api/unload", { method: "POST" });
-      showToast(res.was_loaded ? "已卸载本机 GPU 模型并释放显存" : "当前无驻留模型，已清理 CUDA 缓存");
+      showToast(res.was_loaded ? "已卸载本机模型" : "当前无驻留模型");
       refreshSystem();
     } catch (err) {
       showToast(err.message, "error");
@@ -204,7 +214,7 @@
   });
 
   $("btn-shutdown").addEventListener("click", async () => {
-    if (!confirm("确定要关闭 ZAO 分子工作台后台服务吗？关闭后将完全释放内存与显存。")) return;
+    if (!confirm("确定要关闭 ZAO 分子工作台后台服务吗？")) return;
     try {
       await apiJson("/api/shutdown", { method: "POST" });
       clearInterval(state.systemTimer);
@@ -212,7 +222,7 @@
         <div style="display:flex;align-items:center;justify-content:center;height:100vh;background:#f6f8fa;font-family:'Segoe UI',sans-serif;">
           <div style="background:#fff;border:1px solid #dde3ea;border-radius:8px;padding:28px 36px;text-align:center;max-width:420px;">
             <h2 style="margin:0 0 8px;color:#111827;">服务已安全关闭</h2>
-            <p style="margin:0;color:#556275;">ZAO 工作台后台进程与 RTX 2080 显存已完全释放。如需再次使用，双击桌面「ZAO 分子工作台」快捷方式即可。</p>
+            <p style="margin:0;color:#556275;">再次使用时可双击桌面「ZAO 分子工作台」快捷方式启动。</p>
           </div>
         </div>`;
     } catch (err) {
@@ -411,7 +421,7 @@
     $("res-enc-dim").textContent = String(res.dim);
     $("res-enc-time").textContent = `${res.elapsed_sec}s`;
     $("res-enc-vram").textContent = `${res.peak_vram_mib} MiB`;
-    $("res-enc-backend").textContent = `${res.engine} (${res.conformer_backend.toUpperCase()})`;
+    $("res-enc-backend").textContent = `${engineLabel(res.engine)} (${res.conformer_backend.toUpperCase()})`;
     $("dl-enc-npy").href = `/api/download/outputs/${encodeURIComponent(res.output_npy_name)}`;
     $("dl-enc-csv").href = `/api/download/outputs/${encodeURIComponent(res.output_csv_name)}`;
 

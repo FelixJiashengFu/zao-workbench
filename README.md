@@ -233,6 +233,13 @@ uv pip install --python .venv/bin/python3 torch zao
 uv pip install --python .venv/bin/python3 -r requirements.txt
 ```
 
+项目位于 **exFAT 外接盘**时，macOS 可能生成 `._numba` 等 AppleDouble 元数据文件，导致 `uv pip install` 的 wheel `RECORD` 校验失败。可以在新建的虚拟环境中使用 `pip` 安装依赖，或把项目放到 APFS 卷上。[uv #18790](https://github.com/astral-sh/uv/issues/18790)
+
+```bash
+.venv/bin/python3 -m ensurepip
+.venv/bin/python3 -m pip install --no-compile torch -r requirements.txt
+```
+
 ### 2. 创建桌面快捷方式并启动
 ```bash
 bash scripts/create_shortcut_mac.sh

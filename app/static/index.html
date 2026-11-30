@@ -27,7 +27,7 @@
           <button type="button" class="engine-btn active" id="eng-btn-windows" data-engine="windows">
             <span class="dot ok" id="dot-windows"></span>
             <span>本机引擎</span>
-            <small>CPU 构象 + GPU/MPS 推理</small>
+            <small>CPU 构象与本机推理</small>
           </button>
           <button type="button" class="engine-btn" id="eng-btn-wsl2" data-engine="wsl2">
             <span class="dot" id="dot-wsl2"></span>
@@ -39,7 +39,7 @@
 
       <div class="topbar-right">
         <div class="telemetry-group">
-          <span class="telemetry-pill" id="pill-vram" title="NVIDIA RTX 2080 显存占用">显存: 检测中…</span>
+          <span class="telemetry-pill" id="pill-vram" title="GPU 状态">GPU 检测中…</span>
           <span class="telemetry-pill" id="pill-ram" title="系统可用内存">内存可用: 检测中…</span>
         </div>
         <button type="button" class="btn btn-secondary btn-sm" id="btn-unload-vram">释放显存</button>
@@ -84,8 +84,8 @@
 
         <div class="sidebar-footer">
           <div class="hardware-note">
-            <div class="note-title">RTX 2080 8GB 安全配置</div>
-            <p>已默认锁定 <code>batch_size=16</code>、<code>n_jobs=4</code>，切换至 WSL2 引擎时会自动卸载 Windows 显存缓存。</p>
+            <div class="note-title">默认运行参数</div>
+            <p>默认使用 <code>batch_size=16</code> 和 <code>n_jobs=4</code>。使用 WSL2 引擎时会先卸载本机驻留模型。</p>
           </div>
           <button type="button" class="btn btn-secondary btn-full" id="btn-open-outputs">打开输出文件夹</button>
         </div>
@@ -413,15 +413,15 @@
         <section id="panel-system" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-system">
           <div class="panel-header">
             <div>
-              <h2>双环境状态监控与文件管理</h2>
-              <p class="subtitle">实时查看 RTX 2080 显存、系统内存、Windows/WSL2 引擎状态，以及本地模型与输出文件。</p>
+              <h2>环境与文件管理</h2>
+              <p class="subtitle">查看 GPU 状态、系统内存、本地模型与输出文件。</p>
             </div>
             <button type="button" class="btn btn-secondary btn-sm" id="btn-refresh-system">刷新全部状态</button>
           </div>
 
           <div class="two-col-grid">
             <div class="card">
-              <h3>硬件与双引擎状态</h3>
+              <h3>硬件与引擎状态</h3>
               <div id="system-cards-body" class="sys-kv-list">加载中…</div>
             </div>
             <div class="card">
