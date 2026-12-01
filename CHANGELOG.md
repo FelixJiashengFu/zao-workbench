@@ -10,6 +10,8 @@
 
 ### Added
 
+- **EGMOF 任务取消与超时**：新增 `POST /api/jobs/{job_id}/cancel` 与面板上的「取消」按钮；`/api/egmof/generate`、`/api/egmof/build-cif` 新增 `timeout_sec`（默认 1800 s）。
+- **本机访问防护**：`app/local_guard.py` 拒绝非本机 `Host`（DNS rebinding）和带外站 `Origin` 的写请求（CSRF），可用 `ZAO_ALLOWED_HOSTS` 放行；`/api/egmof/config` 保存前校验路径是否存在、是否可执行；EGMOF 请求列表加了长度上限。
 - **跨平台冒烟自检**：`smoke_test.py` 自动按 CUDA → Apple MPS → CPU 选择设备，新增 `--device auto|cuda|mps|cpu`。
 - **首个零依赖测试套件**：`tests/` 使用标准库 `unittest`，覆盖设备选择、环境体检与文档链接检查，不需要 torch / ZAO / RDKit / 模型权重。
 - **轻量 CI**：`.github/workflows/ci.yml` 在 push 与 PR 时执行语法编译、单元测试、环境体检与文档链接检查。
@@ -22,6 +24,10 @@
 
 ### Fixed
 
+- EGMOF 子进程原先在读完 stdout 之后才调用 `wait(timeout=600)`，子进程卡死时超时永远不会触发，并会一直占着全局任务锁、阻塞所有 ZAO 任务。现在由独立线程读取输出，超时或取消时终止整个子进程树（POSIX 进程组 / Windows `taskkill /T`）。
+- EGMOF 输出文件名只精确到秒，同一秒内的两次请求会互相覆盖；现在附带任务 ID 或随机后缀。
+- 移除了 EGMOF 仓库自动探测中硬编码的个人临时目录。
+- `docs/API_REFERENCE.md` 补齐 EGMOF 的 7 个端点与取消接口。
 - `smoke_test.py` 原先硬编码 `device="cuda"`，在 macOS（MPS / CPU）与纯 CPU Linux 上无法运行；现与 `app.server._pick_local_device()` 的设备优先级一致。
 - `nvMolKit` 不可用时自检脚本不再中断，改为报告「unavailable」。
 

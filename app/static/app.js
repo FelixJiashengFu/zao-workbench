@@ -268,6 +268,10 @@
           clearInterval(timer);
           refreshSystem();
           onError(job.error || "任务执行失败");
+        } else if (job.status === "cancelled") {
+          clearInterval(timer);
+          refreshSystem();
+          onError(job.error || "任务已取消", { cancelled: true });
         }
       } catch (err) {
         clearInterval(timer);
@@ -1194,6 +1198,32 @@
     });
   });
 
+  // Cancellable EGMOF subprocess jobs: POST /api/jobs/{id}/cancel kills the whole process tree.
+  const egmofActiveJobs = { gen: null, cif: null };
+
+  function setEgmofCancelVisible(kind, jobId) {
+    egmofActiveJobs[kind] = jobId;
+    const btn = $(kind === "gen" ? "btn-cancel-egmof-gen" : "btn-cancel-egmof-cif");
+    btn.classList.toggle("hidden", !jobId);
+    btn.disabled = false;
+  }
+
+  async function cancelEgmofJob(kind) {
+    const jobId = egmofActiveJobs[kind];
+    if (!jobId) return;
+    const btn = $(kind === "gen" ? "btn-cancel-egmof-gen" : "btn-cancel-egmof-cif");
+    btn.disabled = true;
+    try {
+      await apiJson(`/api/jobs/${jobId}/cancel`, { method: "POST" });
+    } catch (err) {
+      btn.disabled = false;
+      showToast(err.message, "error");
+    }
+  }
+
+  $("btn-cancel-egmof-gen").addEventListener("click", () => cancelEgmofJob("gen"));
+  $("btn-cancel-egmof-cif").addEventListener("click", () => cancelEgmofJob("cif"));
+
   $("btn-run-egmof-gen").addEventListener("click", async () => {
     const btn = $("btn-run-egmof-gen");
     btn.disabled = true;
@@ -1218,13 +1248,16 @@
           seed: Number($("egmof-seed").value) || 42,
           capping_mode: $("egmof-cap-mode").value,
           deduplicate: $("egmof-dedup").checked,
+          timeout_sec: Number($("egmof-timeout").value) || 1800,
         }),
       });
+      setEgmofCancelVisible("gen", job_id);
 
       pollJob(
         job_id,
         $("egmof-gen-log-box"),
         (res) => {
+          setEgmofCancelVisible("gen", null);
           btn.disabled = false;
           $("egmof-gen-status-badge").className = "badge badge-ok";
           $("egmof-gen-status-badge").textContent = "已完成";
@@ -1232,11 +1265,13 @@
           renderEgmofExtraction(res, res.metrics || null, res.mof_csv_name || null);
           showToast(`egmof-rs 生成完成：有效 MOF ${res.mofs_count} 个，提取配体 ${res.summary?.unique_linkers ?? 0} 个`);
         },
-        (errMsg) => {
+        (errMsg, info) => {
+          setEgmofCancelVisible("gen", null);
           btn.disabled = false;
-          $("egmof-gen-status-badge").className = "badge badge-err";
-          $("egmof-gen-status-badge").textContent = "失败";
-          showToast(errMsg, "error");
+          const cancelled = Boolean(info && info.cancelled);
+          $("egmof-gen-status-badge").className = cancelled ? "badge badge-warn" : "badge badge-err";
+          $("egmof-gen-status-badge").textContent = cancelled ? "已取消" : "失败";
+          showToast(errMsg, cancelled ? "info" : "error");
         }
       );
     } catch (err) {
@@ -1269,21 +1304,25 @@
         body: JSON.stringify({
           mof_names: selected,
           opt_engine: $("egmof-cif-opt").value || "mmff",
+          timeout_sec: Number($("egmof-timeout").value) || 1800,
         }),
       });
+      setEgmofCancelVisible("cif", job_id);
 
       pollJob(
         job_id,
         $("egmof-cif-log-box"),
         (res) => {
+          setEgmofCancelVisible("cif", null);
           btn.disabled = false;
           $("dl-egmof-cif-zip").href = `/api/download/outputs/${encodeURIComponent(res.zip_filename)}`;
           $("dl-egmof-cif-zip").classList.remove("hidden");
           showToast(`CIF 组装完成：成功 ${res.success_count}/${res.requested_count}`);
         },
-        (errMsg) => {
+        (errMsg, info) => {
+          setEgmofCancelVisible("cif", null);
           btn.disabled = false;
-          showToast(errMsg, "error");
+          showToast(errMsg, info && info.cancelled ? "info" : "error");
         }
       );
     } catch (err) {

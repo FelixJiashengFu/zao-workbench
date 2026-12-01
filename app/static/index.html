@@ -520,6 +520,9 @@
 
             <div class="action-row">
               <button type="button" class="btn btn-primary" id="btn-run-egmof-gen">启动 egmof-rs 生成 MOF</button>
+              <button type="button" class="btn btn-secondary hidden" id="btn-cancel-egmof-gen">取消</button>
+              <label for="egmof-timeout" class="inline-label">超时 (s)</label>
+              <input id="egmof-timeout" type="number" value="1800" min="30" max="86400" step="60" class="input-text input-sm" style="width: 90px;" />
               <span class="muted-text">执行前自动释放本机 ZAO GPU/MPS 显存，避免多模型显存竞争。</span>
             </div>
 
@@ -550,6 +553,7 @@
                     <option value="xtb">xTB (需安装 xtb)</option>
                   </select>
                   <button type="button" class="btn btn-secondary btn-sm" id="btn-egmof-build-cif">组装选中 MOF (.cif)</button>
+                  <button type="button" class="btn btn-secondary btn-sm hidden" id="btn-cancel-egmof-cif">取消组装</button>
                   <a id="dl-egmof-cif-zip" class="btn btn-primary btn-sm hidden" download>下载 .cif ZIP</a>
                 </div>
               </div>

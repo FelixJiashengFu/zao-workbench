@@ -37,15 +37,20 @@ from zao.preprocess.standardize import standardize_smiles
 
 from .egmof_bridge import (
     CAPPING_MODES,
+    DEFAULT_SUBPROCESS_TIMEOUT_SEC,
     DEMO_EGMOF_MOFS,
+    ProcessCancelled,
     build_egmof_rs_command,
     detect_egmof_environment,
     extract_organic_linkers,
     parse_egmof_csv,
     parse_egmof_stdout_metrics,
     run_isolated_cif_build,
+    run_streaming_process,
     save_egmof_config,
+    validate_egmof_config,
 )
+from .local_guard import LocalOnlyGuard
 
 WORKSPACE_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -62,10 +67,14 @@ IS_MACOS = platform.system() == "Darwin"
 IS_LINUX = platform.system() == "Linux"
 
 app = FastAPI(title="ZAO 分子工作台", version=zao_pkg.__version__)
+# Loopback-only API: refuse DNS-rebinding hosts and cross-site writes (see app/local_guard.py).
+app.add_middleware(LocalOnlyGuard)
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 _job_lock = threading.Lock()
 _jobs: dict[str, dict[str, Any]] = {}
+# Jobs that can be cancelled through POST /api/jobs/{job_id}/cancel (currently EGMOF subprocess jobs).
+_cancel_events: dict[str, threading.Event] = {}
 _win_transformer: ZAOTransformer | None = None
 _win_transformer_key: tuple[int, int, int, int] | None = None
 _wsl_status_cache: dict[str, Any] | None = None
@@ -630,6 +639,11 @@ class EgmofConfigRequest(BaseModel):
     egmof_python_bin: str = ""
 
 
+MAX_EGMOF_MOFS = 5000
+MAX_EGMOF_CIF_MOFS = 500
+MAX_EGMOF_NAME_LEN = 4096
+
+
 class EgmofGenerateRequest(BaseModel):
     target: float = 25.0
     num_samples: int = Field(default=64, ge=1, le=2048)
@@ -643,18 +657,45 @@ class EgmofGenerateRequest(BaseModel):
     seed: int = 42
     capping_mode: str = "auto"
     deduplicate: bool = True
+    timeout_sec: int = Field(default=DEFAULT_SUBPROCESS_TIMEOUT_SEC, ge=30, le=86400)
 
 
 class EgmofExtractRequest(BaseModel):
-    mofs: list[Any]
+    mofs: list[Any] = Field(max_length=MAX_EGMOF_MOFS)
     capping_mode: str = "auto"
     deduplicate: bool = True
     save_csv: bool = True
 
 
 class EgmofBuildCifRequest(BaseModel):
-    mof_names: list[str]
+    mof_names: list[str] = Field(max_length=MAX_EGMOF_CIF_MOFS)
     opt_engine: str = "mmff"
+    timeout_sec: int = Field(default=DEFAULT_SUBPROCESS_TIMEOUT_SEC, ge=30, le=86400)
+
+
+def _egmof_output_stamp(job_id: str | None = None) -> str:
+    """Timestamp plus a unique suffix, so two requests in the same second never share a file."""
+    return f"{time.strftime('%Y%m%d_%H%M%S')}_{job_id or uuid.uuid4().hex[:6]}"
+
+
+def _new_cancellable_job(kind: str) -> tuple[str, threading.Event]:
+    job_id = uuid.uuid4().hex[:10]
+    _jobs[job_id] = {
+        "job_id": job_id,
+        "kind": kind,
+        "status": "queued",
+        "logs": [],
+        "result": None,
+        "error": None,
+    }
+    event = threading.Event()
+    _cancel_events[job_id] = event
+    return job_id, event
+
+
+def _mark_job_cancelled(job_id: str) -> None:
+    _jobs[job_id]["status"] = "cancelled"
+    _jobs[job_id]["error"] = "任务已取消"
 
 
 def _write_egmof_linkers_csv(linkers: list[dict[str, Any]], csv_path: Path) -> None:
@@ -1208,6 +1249,26 @@ def get_job(job_id: str):
     return job
 
 
+@app.post("/api/jobs/{job_id}/cancel")
+def cancel_job(job_id: str):
+    job = _jobs.get(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="任务不存在")
+    event = _cancel_events.get(job_id)
+    if event is None:
+        if job["status"] in ("done", "error", "cancelled"):
+            return {"ok": True, "status": job["status"]}
+        raise HTTPException(status_code=409, detail="该类型任务不支持取消")
+    event.set()
+    if job["status"] == "queued":
+        # Still waiting for the job lock: the worker will see the event and exit without running.
+        _mark_job_cancelled(job_id)
+        append_job_log(job_id, "任务在排队时被取消")
+    else:
+        append_job_log(job_id, "已请求取消，正在终止子进程…")
+    return {"ok": True, "status": job["status"]}
+
+
 @app.post("/api/scaffold")
 def split_scaffolds(req: ScaffoldRequest):
     if not req.smiles:
@@ -1340,7 +1401,11 @@ def egmof_status():
 
 @app.post("/api/egmof/config")
 def egmof_update_config(req: EgmofConfigRequest):
-    save_egmof_config(WORKSPACE_DIR, req.model_dump())
+    cfg = req.model_dump()
+    errors = validate_egmof_config(cfg)
+    if errors:
+        raise HTTPException(status_code=400, detail="；".join(f"{k}: {v}" for k, v in errors.items()))
+    save_egmof_config(WORKSPACE_DIR, cfg)
     return detect_egmof_environment(WORKSPACE_DIR, probe_binary=True)
 
 
@@ -1380,8 +1445,7 @@ def egmof_extract_linkers(req: EgmofExtractRequest):
 
     csv_name = None
     if req.save_csv and extracted["linkers"]:
-        ts = time.strftime("%Y%m%d_%H%M%S")
-        out_csv = OUTPUTS_DIR / f"egmof_linkers_{req.capping_mode}_{ts}.csv"
+        out_csv = OUTPUTS_DIR / f"egmof_linkers_{req.capping_mode}_{_egmof_output_stamp()}.csv"
         _write_egmof_linkers_csv(extracted["linkers"], out_csv)
         csv_name = out_csv.name
 
@@ -1414,9 +1478,10 @@ def egmof_start_generate(req: EgmofGenerateRequest):
             detail=f"EGMOF ONNX 模型目录不完整（缺少: {missing}），请配置 models 目录",
         )
 
-    ts = time.strftime("%Y%m%d_%H%M%S")
-    mof_csv = OUTPUTS_DIR / f"egmof_mofs_{ts}.csv"
-    linkers_csv = OUTPUTS_DIR / f"egmof_linkers_{req.capping_mode}_{ts}.csv"
+    job_id, cancel_event = _new_cancellable_job("egmof_generate")
+    stamp = _egmof_output_stamp(job_id)
+    mof_csv = OUTPUTS_DIR / f"egmof_mofs_{stamp}.csv"
+    linkers_csv = OUTPUTS_DIR / f"egmof_linkers_{req.capping_mode}_{stamp}.csv"
     cmd = build_egmof_rs_command(
         env_info["binary_path"],
         env_info["models_dir"],
@@ -1433,42 +1498,27 @@ def egmof_start_generate(req: EgmofGenerateRequest):
         seed=req.seed,
     )
 
-    job_id = uuid.uuid4().hex[:10]
-    _jobs[job_id] = {
-        "job_id": job_id,
-        "kind": "egmof_generate",
-        "status": "queued",
-        "logs": [],
-        "result": None,
-        "error": None,
-    }
-
     def worker():
         with _job_lock:
+            if cancel_event.is_set():
+                _cancel_events.pop(job_id, None)
+                return
             _jobs[job_id]["status"] = "running"
             try:
                 if unload_windows_model():
                     append_job_log(job_id, "已卸载本机 ZAO 模型并释放 GPU/MPS 显存，为 egmof-rs 腾出计算资源")
-                append_job_log(job_id, f"启动 egmof-rs: {' '.join(cmd)}")
+                append_job_log(job_id, f"启动 egmof-rs（超时 {req.timeout_sec} s）: {' '.join(cmd)}")
 
-                creationflags = subprocess.CREATE_NO_WINDOW if IS_WINDOWS else 0
-                t0 = time.perf_counter()
-                proc = subprocess.Popen(
-                    cmd,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.STDOUT,
-                    text=True,
-                    creationflags=creationflags,
-                )
                 stdout_lines: list[str] = []
-                assert proc.stdout is not None
-                for line in proc.stdout:
-                    clean = line.rstrip()
-                    if clean:
-                        stdout_lines.append(clean)
-                        _jobs[job_id]["logs"].append(clean)
 
-                rc = proc.wait(timeout=600)
+                def on_line(line: str) -> None:
+                    stdout_lines.append(line)
+                    _jobs[job_id]["logs"].append(line)
+
+                t0 = time.perf_counter()
+                rc = run_streaming_process(
+                    cmd, timeout_sec=req.timeout_sec, on_line=on_line, cancel_event=cancel_event
+                )
                 elapsed = time.perf_counter() - t0
                 if rc != 0:
                     raise RuntimeError(f"egmof-rs 退出码 {rc}")
@@ -1501,10 +1551,15 @@ def egmof_start_generate(req: EgmofGenerateRequest):
                     **extracted,
                 }
                 _jobs[job_id]["status"] = "done"
+            except ProcessCancelled as exc:
+                append_job_log(job_id, str(exc))
+                _mark_job_cancelled(job_id)
             except Exception as exc:
                 append_job_log(job_id, f"egmof-rs 任务失败：{exc}")
                 _jobs[job_id]["error"] = str(exc)
                 _jobs[job_id]["status"] = "error"
+            finally:
+                _cancel_events.pop(job_id, None)
 
     threading.Thread(target=worker, daemon=True).start()
     return {"job_id": job_id}
@@ -1516,6 +1571,8 @@ def egmof_build_cif(req: EgmofBuildCifRequest):
         raise HTTPException(status_code=400, detail="请至少选择一个 MOF")
     if req.opt_engine not in ("mmff", "uff", "xtb"):
         raise HTTPException(status_code=400, detail="opt_engine 必须为 mmff、uff 或 xtb")
+    if any(len(name) > MAX_EGMOF_NAME_LEN for name in req.mof_names):
+        raise HTTPException(status_code=400, detail=f"MOF 序列长度不能超过 {MAX_EGMOF_NAME_LEN} 个字符")
 
     env_info = detect_egmof_environment(WORKSPACE_DIR, probe_binary=False)
     if not env_info["cif_builder_ready"]:
@@ -1524,20 +1581,14 @@ def egmof_build_cif(req: EgmofBuildCifRequest):
             detail="未配置独立的 EGMOF Python 环境与仓库路径，无法执行 .cif 晶体组装",
         )
 
-    ts = time.strftime("%Y%m%d_%H%M%S")
-    zip_path = OUTPUTS_DIR / f"egmof_cifs_{ts}.zip"
-    job_id = uuid.uuid4().hex[:10]
-    _jobs[job_id] = {
-        "job_id": job_id,
-        "kind": "egmof_build_cif",
-        "status": "queued",
-        "logs": [],
-        "result": None,
-        "error": None,
-    }
+    job_id, cancel_event = _new_cancellable_job("egmof_build_cif")
+    zip_path = OUTPUTS_DIR / f"egmof_cifs_{_egmof_output_stamp(job_id)}.zip"
 
     def worker():
         with _job_lock:
+            if cancel_event.is_set():
+                _cancel_events.pop(job_id, None)
+                return
             _jobs[job_id]["status"] = "running"
             try:
                 append_job_log(job_id, f"在隔离 EGMOF 环境中组装 {len(req.mof_names)} 个 MOF 晶体 (opt={req.opt_engine})…")
@@ -1548,6 +1599,8 @@ def egmof_build_cif(req: EgmofBuildCifRequest):
                     zip_path,
                     opt_engine=req.opt_engine,
                     log_cb=lambda line: _jobs[job_id]["logs"].append(line),
+                    timeout_sec=req.timeout_sec,
+                    cancel_event=cancel_event,
                 )
                 append_job_log(
                     job_id,
@@ -1555,10 +1608,15 @@ def egmof_build_cif(req: EgmofBuildCifRequest):
                 )
                 _jobs[job_id]["result"] = res
                 _jobs[job_id]["status"] = "done"
+            except ProcessCancelled as exc:
+                append_job_log(job_id, str(exc))
+                _mark_job_cancelled(job_id)
             except Exception as exc:
                 append_job_log(job_id, f"CIF 组装失败：{exc}")
                 _jobs[job_id]["error"] = str(exc)
                 _jobs[job_id]["status"] = "error"
+            finally:
+                _cancel_events.pop(job_id, None)
 
     threading.Thread(target=worker, daemon=True).start()
     return {"job_id": job_id}
