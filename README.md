@@ -19,7 +19,7 @@
    - **分子编码与分析**：支持预设示例、导入 `.csv`/`.smi` 或粘贴 SMILES；实时渲染 RDKit 2D 结构并校验分子量 (`100 ~ 1000 Da`)、含氢原子数 (`≤ 100`) 与 MMFF94 力场参数；编码后输出 2,048 维 `.npy` / `.csv`，并绘制交互式 **余弦相似度热力图** 与 **2D PCA 化学空间投影**。
    - **性质预测建模 (`ZAORegressor` / `ZAOClassifier`)**：支持导入 CSV 或一键载入内置 **24 分子 ESOL 水溶性示例**，基于骨架交叉验证与 Optuna 自动调参训练融合模型（SVM + LightGBM），并支持加载 `models/` 中已保存的模型预测新分子。
    - **骨架划分工具 (`scaffold_groups`)**：支持 `generic`（碳骨架）与 `murcko`（保留杂原子与键级）对比，执行 `GroupKFold` 或 `GroupShuffleSplit`，展示 Top 骨架 2D 结构与最大簇占比并导出 CSV。
-   - **MOF 逆向生成与配体联用 (`EGMOF` / `egmof-rs`)**：通过子进程调度零 Python 依赖的独立 Rust ONNX 引擎 `egmof-rs` 条件生成高吸附 MOF（自动释放 ZAO GPU 显存），拆解并封端其中的已知（248 个目录）与全新 SELFIES 有机配体，一键送入 ZAO 做 4D 探索、溶解度筛选与骨架去重（并可选在隔离 Python 环境中组装 `.cif` 晶体），详见 [EGMOF 联合集成指南](docs/guides/EGMOF_INTEGRATION.md)。
+   - **MOF 逆向生成与配体联用 (`EGMOF` / `egmof-rs`)**：通过子进程调度零 Python 依赖的独立 Rust ONNX 引擎 `egmof-rs` 条件生成高吸附 MOF（自动释放 ZAO GPU 显存），拆解并封端其中的已知（248 个目录）与全新 SELFIES 有机配体，一键送入 ZAO 做 4D 探索、溶解度筛选与骨架去重（并可选在隔离 Python 环境中组装 `.cif` 晶体）；按母体 MOF 金属节点的连接方式标注 `-COOH` 封端置信度，详见 [EGMOF 联合集成指南](docs/guides/EGMOF_INTEGRATION.md)。
    - **环境与文件管理**：集中查看双引擎状态、EGMOF 引擎状态、本地模型列表与 `outputs/` 输出文件。
 
 ---

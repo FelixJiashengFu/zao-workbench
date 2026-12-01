@@ -61,6 +61,13 @@ class WorkflowGuardTests(unittest.TestCase):
         matrix_rows = [line.strip() for line in text.splitlines() if line.strip().startswith("os: [")]
         self.assertEqual(matrix_rows, ["os: [ubuntu-latest, windows-latest]"])
 
+    def test_chemistry_job_makes_rdkit_tests_mandatory(self):
+        text = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        self.assertIn("chemistry-tests:", text)
+        self.assertIn("ZAO_REQUIRE_CHEM: '1'", text)
+        self.assertIn("python -m pip install rdkit", text)
+        self.assertIn("python -m unittest tests.test_egmof_bridge", text)
+
     def test_scheduled_arm64_workflow_targets_macos(self):
         path = ROOT / ".github" / "workflows" / "macos-arm64.yml"
         self.assertTrue(path.is_file())

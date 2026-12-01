@@ -17,6 +17,8 @@
 - **环境体检脚本** `scripts/doctor.py`：一次性列出平台、Python、依赖、权重缓存、运行时目录与端口状态，支持 `--json`。
 - **文档层**：`CONTRIBUTING.md`、`CHANGELOG.md`、`docs/API_REFERENCE.md`、`docs/TROUBLESHOOTING.md`、`docs/DEVELOPMENT.md`、`examples/README.md`。
 - **仓库元数据**：PR / Issue 模板、`CODEOWNERS`、`.editorconfig`、`CITATION.cff`。
+- **EGMOF 封端置信度**：目录升级到 schema v2，新增从 PORMAKE 构筑单元库推出的 `metal_links`（金属节点连接方式）。提取的配体带 `cap_confidence` / `cap_note`，母体 MOF 的金属节点不是纯羧酸根时（如 `N100` 铁卟啉）标注「封端近似」；配体 CSV 新增同名列。
+- **化学 CI**：`ci.yml` 新增 `chemistry-tests` job，只装 RDKit + SELFIES，并以 `ZAO_REQUIRE_CHEM=1` 强制运行原先在 CI 中被跳过的封端化学测试；新增全目录封端不变量测试。
 
 ### Fixed
 
