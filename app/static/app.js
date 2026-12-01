@@ -1065,6 +1065,18 @@
       $("dl-egmof-linkers-csv").classList.add("hidden");
     }
 
+    // Carboxylate caps are only exact for carboxylate metal nodes (see egmof_bridge.assess_cap_confidence).
+    const capConfidenceBadge = (item) => {
+      if (item.cap_confidence === "high") {
+        return `<span class="badge badge-ok" title="至少一个母体 MOF 使用纯羧酸根金属节点">封端可信</span>`;
+      }
+      if (item.cap_confidence === "low" || item.cap_confidence === "unknown") {
+        const label = item.cap_confidence === "low" ? "封端近似" : "节点未知";
+        return `<span class="badge badge-warn" title="${escapeHtml(item.cap_note || "")}">${label}</span>`;
+      }
+      return "";
+    };
+
     $("egmof-linker-grid").innerHTML = linkers
       .map((item) => {
         const insp = item.inspection || {};
@@ -1084,7 +1096,7 @@
             <div class="mol-title" title="${escapeHtml(item.linker_id)}">${escapeHtml(item.linker_id)} (${item.mof_count} MOF)</div>
             <div class="mol-meta">${escapeHtml(metaParts.filter(Boolean).join(" · "))}</div>
             <div class="mol-meta">${escapeHtml(wmseTxt || item.capped_smiles)}</div>
-            <div style="display:flex;gap:4px;flex-wrap:wrap;">${srcBadge}${zaoBadge}</div>
+            <div style="display:flex;gap:4px;flex-wrap:wrap;">${srcBadge}${zaoBadge}${capConfidenceBadge(item)}</div>
           </div>`;
       })
       .join("");
@@ -1105,7 +1117,7 @@
           <td><strong>${escapeHtml(item.linker_id)}</strong></td>
           <td>${srcLabel}</td>
           <td>${item.cn}</td>
-          <td class="mono-cell">${escapeHtml(item.caps_applied || "-")}</td>
+          <td class="mono-cell">${escapeHtml(item.caps_applied || "-")} ${capConfidenceBadge(item)}</td>
           <td class="mono-cell" title="${escapeHtml(item.capped_smiles)}">${escapeHtml(item.capped_smiles)}</td>
           <td class="mono-cell" title="${escapeHtml(provTxt)}">${escapeHtml(provTxt)}</td>
           <td>${zaoLabel}</td>
