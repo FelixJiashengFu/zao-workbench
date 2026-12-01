@@ -1,0 +1,212 @@
+"""Zero-dependency environment doctor for the ZAO Molecular Workbench.
+
+Reports platform, Python, installed packages, Hugging Face weight cache,
+runtime directories, static assets and the default backend port. It never
+imports torch / zao / RDKit, so it runs in a bare Python and inside CI.
+
+Usage::
+
+    python scripts/doctor.py             # human-readable report
+    python scripts/doctor.py --json      # machine-readable report
+    python scripts/doctor.py --strict    # exit 1 when required pieces are missing
+"""
+
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import json
+import platform
+import socket
+import sys
+from pathlib import Path
+from typing import Any, Callable
+
+ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_PORT = 8765
+RECOMMENDED_PYTHON = (3, 12)
+MINIMUM_PYTHON = (3, 11)
+
+# Imported directly or transitively by app/server.py when the app starts.
+REQUIRED_PACKAGES = ("torch", "zao", "numpy", "rdkit", "sklearn", "joblib", "fastapi", "uvicorn", "pydantic", "PIL")
+# Only needed for specific advanced workflows; absence is a warning, not an error.
+OPTIONAL_PACKAGES = ("scipy", "optuna", "lightgbm", "multipart")
+
+RUNTIME_DIRS = ("outputs", "models", "jobs", "logs")
+STATIC_ASSETS = ("index.html", "app.js", "styles.css")
+
+
+def find_package(name: str, finder: Callable[[str], Any] | None = None) -> bool:
+    """Return whether an importable module exists, tolerating broken installs."""
+    probe = finder if finder is not None else importlib.util.find_spec
+    try:
+        return probe(name) is not None
+    except (ImportError, ValueError, AttributeError, TypeError):
+        return False
+
+
+def check_packages(names: tuple[str, ...] | list[str], finder: Callable[[str], Any] | None = None) -> dict[str, bool]:
+    return {name: find_package(name, finder) for name in names}
+
+
+def check_paths(root: Path, names: tuple[str, ...] | list[str]) -> dict[str, str]:
+    """Classify each runtime path as 'dir', 'file' or 'missing'."""
+    result: dict[str, str] = {}
+    for name in names:
+        path = root / name
+        if path.is_dir():
+            result[name] = "dir"
+        elif path.is_file():
+            result[name] = "file"
+        else:
+            result[name] = "missing"
+    return result
+
+
+def check_weights(hub_dir: Path) -> bool:
+    """Mirror app.server.check_hf_weights_cached() without importing torch."""
+    if not hub_dir.is_dir():
+        return False
+    return any(hub_dir.rglob("model.safetensors"))
+
+
+def check_port(port: int, host: str = "127.0.0.1", probe: Callable[[str, int], str] | None = None) -> str:
+    """Return 'free' or 'in_use' for the backend port."""
+    if probe is not None:
+        return probe(host, port)
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.bind((host, port))
+    except OSError:
+        return "in_use"
+    return "free"
+
+
+def engine_hint(system: str, machine: str) -> str:
+    if system == "Windows":
+        return "Windows native CUDA engine; optional WSL2 nvMolKit full-GPU engine"
+    if system == "Darwin" and machine in ("arm64", "aarch64"):
+        return "macOS native engine with Apple MPS (no CUDA / WSL2)"
+    if system == "Darwin":
+        return "macOS native engine on CPU (no CUDA / WSL2)"
+    if system == "Linux":
+        return "Linux native engine (CUDA when available, otherwise CPU)"
+    return "Unknown platform; native CPU engine"
+
+
+def build_report(
+    root: Path = ROOT,
+    home: Path | None = None,
+    port: int = DEFAULT_PORT,
+    finder: Callable[[str], Any] | None = None,
+    port_probe: Callable[[str, int], str] | None = None,
+) -> dict[str, Any]:
+    """Collect all diagnostics. All external world access is injectable."""
+    home = home if home is not None else Path.home()
+    hub_dir = home / ".cache" / "huggingface" / "hub" / "models--syntheticgestalt--zao"
+    static_dir = root / "app" / "static"
+    system, machine = platform.system(), platform.machine()
+
+    required = check_packages(REQUIRED_PACKAGES, finder)
+    optional = check_packages(OPTIONAL_PACKAGES, finder)
+    missing_required = [name for name, ok in required.items() if not ok]
+    assets = {name: (static_dir / name).is_file() for name in STATIC_ASSETS}
+    dirs = check_paths(root, RUNTIME_DIRS)
+    weights_cached = check_weights(hub_dir)
+    port_state = check_port(port, probe=port_probe)
+    py = sys.version_info[:2]
+
+    hints: list[str] = []
+    if missing_required:
+        hints.append(
+            "Missing required packages: " + ", ".join(missing_required)
+            + " -> see README 'Quick Installation'; torch and zao are installed per platform."
+        )
+    if not weights_cached:
+        hints.append("ZAO weights not cached -> accept SG-TVAR-1.0 on Hugging Face and run `hf auth login`.")
+    if not all(assets.values()):
+        hints.append("Some app/static assets are missing -> launch from the repository root; do not copy index.html alone.")
+    if port_state == "in_use":
+        hints.append(f"Port {port} is in use -> call POST /api/shutdown or stop the process holding it.")
+    if py != RECOMMENDED_PYTHON:
+        hints.append(f"Python {py[0]}.{py[1]} detected; Python 3.12 is the recommended baseline.")
+    if system == "Darwin" and machine in ("arm64", "aarch64"):
+        hints.append("Apple Silicon: keep rdkit==2026.9.1 (newer arm64 wheels break Murcko scaffolds).")
+
+    status = "ok"
+    if missing_required or not all(assets.values()):
+        status = "incomplete"
+    elif hints or any(state == "missing" for state in dirs.values()):
+        status = "warning"
+
+    return {
+        "python": {
+            "version": ".".join(str(part) for part in py),
+            "implementation": platform.python_implementation(),
+            "recommended": f"{RECOMMENDED_PYTHON[0]}.{RECOMMENDED_PYTHON[1]}",
+            "meets_minimum": py >= MINIMUM_PYTHON,
+        },
+        "platform": {"system": system, "machine": machine, "engine_hint": engine_hint(system, machine)},
+        "packages": {
+            "required": required,
+            "optional": optional,
+            "missing_required": missing_required,
+        },
+        "weights": {"cache_dir": str(hub_dir), "cached": weights_cached},
+        "runtime_dirs": dirs,
+        "static_assets": {"root": str(static_dir), "files": assets},
+        "port": {"host": "127.0.0.1", "port": port, "state": port_state},
+        "status": status,
+        "hints": hints,
+    }
+
+
+def print_human(report: dict[str, Any]) -> None:
+    def mark(ok: bool) -> str:
+        return "[OK]" if ok else "[--]"
+
+    print("ZAO Molecular Workbench - environment doctor")
+    print(f"  Python   : {report['python']['version']} ({report['python']['implementation']}), "
+          f"recommended {report['python']['recommended']}")
+    print(f"  Platform : {report['platform']['system']} / {report['platform']['machine']}")
+    print(f"  Engine   : {report['platform']['engine_hint']}")
+    print(f"  Port     : {report['port']['port']} ({report['port']['state']})")
+    print("  Required packages:")
+    for name, ok in report["packages"]["required"].items():
+        print(f"    {mark(ok)} {name}")
+    print("  Optional packages:")
+    for name, ok in report["packages"]["optional"].items():
+        print(f"    {mark(ok)} {name}")
+    print(f"  {mark(report['weights']['cached'])} HF weights cached at {report['weights']['cache_dir']}")
+    for name, state in report["runtime_dirs"].items():
+        print(f"    {mark(state != 'missing')} runtime dir {name}/ ({state})")
+    for name, ok in report["static_assets"]["files"].items():
+        print(f"    {mark(ok)} static asset {name}")
+    print(f"  Status   : {report['status']}")
+    if report["hints"]:
+        print("  Hints:")
+        for hint in report["hints"]:
+            print(f"    - {hint}")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--json", action="store_true", help="Print a machine-readable JSON report")
+    parser.add_argument("--strict", action="store_true", help="Exit 1 if required packages or static assets are missing")
+    parser.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"Backend port to probe (default {DEFAULT_PORT})")
+    parser.add_argument("--root", type=Path, default=ROOT, help="Repository root (useful for tests)")
+    args = parser.parse_args()
+
+    report = build_report(root=args.root, port=args.port)
+    if args.json:
+        print(json.dumps(report, indent=2, ensure_ascii=False))
+    else:
+        print_human(report)
+
+    if args.strict and (report["packages"]["missing_required"] or not all(report["static_assets"]["files"].values())):
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

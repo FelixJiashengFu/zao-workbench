@@ -1,0 +1,146 @@
+# 开发者手册 · Development Guide
+
+面向想改工作台代码的人。读完这份文档，你应该能回答：一个分子从 SMILES 到 2,048 维向量再到预测值，经过哪些文件；新增一个 API 要改哪几处；发布前要跑哪些检查。
+
+---
+
+## 1. 目录地图
+
+```
+zao-workbench/
+├── app/
+│   ├── server.py          # FastAPI 后端：路由、任务调度、RDKit 校验、训练/预测
+│   ├── wsl_worker.py      # WSL2 Ubuntu 侧 GPU worker（读写 jobs/ 下 JSON）
+│   ├── make_icon.py       # 生成 zao.ico
+│   ├── zao.ico
+│   └── static/            # 零构建前端：index.html / app.js / styles.css
+├── docs/
+│   ├── API_REFERENCE.md       # 16 个端点与请求模型
+│   ├── DEVELOPMENT.md         # 本文
+│   ├── TROUBLESHOOTING.md     # 按症状排查
+│   ├── guides/                # 中英双语实验实战指南
+│   ├── architecture/          # 离线可用的 2D / 3D 交互式架构图
+│   └── screenshots/           # README 截图与 GIF
+├── examples/                  # 4 个进阶 CLI 脚本 + 3 个教学数据集
+├── scripts/
+│   ├── create_shortcut.ps1 / create_shortcut_mac.sh
+│   ├── doctor.py              # 零依赖环境体检
+│   └── check_docs_links.py    # 零依赖 Markdown 相对链接检查
+├── tests/                     # 零第三方依赖 unittest 套件
+├── smoke_test.py              # 需真实依赖的端到端编码自检
+├── launch_zao_ui.pyw          # Windows 无黑框启动器
+├── launch_zao_ui_mac.py       # macOS 启动器
+├── requirements.txt
+├── CONTRIBUTING.md / CHANGELOG.md / CITATION.cff
+└── README.md / README.en.md
+```
+
+运行时生成、且被 `.gitignore` 忽略的目录：`outputs/`（编码 CSV/NPY、划分结果、预测结果）、`models/`（`.joblib` 模型）、`jobs/`（WSL 任务交换文件）、`logs/`、`outputs/` 之外的特征缓存 `.zao_feature_cache/`、`outputs` 同级的 `.zao_cache/`。
+
+---
+
+## 2. 数据流（一次编码）
+
+```
+SMILES (前端 / CSV / 预设)
+   │  POST /api/inspect → RDKit 2D SVG + MW / H 数 / MMFF94 校验
+   ▼
+POST /api/encode → 创建 job_id（queued）
+   │
+   ├─ engine="windows" → app/server.py 后台线程
+   │      get_windows_transformer() → ZAOTransformer(device=_pick_local_device())
+   │      conformer_backend="cpu" → 10 构象 → 2,048 维 .npy/.csv
+   │
+   └─ engine="wsl2"（仅 Windows）→ unload_windows_model() 释放本机显存
+          → run_wsl_job() 写 jobs/<id>/request.json
+          → app/wsl_worker.py 在 WSL2 venv 中调用 nvMolKit 全 GPU 构象
+          → 写回 result.json，后端读回并汇总
+   ▼
+余弦相似度矩阵 + 2D PCA → 前端 app.js 绘图
+   ▼
+GET /api/jobs/<id> 轮询：queued → running → done | error
+```
+
+三个关键设计约定：
+
+1. **设备优先级统一**：CUDA → Apple MPS → CPU，见 `server.py::_pick_local_device()`；CLI 自检的等价实现在 `smoke_test.py::pick_device()`。
+2. **显存互斥**：切到 WSL2 引擎前先卸载本机模型缓存并 `torch.cuda.empty_cache()`；macOS 走 `torch.mps.empty_cache()`。
+3. **长任务异步**：所有重计算都在后台线程，HTTP 只返回 `job_id`；异常写入 job 的 `error`，不要让请求直接 500。
+
+---
+
+## 3. 本地开发循环
+
+```bash
+# 1) 环境体检（无需 zao）
+python scripts/doctor.py
+
+# 2) 启动后端（需按 README 安装完整依赖）
+python -m uvicorn app.server:app --host 127.0.0.1 --port 8765 --reload
+
+# 3) 改动后跑四道零依赖门禁
+python -m compileall -q app examples scripts tests smoke_test.py launch_zao_ui.pyw launch_zao_ui_mac.py
+python -m unittest discover -s tests -v
+python scripts/check_docs_links.py
+python scripts/doctor.py --json
+
+# 4) 有完整环境时再跑真实编码
+python smoke_test.py
+```
+
+`--reload` 便于开发；注意它会重启进程并清空内存中的 job 字典，长任务调试时建议关掉。
+
+---
+
+## 4. 新增一个 API 端点的步骤
+
+1. 在 `app/server.py` 的请求模型区加 `BaseModel`（字段带 `Field(...)` 约束）。
+2. 写路由函数；纯计算直接返回，超过 1 秒的任务走 `_jobs` + 后台线程（照抄 `start_encode` 的结构）。
+3. 在 `app/static/app.js` 加前端调用与状态展示；`index.html` 加控件；`styles.css` 补样式。
+4. 更新 [API_REFERENCE.md](API_REFERENCE.md) 的端点表、请求字段表与错误码。
+5. 用户可见变化同步 `README.md` + `README.en.md`，并在 [CHANGELOG.md](../CHANGELOG.md) 的 `Unreleased` 记一笔。
+6. 涉及平台差异时，在 PR 描述里写明 Windows / macOS / Linux 三条路径各自的验证方式。
+
+---
+
+## 5. 前端约定
+
+- 无构建步骤：原生 HTML + CSS + JavaScript，不引入 npm / CDN；`app/static/` 由 FastAPI 的 `StaticFiles` 挂载。
+- 非 Windows 平台隐藏 WSL2 相关控件（依据 `/api/system` 返回），标签使用平台中性措辞。
+- 轮询间隔 0.5–1 s；`status` 为 `done` / `error` 立即停止并渲染结果或错误。
+- 截图与架构图放 `docs/`，架构图 HTML 必须离线双击可用。
+
+---
+
+## 6. 测试与 CI 分层
+
+| 层 | 位置 | 依赖 | 目的 |
+| --- | --- | --- | --- |
+| 语法编译 | CI `compileall` | 无 | 拦住低级语法错误 |
+| 单元测试 | `tests/` + `unittest` | 仅标准库 | 设备选择、体检逻辑、链接检查 |
+| 文档检查 | `scripts/check_docs_links.py` | 仅标准库 | 拦住坏掉的相对链接 |
+| 环境体检 | `scripts/doctor.py --json` | 仅标准库 | 报告依赖 / 权重 / 端口状态 |
+| 端到端冒烟 | `smoke_test.py` | torch + zao + 权重 | 真实编码出 `(3, 2048)` 有限向量 |
+
+CI 在 `ubuntu-latest` / `macos-latest` / `windows-latest` 三平台跑前四层；第五层需要真实权重，**不在 CI 中执行**，由维护者在本地验证后把输出贴进 PR。
+
+---
+
+## 7. 发布检查清单
+
+- [ ] `CHANGELOG.md` 的 `Unreleased` 归入新版本，日期与版本号符合 SemVer。
+- [ ] 中英 README 的安装命令、截图与链接全部核对；`python scripts/check_docs_links.py` 通过。
+- [ ] 三平台 CI 全绿；本地 `python smoke_test.py` 至少在一个有 CUDA 与一个 MPS/CPU 的环境跑过。
+- [ ] 确认 `outputs/`、`models/`、权重、`.npy`、`.joblib` 未被提交（`git status --ignored` 抽查）。
+- [ ] 打 tag、写 Release Notes，注明对应的 `zao` 版本与权重协议要求。
+- [ ] 若改动了启动器，Windows `.lnk` 与 macOS `.command` 两条路径各实测一次。
+
+---
+
+## 8. 相关文档
+
+- [CONTRIBUTING.md](../CONTRIBUTING.md) — 分支、提交、PR 清单
+- [API_REFERENCE.md](API_REFERENCE.md) — 端点与请求模型
+- [TROUBLESHOOTING.md](TROUBLESHOOTING.md) — 故障排查
+- [guides/EXPERIMENT_GUIDE.md](guides/EXPERIMENT_GUIDE.md) — 6 条科研实验路线
+- [examples/README.md](../examples/README.md) — 进阶脚本速查

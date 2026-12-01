@@ -255,6 +255,42 @@ bash scripts/create_shortcut_mac.sh
 
 ---
 
+## 开发环境自检与 CI
+
+装好依赖后，先跑一次跨平台冒烟测试，确认 ZAO 能在本机把 3 个分子编码成 2,048 维向量：
+
+```bash
+python smoke_test.py                 # 自动选择 CUDA → Apple MPS → CPU
+python smoke_test.py --device cpu    # 显式指定设备
+```
+
+脚本会打印 PyTorch / ZAO 版本、实际使用的设备、编码耗时与 L2 范数，并断言输出形状为 `(3, 2048)` 且不含 NaN / Inf。macOS 无需 CUDA：Apple Silicon 自动走 MPS，Intel Mac 回退 CPU；WSL2 专属的 `nvMolKit` 不可用时只提示、不报错。
+
+仓库还带一组零依赖单元测试与轻量 CI（[`.github/workflows/ci.yml`](.github/workflows/ci.yml)），每次 push / PR 自动执行语法编译与设备选择逻辑测试，不需要安装 torch / ZAO 或下载权重：
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+---
+
+## 文档与工程资源
+
+| 我想…… | 去这里 |
+| --- | --- |
+| 按 6 条标准路线做实验 | [实验实战使用指南](docs/guides/EXPERIMENT_GUIDE.md) · [English Guide](docs/guides/EXPERIMENT_GUIDE.en.md) |
+| 用 Python 直接调后端 / 查字段 | [后端 API 速查](docs/API_REFERENCE.md) |
+| 报错了，按症状排查 | [故障排查手册](docs/TROUBLESHOOTING.md) |
+| 改代码、加端点 | [开发者手册](docs/DEVELOPMENT.md) · [贡献指南](CONTRIBUTING.md) |
+| 跑 CLI 进阶脚本 | [examples/ 速查](examples/README.md) |
+| 看版本变化 | [更新日志](CHANGELOG.md) |
+| 看 2D / 3D 交互式架构图 | [docs/architecture/](docs/architecture/) |
+| 引用本项目 | [CITATION.cff](CITATION.cff) |
+
+发现链接失效或文档与代码不一致，欢迎按 [Issue 模板](.github/ISSUE_TEMPLATE/bug_report.md) 反馈；CI 会自动检查所有 Markdown 的相对链接。
+
+---
+
 ## 协议与声明
 
 - 本仓库中的工作台前端、FastAPI 后端与启动器代码采用 **MIT License** 开源（见 [LICENSE](LICENSE)）。
