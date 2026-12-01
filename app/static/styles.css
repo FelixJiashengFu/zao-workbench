@@ -803,6 +803,12 @@ code {
   color: var(--success);
 }
 
+.toast.info {
+  background: var(--warn-soft);
+  border-color: #fcd34d;
+  color: var(--warn);
+}
+
 @media (max-width: 1080px) {
   .two-col-grid {
     grid-template-columns: 1fr;

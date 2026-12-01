@@ -37,6 +37,8 @@ curl -s "http://127.0.0.1:8765/api/system?refresh_wsl=true"
 | 双击快捷方式没反应 / 窗口一闪而过 | 启动器找不到 venv、或后端起不来 | 在仓库根目录手动跑 `python -m uvicorn app.server:app --host 127.0.0.1 --port 8765` 看完整栈；Windows 用 `.venv\Scripts\python.exe` |
 | macOS 提示「无法打开，因为来自身份不明的开发者」 | Gatekeeper 拦截 `.command` | 系统设置 → 隐私与安全性 → 仍要打开；或直接用终端命令启动 |
 | 前端能开但接口 404 / 静态资源 404 | 从错误的工作目录启动，或把 `index.html` 单独拷走 | 必须在仓库根目录启动；`app/static/` 与 `zao.ico` 由后端挂载，见 [DEVELOPMENT.md](DEVELOPMENT.md) |
+| 接口返回 403「已拒绝非本机请求」 | 用局域网 IP / 自定义域名访问，或请求来自其他网站（`app/local_guard.py` 的 DNS rebinding / CSRF 防护） | 用 `http://127.0.0.1:8765/` 打开；确需远程访问时设置 `ZAO_ALLOWED_HOSTS=<主机名或 IP>` 再启动，详见 [API_REFERENCE.md](API_REFERENCE.md) |
+| EGMOF 生成 / CIF 组装一直不结束 | 子进程卡住（例如 xtb 不收敛） | 点「取消」，或调大/调小面板上的「超时 (s)」；超时后整个子进程树会被强制终止 |
 | 顶栏显示 NVIDIA / CUDA 信息不对 | 旧版本在非 Windows 平台误报 | 该问题已在 PR #2 修复；升级到 `main` 最新提交，并用 `/api/system` 核对 `apple_mps` 字段 |
 
 ---

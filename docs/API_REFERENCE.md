@@ -1,6 +1,6 @@
 # 后端 API 速查 · API Reference
 
-工作台前端由 FastAPI 托管在 `http://127.0.0.1:8765/`，本文列出后端全部 **16 个端点**、请求模型字段与异步任务轮询方式。交互式文档（Swagger UI）在 `/docs`，机器可读 schema 在 `/openapi.json`。
+工作台前端由 FastAPI 托管在 `http://127.0.0.1:8765/`，本文列出后端全部 **24 个端点**（其中 7 个属于 EGMOF 集成）、请求模型字段与异步任务轮询方式。交互式文档（Swagger UI）在 `/docs`，机器可读 schema 在 `/openapi.json`。
 
 > 配套阅读：[DEVELOPMENT.md](DEVELOPMENT.md)（目录地图与新增端点流程）、[TROUBLESHOOTING.md](TROUBLESHOOTING.md)（报错排查）。
 
@@ -21,11 +21,19 @@
 | `POST` | `/api/train` | 启动建模 / 调参任务 | `{job_id}` |
 | `POST` | `/api/predict` | 启动新分子预测任务 | `{job_id}` |
 | `GET` | `/api/jobs/{job_id}` | 查询异步任务状态与结果 | 任务对象 |
+| `POST` | `/api/jobs/{job_id}/cancel` | 取消可取消的任务（目前为 EGMOF 子进程任务），终止整个子进程树 | `{ok, status}`；不支持取消时 409 |
 | `POST` | `/api/scaffold` | 骨架划分与防泄漏检查（同步） | 骨架统计 + 划分 CSV |
 | `GET` | `/api/download/{folder}/{filename}` | 下载 `outputs/` 或 `models/` 中的文件 | 文件流 |
 | `POST` | `/api/open-folder` | 在系统文件管理器打开目录 | `{ok, path}` |
 | `POST` | `/api/unload` | 卸载本机模型并清理显存 | `{ok, was_loaded, gpu}` |
 | `POST` | `/api/shutdown` | 关闭后端服务进程 | `{ok: true}` |
+| `GET` | `/api/egmof/status` | 探测 `egmof-rs`、ONNX 模型目录与隔离 CIF 环境 | 环境对象 |
+| `POST` | `/api/egmof/config` | 校验并保存 EGMOF 路径到 `egmof_config.json` | 环境对象；路径不存在 / 不可执行时 400 |
+| `GET` | `/api/egmof/demo` | 12 条 H₂ 储氢示例 MOF | `{mofs}` |
+| `POST` | `/api/egmof/parse-mof-csv` | 解析上传的 `egmof-rs` 输出 CSV / 纯文本 | `{row_count, mofs}` |
+| `POST` | `/api/egmof/extract-linkers` | 拆解、封端、去重并校验有机配体（同步） | 提取结果 + 可选配体 CSV |
+| `POST` | `/api/egmof/generate` | 启动 `egmof-rs` 条件生成任务 | `{job_id}` |
+| `POST` | `/api/egmof/build-cif` | 在隔离 EGMOF Python 环境中组装 `.cif` | `{job_id}` |
 
 > 命名提醒：`engine="windows"` 在代码里表示**本机引擎**（Windows CUDA / macOS MPS / Linux CPU），并非只限 Windows；`engine="wsl2"` 才是 Windows 专属的全 GPU 引擎。非 Windows 平台传 `wsl2` 会返回 400。
 
@@ -90,6 +98,34 @@
 | `n_splits` | `int` | `5` | `2–20` |
 | `test_size` | `float` | `0.2` | `0.05–0.95`（开区间） |
 
+### EGMOF 请求模型
+
+`EgmofConfigRequest` — `/api/egmof/config`：`egmof_rs_bin`、`models_dir`、`egmof_repo_dir`、`egmof_python_bin` 四个字符串，空串表示自动探测。非空的可执行文件必须存在（或能在 `PATH` 中找到），POSIX 上还须有执行权限；目录必须存在。
+
+`EgmofGenerateRequest` — `/api/egmof/generate`：
+
+| 字段 | 类型 | 默认 | 约束 |
+| --- | --- | --- | --- |
+| `target` | `float` | `25.0` | 目标性质值 |
+| `num_samples` | `int` | `64` | `1–2048` |
+| `sampler` | `str` | `"ddim"` | `ddim` / `ddpm` |
+| `steps` | `int` | `50` | `1–1000` |
+| `topk` | `int` | `5` | `1–20`，beam 宽度 |
+| `temperature` | `float` | `1.0` | `(0, 5]` |
+| `max_len` | `int` | `64` | `8–256` |
+| `wmse_target` | `float` | `0.5` | `(0, 50]` |
+| `device` | `str` | `"auto"` | `auto` / `cpu` / `dml`（非 Windows 上 `dml` 回退 CPU） |
+| `seed` | `int` | `42` | |
+| `capping_mode` | `str` | `"auto"` | `auto` / `h` / `cooh` / `ch3` |
+| `deduplicate` | `bool` | `true` | 按封端后 SMILES 去重 |
+| `timeout_sec` | `int` | `1800` | `30–86400`，超时后强制终止整个子进程树 |
+
+`EgmofExtractRequest` — `/api/egmof/extract-linkers`：`mofs`（字符串或 `{filename, wmse, pred_value}`，最多 5000 条）、`capping_mode`、`deduplicate`、`save_csv`。返回的每个配体字段见 [EGMOF 集成指南](guides/EGMOF_INTEGRATION.md)。
+
+`EgmofBuildCifRequest` — `/api/egmof/build-cif`：`mof_names`（最多 500 条，每条不超过 4096 个字符）、`opt_engine`（`mmff` / `uff` / `xtb`）、`timeout_sec`（同上）。
+
+输出文件名形如 `egmof_mofs_<时间戳>_<job_id>.csv`，同一秒内的多个请求不会互相覆盖。
+
 ### `OpenFolderRequest` — `/api/open-folder`
 
 | 字段 | 类型 | 默认 | 说明 |
@@ -126,8 +162,8 @@
 ```jsonc
 {
   "job_id": "a1b2c3d4e5",
-  "kind": "encode",              // encode / train / predict
-  "status": "queued",            // queued -> running -> done | error
+  "kind": "encode",              // encode / train / predict / egmof_generate / egmof_build_cif
+  "status": "queued",            // queued -> running -> done | error | cancelled
   "logs": ["[12:00:01] ..."],    // 增量日志
   "result": null,                // done 时为结果对象
   "error": null                  // error 时为异常文本
@@ -144,7 +180,18 @@ curl -s -X POST http://127.0.0.1:8765/api/encode \
 curl -s http://127.0.0.1:8765/api/jobs/<job_id>
 ```
 
-建议轮询间隔 0.5–1 s；`status` 为 `done` / `error` 时停止。
+建议轮询间隔 0.5–1 s；`status` 为 `done` / `error` / `cancelled` 时停止。
+
+EGMOF 任务（`egmof_generate`、`egmof_build_cif`）可以用 `POST /api/jobs/{job_id}/cancel` 取消：排队中的任务直接标记为 `cancelled`；运行中的任务会被终止整个子进程树（Windows 用 `taskkill /T`，POSIX 用进程组 `SIGKILL`），随后变为 `cancelled`。超过 `timeout_sec` 的任务同样会被强制终止，状态为 `error`。
+
+### 本机访问限制
+
+所有路由都经过 `app/local_guard.py`：
+
+- `Host` 必须是 `127.0.0.1` / `localhost` / `::1`，防御 DNS rebinding；
+- `POST` / `PUT` / `PATCH` / `DELETE` 如果带有非本机的 `Origin`（或 `Sec-Fetch-Site: cross-site`），一律拒绝，防御 CSRF。
+
+被拒绝的请求返回 403 与 JSON `detail`。`curl` 等不带 `Origin` 的本地脚本不受影响。如确需从局域网访问（例如自行用 `--host 0.0.0.0` 启动），用 `ZAO_ALLOWED_HOSTS=192.168.1.20,mybox.local` 放行额外主机名。
 
 > WSL2 引擎的任务由 `app/wsl_worker.py` 在 WSL2 Ubuntu 的虚拟环境中执行，请求与结果通过 `jobs/` 下的 JSON 文件交换；切换引擎前会先调用 `unload_windows_model()` 释放本机显存。
 

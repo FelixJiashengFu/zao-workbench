@@ -17,9 +17,11 @@ import os
 import platform
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import zipfile
 from pathlib import Path
@@ -36,6 +38,10 @@ REQUIRED_ONNX_FILES: tuple[str, ...] = (
     "mof2desc_encoder.onnx",
 )
 OPTIONAL_ONNX_FILES: tuple[str, ...] = ("rf_model.onnx",)
+
+CONFIG_KEYS: tuple[str, ...] = ("egmof_rs_bin", "models_dir", "egmof_repo_dir", "egmof_python_bin")
+MAX_CONFIG_PATH_LEN = 4096
+DEFAULT_SUBPROCESS_TIMEOUT_SEC = 1800
 
 CAPPING_MODES: tuple[str, ...] = ("auto", "h", "cooh", "ch3")
 
@@ -122,11 +128,11 @@ def load_egmof_config(workspace_dir: Path) -> dict[str, str]:
 
 
 def save_egmof_config(workspace_dir: Path, cfg: dict[str, str]) -> dict[str, str]:
-    """Persist user-configured EGMOF paths to ``egmof_config.json``."""
-    clean = {
-        key: str(cfg.get(key, "") or "").strip()
-        for key in ("egmof_rs_bin", "models_dir", "egmof_repo_dir", "egmof_python_bin")
-    }
+    """Persist user-configured EGMOF paths to ``egmof_config.json``.
+
+    Callers that accept paths from the UI should run :func:`validate_egmof_config` first.
+    """
+    clean = {key: str(cfg.get(key, "") or "").strip() for key in CONFIG_KEYS}
     cfg_path = workspace_dir / CONFIG_FILENAME
     cfg_path.write_text(json.dumps(clean, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return clean
@@ -148,7 +154,6 @@ def _candidate_repo_dirs(workspace_dir: Path, configured_repo: str) -> list[Path
     add(configured_repo)
     add(os.environ.get("EGMOF_REPO_DIR"))
     add(workspace_dir.parent / "EGMOF")
-    add(Path.home() / ".gemini" / "antigravity" / "scratch" / "EGMOF")
     add(Path.home() / "EGMOF")
     return candidates
 
@@ -161,6 +166,150 @@ def _resolve_executable(raw_path: str) -> Path | None:
         return expanded.resolve()
     which_hit = shutil.which(raw_path)
     return Path(which_hit).resolve() if which_hit else None
+
+
+def validate_egmof_config(cfg: dict[str, Any]) -> dict[str, str]:
+    """Check user-supplied EGMOF paths before they are saved and later executed.
+
+    Empty values are allowed (they mean "auto-detect"). Executables must resolve to
+    an existing file (or a command on ``PATH``) and, on POSIX, be executable;
+    directories must exist.
+
+    Returns:
+        Mapping of config key to a human-readable error; empty when everything is valid.
+    """
+    errors: dict[str, str] = {}
+    for key in CONFIG_KEYS:
+        raw = cfg.get(key, "")
+        if raw is None:
+            continue
+        if not isinstance(raw, str):
+            errors[key] = "必须是字符串路径"
+            continue
+        val = raw.strip()
+        if not val:
+            continue
+        if "\x00" in val or len(val) > MAX_CONFIG_PATH_LEN:
+            errors[key] = "路径包含非法字符或过长"
+            continue
+        if key in ("egmof_rs_bin", "egmof_python_bin"):
+            resolved = _resolve_executable(val)
+            if resolved is None:
+                errors[key] = f"找不到可执行文件：{val}"
+            elif os.name != "nt" and not os.access(resolved, os.X_OK):
+                errors[key] = f"文件没有可执行权限：{resolved}"
+        elif not Path(val).expanduser().is_dir():
+            errors[key] = f"目录不存在：{val}"
+    return errors
+
+
+class ProcessCancelled(RuntimeError):
+    """Raised by :func:`run_streaming_process` when its cancel event is set."""
+
+
+def _process_group_kwargs() -> dict[str, Any]:
+    """Popen kwargs that put the child in its own process group so the whole tree can be killed."""
+    if platform.system() == "Windows":
+        return {"creationflags": subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP}
+    return {"start_new_session": True}
+
+
+def kill_process_tree(proc: subprocess.Popen) -> None:
+    """Forcefully stop ``proc`` and everything it spawned (xtb, pormake workers, ...)."""
+    if proc.poll() is not None:
+        return
+    if platform.system() == "Windows":
+        try:
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                capture_output=True,
+                timeout=15,
+                creationflags=subprocess.CREATE_NO_WINDOW,
+            )
+        except (OSError, subprocess.SubprocessError):
+            pass  # fall through to proc.kill()
+    else:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass  # already gone, or not our group: fall through to proc.kill()
+    if proc.poll() is None:
+        try:
+            proc.kill()
+        except OSError:
+            pass  # exited between poll() and kill()
+    try:
+        proc.wait(timeout=15)
+    except subprocess.TimeoutExpired:
+        pass  # a zombie we cannot reap; nothing more to do
+
+
+def run_streaming_process(
+    cmd: list[str],
+    *,
+    timeout_sec: float = DEFAULT_SUBPROCESS_TIMEOUT_SEC,
+    on_line: Callable[[str], None] | None = None,
+    cancel_event: threading.Event | None = None,
+    cwd: str | Path | None = None,
+    env: dict[str, str] | None = None,
+    poll_interval: float = 0.2,
+) -> int:
+    """Run ``cmd``, stream its merged stdout/stderr line by line, and enforce a real deadline.
+
+    Output is read on a helper thread, so a child that hangs without printing (or a
+    grandchild that keeps the pipe open) can no longer block the caller. On timeout,
+    cancellation or any exception in the caller the whole process tree is killed.
+
+    Returns:
+        The child's exit code.
+
+    Raises:
+        TimeoutError: The process ran longer than ``timeout_sec``.
+        ProcessCancelled: ``cancel_event`` was set while the process was running.
+    """
+    proc = subprocess.Popen(
+        [str(c) for c in cmd],
+        cwd=str(cwd) if cwd is not None else None,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        stdin=subprocess.DEVNULL,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        **_process_group_kwargs(),
+    )
+
+    def pump() -> None:
+        assert proc.stdout is not None
+        with proc.stdout:
+            for line in proc.stdout:
+                clean = line.rstrip()
+                if clean and on_line is not None:
+                    on_line(clean)
+
+    reader = threading.Thread(target=pump, name="egmof-subprocess-reader", daemon=True)
+    reader.start()
+    deadline = time.monotonic() + float(timeout_sec)
+    try:
+        while True:
+            try:
+                return_code = proc.wait(timeout=poll_interval)
+                break
+            except subprocess.TimeoutExpired:
+                pass  # still running: check cancellation and the deadline below
+            if cancel_event is not None and cancel_event.is_set():
+                kill_process_tree(proc)
+                raise ProcessCancelled("任务已被用户取消，子进程已终止")
+            if time.monotonic() > deadline:
+                kill_process_tree(proc)
+                raise TimeoutError(f"子进程运行超过 {timeout_sec:g} 秒仍未结束，已强制终止")
+    except BaseException:
+        kill_process_tree(proc)
+        raise
+    finally:
+        reader.join(timeout=5)
+    return return_code
 
 
 def _probe_binary_version(binary_path: Path) -> str | None:
@@ -903,6 +1052,8 @@ def run_isolated_cif_build(
     *,
     opt_engine: str = "mmff",
     log_cb: Callable[[str], None] | None = None,
+    timeout_sec: float = DEFAULT_SUBPROCESS_TIMEOUT_SEC,
+    cancel_event: threading.Event | None = None,
 ) -> dict[str, Any]:
     """Run ``pormake`` / ``build_MOFs`` in an isolated EGMOF Python subprocess and zip ``.cif`` files."""
     if not mof_names:
@@ -910,7 +1061,6 @@ def run_isolated_cif_build(
     if opt_engine not in ("mmff", "uff", "xtb"):
         raise ValueError(f"Unsupported optimization engine: {opt_engine}")
 
-    creationflags = subprocess.CREATE_NO_WINDOW if platform.system() == "Windows" else 0
     with tempfile.TemporaryDirectory(prefix="egmof_cif_") as tmp_str:
         tmp_dir = Path(tmp_str)
         script_path = tmp_dir / "build_cifs_runner.py"
@@ -937,22 +1087,16 @@ def run_isolated_cif_build(
         env = os.environ.copy()
         src_path = str(Path(egmof_repo_dir) / "src")
         env["PYTHONPATH"] = f"{src_path}{os.pathsep}{env['PYTHONPATH']}" if env.get("PYTHONPATH") else src_path
+        env["PYTHONIOENCODING"] = "utf-8"
 
-        proc = subprocess.Popen(
+        rc = run_streaming_process(
             [str(egmof_python_bin), str(script_path), str(req_path)],
-            cwd=str(egmof_repo_dir),
+            timeout_sec=timeout_sec,
+            on_line=log_cb,
+            cancel_event=cancel_event,
+            cwd=egmof_repo_dir,
             env=env,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            creationflags=creationflags,
         )
-        assert proc.stdout is not None
-        for line in proc.stdout:
-            clean_line = line.rstrip()
-            if clean_line and log_cb is not None:
-                log_cb(clean_line)
-        rc = proc.wait(timeout=600)
         if rc != 0:
             raise RuntimeError(f"EGMOF CIF 组装进程异常退出 (exit={rc})")
         if not res_path.is_file():

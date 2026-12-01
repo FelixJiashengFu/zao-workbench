@@ -30,7 +30,9 @@ ZAO 分子工作台 (zao-workbench)
 
 1. 本地配置文件 `egmof_config.json`
 2. 环境变量：`EGMOF_RS_BIN`、`EGMOF_MODELS_DIR`、`EGMOF_REPO_DIR`、`EGMOF_PYTHON_BIN`
-3. 同级或默认工作目录自动探测（如 `../EGMOF`、`~/.gemini/antigravity/scratch/EGMOF`、`~/EGMOF`）
+3. 同级或默认工作目录自动探测（`../EGMOF`、`~/EGMOF`）
+
+保存配置时会校验路径：非空的可执行文件必须存在（或能在 `PATH` 中找到），macOS / Linux 上还须有执行权限；目录必须存在。否则界面直接提示错误，不会写入配置。
 
 ### 2.1 编译 `egmof-rs`
 
@@ -89,3 +91,13 @@ EGMOF 使用虚原子 `[Lr]`（Lawrencium，原子序数 103）标记有机配�
    - 点击 **「送入『性质预测建模』」**：直接用已训练的 `ZAORegressor`（如水溶性 ESOL 模型）筛选更易溶解、便于溶剂热合成的配体。
    - 点击 **「送入『骨架划分工具』」**：提取 Bemis-Murcko 骨架做簇分析与去重。
 4. **可选 3D 晶体组装 (`.cif`)**：若配置了独立的 EGMOF Python 环境与仓库路径，可勾选筛选后的 MOF 序列，点击 **「组装选中 MOF (.cif)」**，在隔离的子进程中调用 `make_bb` + `PORMAKE` 生成 `.cif` 并打包为 `.zip` 下载。
+
+---
+
+## 5. 超时、取消与本机访问限制
+
+- **超时**：`egmof-rs` 生成与 `.cif` 组装默认最长运行 1800 s，可在面板的「超时 (s)」中调整（30–86400 s）。输出改由独立线程读取，所以即使子进程不再打印任何内容，超时也一定会触发；触发后整个子进程树（包括 xtb 等孙进程）都会被终止，不会一直占着工作台的任务锁。
+- **取消**：运行中会出现「取消」/「取消组装」按钮，对应 `POST /api/jobs/{job_id}/cancel`。
+- **输出文件**：文件名带任务 ID（如 `egmof_mofs_20261201_220000_ab12cd34ef.csv`），并发请求不会互相覆盖。
+- **本机访问限制**：后端会拒绝非本机 `Host` 与跨站写请求（详见 [API 速查 · 本机访问限制](../API_REFERENCE.md#本机访问限制)），因为 `/api/egmof/config` 保存的路径随后会被执行，`/api/shutdown` 也能关停服务。
+
