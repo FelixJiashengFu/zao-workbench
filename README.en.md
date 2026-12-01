@@ -243,6 +243,8 @@ The repository also ships dependency-free unit tests and a lightweight CI workfl
 python -m unittest discover -s tests -v
 ```
 
+The **real encoding smoke test** (torch + zao + HF weights) lives in the `real-smoke` job of the same arm64 workflow: it installs the dependencies, downloads the ~890 MB `syntheticgestalt/zao` checkpoint and runs `python smoke_test.py --device auto` (MPS on Apple Silicon). It needs the repository secret `HF_TOKEN` from an account that accepted the `SG-TVAR-1.0` licence on Hugging Face. **If the secret is absent the job prints an explicit skip notice instead of failing CI.** The checkpoint is cached after the first download, and manual runs can force `mps` or `cpu` via the `device` input.
+
 ---
 
 ## Documentation & Project Resources

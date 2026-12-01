@@ -25,7 +25,9 @@ python -m unittest discover -s tests -v   # 零依赖单元测试
 | 单元测试 | `python -m unittest discover -s tests -v` | 否 |
 | 文档链接 | `python scripts/check_docs_links.py` | 否 |
 | 环境体检 | `python scripts/doctor.py --json` | 否（`--strict` 才要求依赖齐全） |
-| 真实编码冒烟 | `python smoke_test.py` | **是**，需 `zao` + HF 权重 |
+| 真实编码冒烟 | `python smoke_test.py` | **是**，需 `torch` + `zao` + HF 权重 |
+
+真实编码冒烟已放进 [`macos-arm64.yml`](.github/workflows/macos-arm64.yml) 的 `real-smoke` job（每周定时 + 手动触发）：在 Apple Silicon runner 上装 `torch` / `zao` / RDKit、下载权重并跑 `python smoke_test.py --device auto`。前置条件是仓库 secret `HF_TOKEN`，且该账号已在 Hugging Face 接受 `SG-TVAR-1.0` 协议；未配置时 job 打印 skip 提示并成功结束，不浪费 macOS 分钟数。手动触发可用 `device` 输入（`auto` / `mps` / `cpu`）或 `run_real_smoke=false` 隔离问题。
 
 ---
 

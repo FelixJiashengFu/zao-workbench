@@ -121,18 +121,26 @@ python smoke_test.py
 | 单元测试 | `tests/` + `unittest` | 仅标准库 | 设备选择、体检逻辑、链接检查、依赖 pin 与 workflow 回归护栏 |
 | 文档检查 | `scripts/check_docs_links.py` | 仅标准库 | 拦住坏掉的相对链接 |
 | 环境体检 | `scripts/doctor.py --json` | 仅标准库 | 报告依赖 / 权重 / 端口状态 |
-| 端到端冒烟 | `smoke_test.py` | torch + zao + 权重 | 真实编码出 `(3, 2048)` 有限向量 |
+| 端到端冒烟 | `smoke_test.py` | torch + zao + RDKit + 权重 | 真实编码出 `(3, 2048)` 有限向量 |
 
-前四层分两条流水线：
+前四层在两条流水线上跑，第五层挂在 arm64 工作流的可选 job 里：
 
-| 工作流 | 触发 | Runner | 用途 |
+| 工作流 / Job | 触发 | Runner | 用途 |
 | --- | --- | --- | --- |
 | [`ci.yml`](../.github/workflows/ci.yml) | `push` 到 main / 任意 PR / 手动 | `ubuntu-latest`、`windows-latest` | PR 快车道，稳定且秒级完成 |
-| [`macos-arm64.yml`](../.github/workflows/macos-arm64.yml) | 每周一 03:17 UTC 定时 / `workflow_dispatch` | `macos-latest`（Apple Silicon） | 保住 arm64 覆盖，并断言 `platform.machine()` 为 arm64 |
+| [`macos-arm64.yml`](../.github/workflows/macos-arm64.yml) · `arm64-checks` | 每周一 03:17 UTC 定时 / `workflow_dispatch` | `macos-latest`（Apple Silicon） | 零依赖四道门禁 + `platform.machine() == arm64` 断言 |
+| [`macos-arm64.yml`](../.github/workflows/macos-arm64.yml) · `real-smoke` | 同上；手动触发可用 `run_real_smoke=false` 关闭 | `macos-latest`（Apple Silicon） | 安装 torch / zao / RDKit，下载权重，跑真实 MPS 编码 |
 
-> 为什么拆开：GitHub 托管的 macOS arm64 runner 池容量紧张，job 可能排队约 15 分钟后被取消且没有任何步骤日志，这属于平台供给问题。把 OS 无关的零依赖门禁留在 PR、把 arm64 放到定时/手动，既不放弃 Apple Silicon 验证，也不让 PR 莫名变红。未来真实 MPS / RDKit 冒烟测试（需 torch + zao + HF 权重）应加在 `macos-arm64.yml`，而不是 PR 快车道。
+> 为什么拆开：GitHub 托管的 macOS arm64 runner 池容量紧张，job 可能排队约 15 分钟后被取消且没有任何步骤日志，这属于平台供给问题。把 OS 无关的零依赖门禁留在 PR、把 arm64 放到定时/手动，既不放弃 Apple Silicon 验证，也不让 PR 莫名变红。
 
-第五层需要真实权重，**不在 CI 中执行**，由维护者在本地验证后把输出贴进 PR。
+第五层（`real-smoke`）的前置条件：
+
+1. 仓库 secret **`HF_TOKEN`**（Settings → Secrets and variables → Actions），token 所属账号必须已在 [Hugging Face](https://huggingface.co/syntheticgestalt/zao) 接受 `SG-TVAR-1.0` 协议——裸下载会返回 401。
+2. 权重约 890 MB，首次下载后由 `actions/cache@v6` 缓存到 `~/.cache/huggingface/hub`，后续命中缓存。
+3. 未配置 secret 时，job 在第一步就打印 skip 提示并成功结束，**不会**安装 torch 或消耗 macOS 分钟数下载模型。
+4. 手动触发可指定 `device`（`auto` / `mps` / `cpu`）定位问题；`auto` 在 Apple Silicon 上选 MPS，并设置 `PYTORCH_ENABLE_MPS_FALLBACK=1` 以容忍个别缺少 MPS kernel 的算子。
+
+> `zao` 的 `ZAOTransformer` 把 `device` 字符串直接交给 `torch.device()`，官方参数表只列了 `auto` / `cuda` / `cpu`，但 `mps` 在 PyTorch 侧是合法设备；若 MPS 路径报错，先用 `device=cpu` 复跑以区分「环境问题」与「代码问题」。
 
 ---
 
@@ -140,7 +148,7 @@ python smoke_test.py
 
 - [ ] `CHANGELOG.md` 的 `Unreleased` 归入新版本，日期与版本号符合 SemVer。
 - [ ] 中英 README 的安装命令、截图与链接全部核对；`python scripts/check_docs_links.py` 通过。
-- [ ] PR CI（Ubuntu / Windows）全绿，且 `macos-arm64.yml` 最近一次定时或手动运行全绿；本地 `python smoke_test.py` 至少在一个有 CUDA 与一个 MPS/CPU 的环境跑过。
+- [ ] PR CI（Ubuntu / Windows）全绿，`macos-arm64.yml` 最近一次定时或手动运行全绿；若 `HF_TOKEN` 已配置，确认 `real-smoke` 真实跑出 `(3, 2048)` 而非 skip。
 - [ ] 确认 `outputs/`、`models/`、权重、`.npy`、`.joblib` 未被提交（`git status --ignored` 抽查）。
 - [ ] 打 tag、写 Release Notes，注明对应的 `zao` 版本与权重协议要求。
 - [ ] 若改动了启动器，Windows `.lnk` 与 macOS `.command` 两条路径各实测一次。

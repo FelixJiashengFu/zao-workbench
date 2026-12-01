@@ -74,6 +74,9 @@ curl -s "http://127.0.0.1:8765/api/system?refresh_wsl=true"
 | CI 红在 `check_docs_links.py` | 文档里的相对链接指向不存在的文件 | 本地跑 `python scripts/check_docs_links.py`，它会列出文件与行号 |
 | `unittest` 在 CI 报缺少 torch / zao | 测试误引入了重型依赖 | `tests/` 必须保持零第三方依赖，用 stub 注入，见 [CONTRIBUTING.md](../CONTRIBUTING.md#3-测试要求) |
 | macOS arm64 工作流排队很久、甚至 `cancelled` 且没有任何步骤日志 | GitHub 托管 Apple Silicon runner 池容量不足，job 排队约 15 分钟未拿到机器就被取消（常伴 `The job was not acquired by Runner of type hosted`） | 不是仓库代码问题，**重跑该工作流即可**。PR CI 已移到 Ubuntu + Windows，不受影响；急需验证时在 Actions 页手动触发 `macos-arm64.yml` |
+| `real-smoke` job 显示跳过、日志有 `HF_TOKEN secret is not set` | 仓库未配置 Hugging Face token | 在 Settings → Secrets and variables → Actions 添加 `HF_TOKEN`；token 所属账号须先在 [Hugging Face 模型页](https://huggingface.co/syntheticgestalt/zao) 接受 `SG-TVAR-1.0` 协议 |
+| 真实冒烟报 401 / `gated repo` | 权重是受协议保护的私有下载，裸请求返回 401；或 token 账号未接受协议、token 无 `read` 权限 | 换用已接受协议的账号生成的 read token；更新 `HF_TOKEN` 后重跑 |
+| `real-smoke` 在 MPS 上报算子未实现 / 设备错误 | 个别 PyTorch 算子缺少 MPS kernel，`zao` 官方参数表也未正式列出 `mps` | 工作流已设 `PYTORCH_ENABLE_MPS_FALLBACK=1`；仍失败时手动触发并把 `device` 设为 `cpu` 复跑，若 CPU 通过即可判定是 MPS 环境问题而非代码回归 |
 
 ---
 

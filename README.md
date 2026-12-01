@@ -272,6 +272,8 @@ python smoke_test.py --device cpu    # 显式指定设备
 python -m unittest discover -s tests -v
 ```
 
+**真实编码冒烟**（需要 `torch` + `zao` + HF 权重）放在同一条 arm64 工作流的 `real-smoke` job：它安装依赖、下载约 890 MB 的 `syntheticgestalt/zao` 权重，并执行 `python smoke_test.py --device auto`（Apple Silicon 上自动选 MPS）。前提是仓库 secret `HF_TOKEN`，且该 token 所属账号已在 Hugging Face 接受 `SG-TVAR-1.0` 协议；**未配置时该 job 会打印明确的跳过提示，而不是让 CI 变红**。权重首次下载后会缓存，手动触发时可用 `device` 输入强制 `mps` / `cpu` 定位问题。
+
 ---
 
 ## 文档与工程资源

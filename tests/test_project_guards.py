@@ -69,6 +69,27 @@ class WorkflowGuardTests(unittest.TestCase):
         self.assertIn("workflow_dispatch:", text)
         self.assertIn("schedule:", text)
 
+    def test_real_smoke_job_installs_and_runs_zao(self):
+        text = (ROOT / ".github" / "workflows" / "macos-arm64.yml").read_text(encoding="utf-8")
+        self.assertIn("python -m pip install torch", text)
+        self.assertIn("python -m pip install -r requirements.txt", text)
+        self.assertIn("python smoke_test.py --device", text)
+
+    def test_real_smoke_requires_hf_token_and_skips_without_it(self):
+        text = (ROOT / ".github" / "workflows" / "macos-arm64.yml").read_text(encoding="utf-8")
+        self.assertIn("secrets.HF_TOKEN", text)
+        self.assertIn("available=false", text)
+        self.assertIn("HUGGING_FACE_HUB_TOKEN", text)
+
+    def test_all_actions_use_node24_major_versions(self):
+        for name in ("ci.yml", "macos-arm64.yml"):
+            text = (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
+            self.assertNotIn("actions/checkout@v4", text)
+            self.assertNotIn("actions/setup-python@v5", text)
+            self.assertNotIn("actions/cache@v4", text)
+        arm = (ROOT / ".github" / "workflows" / "macos-arm64.yml").read_text(encoding="utf-8")
+        self.assertIn("actions/cache@v6", arm)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -13,6 +13,7 @@
 - **跨平台冒烟自检**：`smoke_test.py` 自动按 CUDA → Apple MPS → CPU 选择设备，新增 `--device auto|cuda|mps|cpu`。
 - **首个零依赖测试套件**：`tests/` 使用标准库 `unittest`，覆盖设备选择、环境体检与文档链接检查，不需要 torch / ZAO / RDKit / 模型权重。
 - **轻量 CI**：`.github/workflows/ci.yml` 在 push 与 PR 时执行语法编译、单元测试、环境体检与文档链接检查。
+- **真实编码冒烟 job**：`macos-arm64.yml` 新增 `real-smoke`，在 Apple Silicon runner 上安装 `torch` / `zao` / RDKit、下载 gated 的 `syntheticgestalt/zao` 权重并运行 `python smoke_test.py --device auto`（可手动指定 `mps` / `cpu`）。依赖仓库 secret `HF_TOKEN`（账号须已接受 `SG-TVAR-1.0`），缺失时优雅跳过；`actions/cache@v6` 缓存约 890 MB 权重，`PYTORCH_ENABLE_MPS_FALLBACK=1` 容忍缺少 MPS kernel 的算子。
 - **环境体检脚本** `scripts/doctor.py`：一次性列出平台、Python、依赖、权重缓存、运行时目录与端口状态，支持 `--json`。
 - **文档层**：`CONTRIBUTING.md`、`CHANGELOG.md`、`docs/API_REFERENCE.md`、`docs/TROUBLESHOOTING.md`、`docs/DEVELOPMENT.md`、`examples/README.md`。
 - **仓库元数据**：PR / Issue 模板、`CODEOWNERS`、`.editorconfig`、`CITATION.cff`。
