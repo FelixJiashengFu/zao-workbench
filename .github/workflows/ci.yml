@@ -24,12 +24,13 @@ jobs:
         python-version: ['3.12']
 
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      # v7 runs on node24; v4/v5 used the deprecated node20 runtime.
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
 
-      # These four gates need no torch / zao / RDKit / model weights, so the
+      # These checks need no torch / zao / RDKit / model weights, so the
       # same job can run on Linux, macOS and Windows without any install step.
       - name: Compile all Python sources
         run: >-

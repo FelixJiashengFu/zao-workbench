@@ -25,6 +25,8 @@
 ### Changed
 
 - `README.md` / `README.en.md` 新增「开发环境自检与 CI」与「文档与工程资源」章节。
+- CI 的 `actions/checkout` 与 `actions/setup-python` 升级到 **v7**（Node 24 运行时），消除 Node.js 20 弃用告警；`python-version: '3.12'` 输入保持兼容。
+- 合并后清理了已并入 `main` 的旧分支 `fix/cross-platform-smoke-test` 与 `fix/macos-mps-display-and-rdkit`。
 
 ---
 
