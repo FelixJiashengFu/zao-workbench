@@ -73,6 +73,7 @@ curl -s "http://127.0.0.1:8765/api/system?refresh_wsl=true"
 | `python smoke_test.py` 在 macOS 上导入 `nvMolKit` 失败 | Windows 专属可选后端不存在 | 新版自检只报告 `unavailable`，不会中断；升级到含跨平台自检的提交 |
 | CI 红在 `check_docs_links.py` | 文档里的相对链接指向不存在的文件 | 本地跑 `python scripts/check_docs_links.py`，它会列出文件与行号 |
 | `unittest` 在 CI 报缺少 torch / zao | 测试误引入了重型依赖 | `tests/` 必须保持零第三方依赖，用 stub 注入，见 [CONTRIBUTING.md](../CONTRIBUTING.md#3-测试要求) |
+| macOS arm64 工作流排队很久、甚至 `cancelled` 且没有任何步骤日志 | GitHub 托管 Apple Silicon runner 池容量不足，job 排队约 15 分钟未拿到机器就被取消（常伴 `The job was not acquired by Runner of type hosted`） | 不是仓库代码问题，**重跑该工作流即可**。PR CI 已移到 Ubuntu + Windows，不受影响；急需验证时在 Actions 页手动触发 `macos-arm64.yml` |
 
 ---
 

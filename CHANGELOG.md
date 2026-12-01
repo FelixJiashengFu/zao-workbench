@@ -26,6 +26,7 @@
 
 - `README.md` / `README.en.md` 新增「开发环境自检与 CI」与「文档与工程资源」章节。
 - CI 的 `actions/checkout` 与 `actions/setup-python` 升级到 **v7**（Node 24 运行时），消除 Node.js 20 弃用告警；`python-version: '3.12'` 输入保持兼容。
+- **CI 拆分**：PR 快车道 `ci.yml` 只跑 `ubuntu-latest` + `windows-latest`；Apple Silicon 覆盖移到 `macos-arm64.yml`（每周一 03:17 UTC 定时 + `workflow_dispatch` 手动触发），避开 GitHub 托管 arm64 runner 排队 / 取消对 PR 的干扰。新增 arm64 架构断言，以及 `rdkit==2026.9.1` pin、无硬编码 CUDA、`workflow` 平台配置的回归护栏测试。
 - 合并后清理了已并入 `main` 的旧分支 `fix/cross-platform-smoke-test` 与 `fix/macos-mps-display-and-rdkit`。
 
 ---

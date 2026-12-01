@@ -17,7 +17,7 @@ python scripts/doctor.py                  # 零依赖环境体检，先跑这个
 python -m unittest discover -s tests -v   # 零依赖单元测试
 ```
 
-四道本地门禁（CI 会在 Ubuntu / macOS / Windows 三个平台自动跑前四道零依赖检查）：
+四道本地门禁（PR CI 在 `ubuntu-latest` / `windows-latest` 两平台自动跑前四道零依赖检查；macOS arm64 由 `macos-arm64.yml` 每周定时 + 手动触发覆盖）：
 
 | 门禁 | 命令 | 是否需要 ZAO / 权重 |
 | --- | --- | --- |

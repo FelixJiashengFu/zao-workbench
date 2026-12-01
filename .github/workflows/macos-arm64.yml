@@ -1,0 +1,64 @@
+name: macOS arm64 (scheduled)
+
+# Apple Silicon coverage is kept, but moved off the PR fast lane:
+# GitHub's hosted macOS arm64 pool is capacity-constrained and can cancel a
+# job after ~15 minutes in the queue before any step runs. Trigger this
+# workflow on a schedule or by hand instead, so PR CI stays fast and reliable.
+#
+# Future home for the real MPS / RDKit arm64 smoke test: once torch + zao and
+# the SG-TVAR-1.0 weights are available on a runner, add `python smoke_test.py`
+# here. The zero-dependency gates below only verify the toolchain itself.
+
+on:
+  schedule:
+    # Mondays at 03:17 UTC, deliberately off the top-of-hour rush.
+    - cron: '17 3 * * 1'
+  workflow_dispatch:
+    inputs:
+      reason:
+        description: 'Why is this manual run needed?'
+        required: false
+        default: 'manual verification'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-arm64-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  arm64-checks:
+    name: macOS arm64 checks (Python 3.12)
+    runs-on: macos-latest
+    timeout-minutes: 30
+
+    steps:
+      # v7 runs on node24; v4/v5 used the deprecated node20 runtime.
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Confirm this is an Apple Silicon runner
+        run: |
+          echo "uname -m: $(uname -m)"
+          python -c "import platform; print('platform:', platform.system(), platform.machine()); assert platform.machine() in ('arm64', 'aarch64'), 'expected an arm64 macOS runner'"
+
+      - name: Compile all Python sources
+        run: >-
+          python -m compileall -q
+          app examples scripts tests
+          smoke_test.py launch_zao_ui.pyw launch_zao_ui_mac.py
+
+      - name: Dependency-free unit tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Validate Markdown relative links
+        run: python scripts/check_docs_links.py
+
+      - name: Environment doctor
+        run: python scripts/doctor.py --json
+
+      - name: Smoke-test help works without heavy dependencies
+        run: python smoke_test.py --help

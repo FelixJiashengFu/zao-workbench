@@ -21,6 +21,7 @@ zao-workbench/
 │   ├── guides/                # 中英双语实验实战指南
 │   ├── architecture/          # 离线可用的 2D / 3D 交互式架构图
 │   └── screenshots/           # README 截图与 GIF
+├── .github/workflows/         # ci.yml（PR 快车道）/ macos-arm64.yml（定时 + 手动）
 ├── examples/                  # 4 个进阶 CLI 脚本 + 3 个教学数据集
 ├── scripts/
 │   ├── create_shortcut.ps1 / create_shortcut_mac.sh
@@ -117,12 +118,21 @@ python smoke_test.py
 | 层 | 位置 | 依赖 | 目的 |
 | --- | --- | --- | --- |
 | 语法编译 | CI `compileall` | 无 | 拦住低级语法错误 |
-| 单元测试 | `tests/` + `unittest` | 仅标准库 | 设备选择、体检逻辑、链接检查 |
+| 单元测试 | `tests/` + `unittest` | 仅标准库 | 设备选择、体检逻辑、链接检查、依赖 pin 与 workflow 回归护栏 |
 | 文档检查 | `scripts/check_docs_links.py` | 仅标准库 | 拦住坏掉的相对链接 |
 | 环境体检 | `scripts/doctor.py --json` | 仅标准库 | 报告依赖 / 权重 / 端口状态 |
 | 端到端冒烟 | `smoke_test.py` | torch + zao + 权重 | 真实编码出 `(3, 2048)` 有限向量 |
 
-CI 在 `ubuntu-latest` / `macos-latest` / `windows-latest` 三平台跑前四层；第五层需要真实权重，**不在 CI 中执行**，由维护者在本地验证后把输出贴进 PR。
+前四层分两条流水线：
+
+| 工作流 | 触发 | Runner | 用途 |
+| --- | --- | --- | --- |
+| [`ci.yml`](../.github/workflows/ci.yml) | `push` 到 main / 任意 PR / 手动 | `ubuntu-latest`、`windows-latest` | PR 快车道，稳定且秒级完成 |
+| [`macos-arm64.yml`](../.github/workflows/macos-arm64.yml) | 每周一 03:17 UTC 定时 / `workflow_dispatch` | `macos-latest`（Apple Silicon） | 保住 arm64 覆盖，并断言 `platform.machine()` 为 arm64 |
+
+> 为什么拆开：GitHub 托管的 macOS arm64 runner 池容量紧张，job 可能排队约 15 分钟后被取消且没有任何步骤日志，这属于平台供给问题。把 OS 无关的零依赖门禁留在 PR、把 arm64 放到定时/手动，既不放弃 Apple Silicon 验证，也不让 PR 莫名变红。未来真实 MPS / RDKit 冒烟测试（需 torch + zao + HF 权重）应加在 `macos-arm64.yml`，而不是 PR 快车道。
+
+第五层需要真实权重，**不在 CI 中执行**，由维护者在本地验证后把输出贴进 PR。
 
 ---
 
@@ -130,7 +140,7 @@ CI 在 `ubuntu-latest` / `macos-latest` / `windows-latest` 三平台跑前四层
 
 - [ ] `CHANGELOG.md` 的 `Unreleased` 归入新版本，日期与版本号符合 SemVer。
 - [ ] 中英 README 的安装命令、截图与链接全部核对；`python scripts/check_docs_links.py` 通过。
-- [ ] 三平台 CI 全绿；本地 `python smoke_test.py` 至少在一个有 CUDA 与一个 MPS/CPU 的环境跑过。
+- [ ] PR CI（Ubuntu / Windows）全绿，且 `macos-arm64.yml` 最近一次定时或手动运行全绿；本地 `python smoke_test.py` 至少在一个有 CUDA 与一个 MPS/CPU 的环境跑过。
 - [ ] 确认 `outputs/`、`models/`、权重、`.npy`、`.joblib` 未被提交（`git status --ignored` 抽查）。
 - [ ] 打 tag、写 Release Notes，注明对应的 `zao` 版本与权重协议要求。
 - [ ] 若改动了启动器，Windows `.lnk` 与 macOS `.command` 两条路径各实测一次。

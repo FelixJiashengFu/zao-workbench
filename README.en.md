@@ -237,7 +237,7 @@ python smoke_test.py --device cpu    # force a specific device
 
 It prints the PyTorch / ZAO versions, the device actually used, encoding time and L2 norms, and asserts a `(3, 2048)` output with no NaN / Inf. CUDA is not required on macOS: Apple Silicon uses MPS and Intel Macs fall back to CPU. A missing Windows-only `nvMolKit` backend is reported but never fails the check.
 
-The repository also ships dependency-free unit tests and a lightweight CI workflow ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)). Every push / PR compiles all Python sources and runs the device-selection tests — no torch, ZAO, RDKit or model weights needed:
+The repository also ships dependency-free unit tests and a lightweight CI workflow ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)). Every push / PR runs the compile, unit-test, doc-link and doctor gates on **Ubuntu + Windows** — no torch, ZAO, RDKit or model weights needed. Because GitHub's hosted macOS arm64 pool is capacity-constrained, Apple Silicon coverage moved to [`.github/workflows/macos-arm64.yml`](.github/workflows/macos-arm64.yml), a **weekly scheduled + manually triggered** workflow running the same gates:
 
 ```bash
 python -m unittest discover -s tests -v

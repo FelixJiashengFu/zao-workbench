@@ -266,7 +266,7 @@ python smoke_test.py --device cpu    # 显式指定设备
 
 脚本会打印 PyTorch / ZAO 版本、实际使用的设备、编码耗时与 L2 范数，并断言输出形状为 `(3, 2048)` 且不含 NaN / Inf。macOS 无需 CUDA：Apple Silicon 自动走 MPS，Intel Mac 回退 CPU；WSL2 专属的 `nvMolKit` 不可用时只提示、不报错。
 
-仓库还带一组零依赖单元测试与轻量 CI（[`.github/workflows/ci.yml`](.github/workflows/ci.yml)），每次 push / PR 自动执行语法编译与设备选择逻辑测试，不需要安装 torch / ZAO 或下载权重：
+仓库还带一组零依赖单元测试与轻量 CI（[`.github/workflows/ci.yml`](.github/workflows/ci.yml)），每次 push / PR 在 **Ubuntu + Windows** 自动执行语法编译、单元测试、文档链接与环境体检，不需要安装 torch / ZAO 或下载权重。macOS arm64 托管 runner 池容量波动较大，改由 [`.github/workflows/macos-arm64.yml`](.github/workflows/macos-arm64.yml) **每周定时 + 手动触发**跑同一套门禁：
 
 ```bash
 python -m unittest discover -s tests -v
