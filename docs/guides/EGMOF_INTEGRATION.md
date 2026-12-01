@@ -76,7 +76,33 @@ EGMOF 使用虚原子 `[Lr]`（Lawrencium，原子序数 103）标记有机配�
 | `h` | 全部 `[Lr]` 直接去金属化转为 `-H` | 保留配体核心芳香/脂肪母核 |
 | `ch3` | 全部 `[Lr]` 转换为甲基 `-CH3` | 保持连接位点空间位阻估算 |
 
-所有 `248` 个内置有机单元在四类模式下均已验证可通过 RDKit 化学价态校验并输出规范 SMILES。
+所有 `248` 个内置有机单元在四类模式下均已验证可通过 RDKit 化学价态校验并输出规范 SMILES（CI 的 `chemistry-tests` job 安装 RDKit + SELFIES 后逐个复核）。
+
+### 3.1 PORMAKE 连接约定与封端置信度
+
+「能通过 RDKit 校验」不等于「就是真实的配体前驱体」。`auto` / `cooh` 中的 `-COOH` 规则依赖 PORMAKE 的组装约定：
+
+- PORMAKE 把每个连接点 `X` 放在离所属原子约**半个键长**（≈0.75 Å）处，组装时节点与配体的两个 `X` 重合、各自删除，于是形成一根完整的键。
+- 对**羧酸根金属节点**（如 `N101`，Dy₂(COO)₆），羧酸根的碳与两个氧**属于金属节点**。因此有机单元上连在碳原子上的 `[Lr]`，确实对应一个 `-COOH`。连在酰基碳上的情况（如 `E120`）因此会封成 α-酮酸 / 乙醛酸，这是组装结果的忠实还原，不是 bug。
+- 但内置的 534 个金属节点中只有约 297 个是纯羧酸根连接，其余是芳基/卟啉碳（如 `N100` 铁卟啉）、唑环碳（四唑/三唑）、氮原子或多种方式混合。对这些 MOF，`-COOH` 封端只是近似。
+
+为此目录（schema v2）新增 `metal_links` 字段，由 `scripts/build_egmof_bb_catalog.py` 读取 PORMAKE 构筑单元库中每个金属节点/边的 `X` 所属原子，分为 `carboxylate` / `azolate` / `carbon` / `nitrogen` / `metal` / `mixed` / `other` / `unknown`。提取结果中每个配体带有：
+
+| 字段 | 含义 |
+| :--- | :--- |
+| `cap_confidence = "high"` | 至少一个母体 MOF 只使用羧酸根金属节点，`-COOH` 产物就是它的真实前驱体 |
+| `cap_confidence = "low"` | 所有母体 MOF 的金属节点都不是纯羧酸根连接，`cap_note` 写明连接方式 |
+| `cap_confidence = "unknown"` | 节点连接方式未知（如旧版目录） |
+| `cap_confidence = null` | 未加 `-COOH`（如全部 `-H`），或用户强制选择了 `h` / `ch3` |
+
+界面上显示为「封端可信 / 封端近似 / 节点未知」徽章，导出的配体 CSV 也新增 `cap_confidence` 列。
+
+重建目录（需要 EGMOF 的 `desc2mof/data` 与安装了 `pormake` 的环境，例如 EGMOF 自己的虚拟环境）：
+
+```bash
+python scripts/build_egmof_bb_catalog.py --egmof-data-dir ../EGMOF/src/egmof/desc2mof/data
+# 或显式指定 PORMAKE 库：--pormake-bbs-dir /path/to/pormake/database/bbs
+```
 
 ---
 

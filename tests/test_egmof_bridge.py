@@ -20,13 +20,35 @@ sys.path.insert(0, str(ROOT))
 from app import egmof_bridge as eb  # noqa: E402
 
 HAS_CHEM = importlib.util.find_spec("rdkit") is not None and importlib.util.find_spec("selfies") is not None
+# The chemistry CI job sets ZAO_REQUIRE_CHEM=1 so missing RDKit / SELFIES fails loudly instead of skipping.
+REQUIRE_CHEM = os.environ.get("ZAO_REQUIRE_CHEM") == "1"
+
+
+def load_catalog_builder():
+    """Import scripts/build_egmof_bb_catalog.py (stdlib-only at module scope)."""
+    spec = importlib.util.spec_from_file_location(
+        "build_egmof_bb_catalog", ROOT / "scripts" / "build_egmof_bb_catalog.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    return module
+
+
+def pormake_xyz(atoms: list[str], bonds: list[tuple[int, int]]) -> str:
+    """Build a minimal PORMAKE-style .xyz text (coordinates are irrelevant to classification)."""
+    x_idx = " ".join(str(i) for i, el in enumerate(atoms) if el == "X")
+    lines = [str(len(atoms)), x_idx]
+    lines += [f"{el} 0.0 0.0 0.0" for el in atoms]
+    lines += [f"{i} {j} S" for i, j in bonds]
+    return "\n".join(lines) + "\n"
 
 
 def stub_cap(smiles_lr: str, mode: str) -> dict:
     return {
         "capped_smiles": smiles_lr.replace("[Lr]", "C(=O)O" if mode != "h" else ""),
         "cn": smiles_lr.count("[Lr]"),
-        "caps_applied": f"stub-{mode}",
+        "caps_applied": f"{smiles_lr.count('[Lr]')}× -H" if mode == "h" else f"{smiles_lr.count('[Lr]')}× -COOH",
     }
 
 
@@ -161,6 +183,90 @@ class ExtractionTests(unittest.TestCase):
             eb.extract_organic_linkers(["pcu+N101+E1"], capping_mode="oh")
 
 
+class MetalLinkClassifierTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.builder = load_catalog_builder()
+
+    def test_carboxylate_node(self):
+        # Zn-O-C(=O)-X : the carboxylate carbon (two O) owns the connection point
+        text = pormake_xyz(["Zn", "O", "O", "C", "X"], [(0, 1), (1, 3), (2, 3), (3, 4)])
+        self.assertEqual(self.builder.classify_pormake_xyz(text), "carboxylate")
+
+    def test_porphyrin_like_carbon(self):
+        text = pormake_xyz(["C", "C", "C", "X"], [(0, 1), (0, 2), (0, 3)])
+        self.assertEqual(self.builder.classify_pormake_xyz(text), "carbon")
+
+    def test_azolate_carbon(self):
+        text = pormake_xyz(["C", "N", "N", "X"], [(0, 1), (0, 2), (0, 3)])
+        self.assertEqual(self.builder.classify_pormake_xyz(text), "azolate")
+
+    def test_direct_metal_and_nitrogen(self):
+        self.assertEqual(self.builder.classify_pormake_xyz(pormake_xyz(["Cu", "X"], [(0, 1)])), "metal")
+        self.assertEqual(self.builder.classify_pormake_xyz(pormake_xyz(["N", "C", "X"], [(0, 1), (0, 2)])), "nitrogen")
+
+    def test_mixed_sites(self):
+        text = pormake_xyz(
+            ["C", "O", "O", "X", "C", "C", "X"],
+            [(0, 1), (0, 2), (0, 3), (4, 5), (4, 6)],
+        )
+        self.assertEqual(self.builder.classify_pormake_xyz(text), "mixed")
+
+    def test_bundled_catalog_has_metal_links(self):
+        cat = eb.load_bb_catalog()
+        self.assertGreaterEqual(cat["schema_version"], 2)
+        for name in cat["metal_nodes"] | cat["metal_edges"]:
+            self.assertIn(cat["metal_links"].get(name), eb.METAL_LINK_LABELS, name)
+        # Verified against PORMAKE 0.2.2/0.2.3 geometry: N101 is a Dy2(COO)6 node, N100 an Fe porphyrin.
+        self.assertEqual(cat["metal_links"]["N101"], "carboxylate")
+        self.assertEqual(cat["metal_links"]["N100"], "carbon")
+
+
+class CapConfidenceTests(unittest.TestCase):
+    def test_assess_rules(self):
+        self.assertEqual(eb.assess_cap_confidence("2× -COOH", "auto", [["carboxylate"]]), ("high", None))
+        self.assertEqual(eb.assess_cap_confidence("2× -COOH", "auto", [["carbon"], ["carboxylate"]])[0], "high")
+        conf, note = eb.assess_cap_confidence("2× -COOH", "cooh", [["carbon"]])
+        self.assertEqual(conf, "low")
+        self.assertIn("芳基/卟啉碳", note)
+        self.assertEqual(eb.assess_cap_confidence("2× -COOH", "auto", [["unknown"]])[0], "unknown")
+        self.assertEqual(eb.assess_cap_confidence("2× -COOH", "auto", [[]])[0], "unknown")
+        # No -COOH applied, or a user-forced mode: nothing to judge.
+        self.assertEqual(eb.assess_cap_confidence("2× -H", "auto", [["carbon"]]), (None, None))
+        self.assertEqual(eb.assess_cap_confidence("2× -CH3", "ch3", [["carbon"]]), (None, None))
+
+    def test_extraction_flags_non_carboxylate_nodes(self):
+        res = eb.extract_organic_linkers(
+            ["pcu+N101+E1", "tbo+N10+N100+E0"], cap_fn=stub_cap, decode_fn=stub_decode
+        )
+        by_id = {l["linker_id"]: l for l in res["linkers"]}
+        self.assertEqual(by_id["E1"]["cap_confidence"], "high")
+        self.assertEqual(by_id["N10"]["cap_confidence"], "low")
+        self.assertEqual(res["summary"]["low_confidence_count"], 1)
+        self.assertEqual(res["mofs"][1]["metal_link_classes"], ["carbon"])
+        self.assertEqual(by_id["N10"]["source_mofs"][0]["metal_link_classes"], ["carbon"])
+
+    def test_one_carboxylate_parent_is_enough(self):
+        res = eb.extract_organic_linkers(
+            ["tbo+N10+N100+E0", "tbo+N10+N101+E0"], cap_fn=stub_cap, decode_fn=stub_decode
+        )
+        self.assertEqual(res["linkers"][0]["cap_confidence"], "high")
+
+    def test_h_mode_has_no_confidence(self):
+        res = eb.extract_organic_linkers(
+            ["tbo+N10+N100+E0"], capping_mode="h", cap_fn=stub_cap, decode_fn=stub_decode
+        )
+        self.assertIsNone(res["linkers"][0]["cap_confidence"])
+
+    def test_catalog_without_metal_links_is_unknown(self):
+        legacy = dict(eb.load_bb_catalog())
+        legacy.pop("metal_links")
+        res = eb.extract_organic_linkers(
+            ["pcu+N101+E1"], catalog=legacy, cap_fn=stub_cap, decode_fn=stub_decode
+        )
+        self.assertEqual(res["linkers"][0]["cap_confidence"], "unknown")
+
+
 class ConfigAndDiscoveryTests(unittest.TestCase):
     def test_config_roundtrip(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -201,6 +307,12 @@ class ConfigAndDiscoveryTests(unittest.TestCase):
                 self.assertIn("prop2desc_unet.onnx", env["missing_model_files"])
 
 
+class ChemistryRequirementTests(unittest.TestCase):
+    def test_chemistry_stack_present_when_required(self):
+        if REQUIRE_CHEM:
+            self.assertTrue(HAS_CHEM, "ZAO_REQUIRE_CHEM=1 but RDKit / SELFIES are not importable")
+
+
 @unittest.skipUnless(HAS_CHEM, "RDKit + SELFIES not installed")
 class ChemistryTests(unittest.TestCase):
     def test_trimesic_acid_from_n10(self):
@@ -234,6 +346,56 @@ class ChemistryTests(unittest.TestCase):
         self.assertEqual(res["summary"]["known_linkers"], 9)
         self.assertEqual(res["summary"]["novel_linkers"], 3)
         self.assertEqual(res["summary"]["error_count"], 0)
+
+    def test_acyl_attachment_caps_to_glyoxylic_acid(self):
+        """PORMAKE puts the carboxylate carbon in the metal node, so O=C([Lr])Ar is an alpha-keto acid."""
+        cat = eb.load_bb_catalog()
+        res = eb.cap_lr_smiles(cat["organic_bbs"]["E120"]["smiles_lr"], "auto")
+        self.assertEqual(res["capped_smiles"], "O=C(O)C(=O)c1ccc(C(=O)O)cc1")
+
+    def test_auto_cap_counts_match_attachment_atoms(self):
+        """Across the whole catalog: C-bound [Lr] -> one -COOH, heteroatom-bound [Lr] -> one -H."""
+        from rdkit import Chem
+
+        cat = eb.load_bb_catalog()
+        acid = Chem.MolFromSmarts("[CX3](=O)[OX2H1]")
+        for bb_id, info in cat["organic_bbs"].items():
+            mol = Chem.MolFromSmiles(info["smiles_lr"])
+            lr_on_c = sum(
+                1
+                for atom in mol.GetAtoms()
+                if atom.GetAtomicNum() == 103 and atom.GetNeighbors()[0].GetAtomicNum() == 6
+            )
+            res = eb.cap_lr_smiles(info["smiles_lr"], "auto")
+            expected = []
+            if lr_on_c:
+                expected.append(f"{lr_on_c}× -COOH")
+            if info["cn"] - lr_on_c:
+                expected.append(f"{info['cn'] - lr_on_c}× -H")
+            self.assertEqual(res["caps_applied"], ", ".join(expected), bb_id)
+            capped = Chem.MolFromSmiles(res["capped_smiles"])
+            self.assertIsNotNone(capped, bb_id)
+            self.assertFalse(any(a.GetAtomicNum() == 103 for a in capped.GetAtoms()), bb_id)
+            base = Chem.MolFromSmiles(Chem.MolToSmiles(Chem.DeleteSubstructs(mol, Chem.MolFromSmarts("[Lr]"))))
+            n_acid_before = len(base.GetSubstructMatches(acid)) if base is not None else 0
+            self.assertGreaterEqual(len(capped.GetSubstructMatches(acid)) - n_acid_before, lr_on_c, bb_id)
+
+    def test_every_mode_yields_lr_free_molecules(self):
+        from rdkit import Chem
+
+        cat = eb.load_bb_catalog()
+        for bb_id, info in cat["organic_bbs"].items():
+            for mode in eb.CAPPING_MODES:
+                mol = Chem.MolFromSmiles(eb.cap_lr_smiles(info["smiles_lr"], mode)["capped_smiles"])
+                self.assertIsNotNone(mol, f"{bb_id}/{mode}")
+                self.assertFalse(any(a.GetAtomicNum() == 103 for a in mol.GetAtoms()), f"{bb_id}/{mode}")
+
+    def test_demo_confidence_flags(self):
+        res = eb.extract_organic_linkers(eb.DEMO_EGMOF_MOFS, capping_mode="auto")
+        by_id = {l["linker_id"]: l for l in res["linkers"]}
+        self.assertEqual(by_id["N10"]["cap_confidence"], "low")  # tbo+N10+N100: Fe porphyrin node
+        self.assertEqual(by_id["E1"]["cap_confidence"], "high")  # pcu+N101: carboxylate node
+        self.assertIsNone(by_id["E110"]["cap_confidence"])  # amide N attachment -> -H only
 
     def test_bad_inputs(self):
         with self.assertRaises(ValueError):

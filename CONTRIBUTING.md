@@ -52,6 +52,7 @@ python -m unittest discover -s tests -v   # 零依赖单元测试
 ## 3. 测试要求
 
 - `tests/` **必须保持零第三方依赖**：只用标准库 `unittest`，通过 stub / 临时目录注入外部世界。CI 不安装 torch、ZAO、RDKit，也不下载权重。
+- 唯一的例外是 EGMOF 封端化学：相关测试用 `skipUnless(HAS_CHEM)` 守卫，在零依赖 job 中跳过；CI 另有一个只装 RDKit + SELFIES 的 `chemistry-tests` job，并设置 `ZAO_REQUIRE_CHEM=1`，缺依赖时直接失败而不是静默跳过。本地复现：`pip install rdkit selfies` 后运行 `ZAO_REQUIRE_CHEM=1 python -m unittest tests.test_egmof_bridge -v`。
 - 新增纯逻辑（设备选择、路径处理、解析、检查器）请同步补测试；把重型 import 放进函数内部，让模块本身可被零依赖导入——`smoke_test.py` 就是这个模式。
 - 涉及真实模型的改动，在 PR 描述里贴出 `python smoke_test.py` 的真实输出（含设备、耗时、shape）；无法运行时明确写出原因。
 - 修改 `app/server.py` 的路由或请求字段，必须同步更新 [docs/API_REFERENCE.md](docs/API_REFERENCE.md)。

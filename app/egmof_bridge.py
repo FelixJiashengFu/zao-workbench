@@ -39,6 +39,20 @@ OPTIONAL_ONNX_FILES: tuple[str, ...] = ("rf_model.onnx",)
 
 CAPPING_MODES: tuple[str, ...] = ("auto", "h", "cooh", "ch3")
 
+# How a metal node / metal edge bonds to organic building blocks, derived from
+# the PORMAKE library by ``scripts/build_egmof_bb_catalog.py`` (catalog v2).
+# Only ``carboxylate`` nodes make the ``-COOH`` cap the real ligand precursor.
+METAL_LINK_LABELS: dict[str, str] = {
+    "carboxylate": "羧酸根碳",
+    "azolate": "唑环碳（四唑/三唑）",
+    "carbon": "芳基/卟啉碳",
+    "nitrogen": "氮原子",
+    "metal": "金属原子",
+    "mixed": "多种原子（混合）",
+    "other": "其他原子",
+    "unknown": "未知",
+}
+
 # Curated H2-uptake MOF examples (target ~25 g/L) mixing known EGMOF organic
 # building blocks and novel de novo SELFIES linkers built strictly from EGMOF's
 # 30-token SELFIES alphabet.
@@ -79,6 +93,7 @@ def _load_bb_catalog_cached(resolved_path: str) -> dict[str, Any]:
             "source": "missing",
             "metal_nodes": set(),
             "metal_edges": set(),
+            "metal_links": {},
             "organic_bbs": {},
         }
     raw = json.loads(path.read_text(encoding="utf-8"))
@@ -87,6 +102,7 @@ def _load_bb_catalog_cached(resolved_path: str) -> dict[str, Any]:
         "source": raw.get("source", ""),
         "metal_nodes": set(raw.get("metal_nodes", [])),
         "metal_edges": set(raw.get("metal_edges", [])),
+        "metal_links": dict(raw.get("metal_links", {})),
         "organic_bbs": dict(raw.get("organic_bbs", {})),
     }
 
@@ -502,6 +518,13 @@ def cap_lr_smiles(smiles_lr: str, mode: str = "auto") -> dict[str, Any]:
     - ``auto``: ``[Lr]`` bonded to carbon (C, atomic number 6) becomes ``-COOH``
       (typical carboxylate coordination), while ``[Lr]`` bonded to heteroatoms
       (e.g. N/O/S) becomes ``-H``.
+
+      This mirrors PORMAKE assembly: a connection point sits about half a bond
+      length from its atom, and for carboxylate metal nodes the carboxylate
+      carbon belongs to the node. So ``O=C([Lr])c1ccccc1`` legitimately caps
+      to a glyoxylic acid. Whether the metal node really is a carboxylate is
+      not visible here; :func:`extract_organic_linkers` reports that as
+      ``cap_confidence``.
     - ``h``: all ``[Lr]`` become ``-H``.
     - ``cooh``: all ``[Lr]`` become ``-COOH``.
     - ``ch3``: all ``[Lr]`` become ``-CH3``.
@@ -578,6 +601,7 @@ def parse_mof_name(mof_name: str, catalog: dict[str, Any] | None = None) -> dict
             "topology": "",
             "metal_sbus": [],
             "direct_edges": [],
+            "metal_link_classes": [],
             "organic_components": [],
             "unknown_components": [],
         }
@@ -626,11 +650,13 @@ def parse_mof_name(mof_name: str, catalog: dict[str, Any] | None = None) -> dict
         else:
             unknown_components.append({"token": tok, "reason": "未识别的构筑单元"})
 
+    metal_links = cat.get("metal_links") or {}
     return {
         "filename": mof_name.strip(),
         "topology": topology,
         "metal_sbus": metal_sbus,
         "direct_edges": direct_edges,
+        "metal_link_classes": sorted({metal_links.get(sbu, "unknown") for sbu in metal_sbus}),
         "organic_components": organic_components,
         "unknown_components": unknown_components,
     }
@@ -654,6 +680,39 @@ def _normalize_mof_rows(mof_rows: list[Any]) -> list[dict[str, Any]]:
                     }
                 )
     return normalized
+
+
+def assess_cap_confidence(
+    caps_applied: str,
+    capping_mode: str,
+    link_class_sets: list[list[str]],
+) -> tuple[str | None, str | None]:
+    """Judge whether a ``-COOH``-capped linker is the real precursor of its parent MOFs.
+
+    Args:
+        caps_applied: Human-readable cap summary from :func:`cap_lr_smiles`.
+        capping_mode: The capping mode that was used.
+        link_class_sets: For every parent MOF, the sorted metal-link classes of its
+            metal SBUs (``parse_mof_name(...)["metal_link_classes"]``).
+
+    Returns:
+        ``(confidence, note)``. ``confidence`` is ``None`` when no ``-COOH`` cap was
+        applied or the mode was forced by the user (``h`` / ``ch3``); ``high`` when at
+        least one parent MOF uses only carboxylate metal nodes; ``low`` when every
+        parent uses a non-carboxylate or mixed connection; ``unknown`` otherwise.
+    """
+    if capping_mode not in ("auto", "cooh") or "COOH" not in (caps_applied or ""):
+        return None, None
+    known_sets = [classes for classes in link_class_sets if classes and "unknown" not in classes]
+    if any(classes == ["carboxylate"] for classes in known_sets):
+        return "high", None
+    if not known_sets:
+        return "unknown", "母体 MOF 的金属节点连接方式未知，-COOH 封端按羧酸根节点假设处理"
+    labels = sorted({METAL_LINK_LABELS.get(c, c) for classes in known_sets for c in classes})
+    return (
+        "low",
+        f"母体 MOF 的金属节点经{'、'.join(labels)}连接（非纯羧酸根），-COOH 封端只是近似，真实前驱体可能不同",
+    )
 
 
 def _source_rank_key(src: dict[str, Any]) -> tuple[int, float, str]:
@@ -730,6 +789,7 @@ def extract_organic_linkers(
                     "smiles_lr": smiles_lr,
                     "capped_smiles": capped_smiles,
                     "_mof_map": {},
+                    "_link_classes": {},
                 }
             else:
                 # Prefer known BB ID over novel alias if both cap to the same canonical molecule
@@ -743,7 +803,9 @@ def extract_organic_linkers(
                 "filename": row["filename"],
                 "wmse": row["wmse"],
                 "pred_value": row["pred_value"],
+                "metal_link_classes": parsed["metal_link_classes"],
             }
+            linker_groups[group_key]["_link_classes"][row["filename"]] = parsed["metal_link_classes"]
 
         mof_records.append(
             {
@@ -754,6 +816,7 @@ def extract_organic_linkers(
                 "topology": parsed["topology"],
                 "metal_sbus": parsed["metal_sbus"],
                 "direct_edges": parsed["direct_edges"],
+                "metal_link_classes": parsed["metal_link_classes"],
                 "organic_labels": mof_organic_labels,
                 "unknown_components": parsed["unknown_components"],
             }
@@ -763,10 +826,17 @@ def extract_organic_linkers(
     known_count = 0
     novel_count = 0
     zao_eligible_count = 0
+    low_confidence_count = 0
 
     for idx, key in enumerate(ordered_keys):
         grp = linker_groups[key]
         sources = sorted(grp.pop("_mof_map").values(), key=_source_rank_key)
+        link_class_sets = list(grp.pop("_link_classes").values())
+        grp["cap_confidence"], grp["cap_note"] = assess_cap_confidence(
+            grp["caps_applied"], capping_mode, link_class_sets
+        )
+        if grp["cap_confidence"] == "low":
+            low_confidence_count += 1
         wmses = [s["wmse"] for s in sources if s["wmse"] is not None]
         preds = [s["pred_value"] for s in sources if s["pred_value"] is not None]
 
@@ -800,6 +870,7 @@ def extract_organic_linkers(
             "known_linkers": known_count,
             "novel_linkers": novel_count,
             "zao_eligible_count": zao_eligible_count,
+            "low_confidence_count": low_confidence_count,
             "error_count": len(errors),
         },
         "mofs": mof_records,
