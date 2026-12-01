@@ -1,0 +1,24 @@
+name: Static checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  static-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Compile all Python sources
+        run: >-
+          python -m compileall -q
+          app examples scripts tests
+          smoke_test.py launch_zao_ui.pyw launch_zao_ui_mac.py
+
+      - name: Run dependency-free unit tests
+        run: python -m unittest discover -s tests -v

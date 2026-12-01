@@ -226,6 +226,25 @@ or run the cross-platform launcher directly (the macOS equivalent of Windows' `l
 
 ---
 
+## Development Self-Check & CI
+
+After installing the dependencies, run the cross-platform smoke test to confirm that ZAO can encode three molecules into 2,048-dimensional embeddings on your machine:
+
+```bash
+python smoke_test.py                 # auto-detect: CUDA -> Apple MPS -> CPU
+python smoke_test.py --device cpu    # force a specific device
+```
+
+It prints the PyTorch / ZAO versions, the device actually used, encoding time and L2 norms, and asserts a `(3, 2048)` output with no NaN / Inf. CUDA is not required on macOS: Apple Silicon uses MPS and Intel Macs fall back to CPU. A missing Windows-only `nvMolKit` backend is reported but never fails the check.
+
+The repository also ships dependency-free unit tests and a lightweight CI workflow ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)). Every push / PR compiles all Python sources and runs the device-selection tests — no torch, ZAO, RDKit or model weights needed:
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+---
+
 ## License & Attribution
 
 - The workbench UI, FastAPI backend, launcher, and example scripts in this repository are licensed under the **MIT License** ([LICENSE](LICENSE)).
