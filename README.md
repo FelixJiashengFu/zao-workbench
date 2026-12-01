@@ -274,6 +274,23 @@ python -m unittest discover -s tests -v
 
 ---
 
+## 文档与工程资源
+
+| 我想…… | 去这里 |
+| --- | --- |
+| 按 6 条标准路线做实验 | [实验实战使用指南](docs/guides/EXPERIMENT_GUIDE.md) · [English Guide](docs/guides/EXPERIMENT_GUIDE.en.md) |
+| 用 Python 直接调后端 / 查字段 | [后端 API 速查](docs/API_REFERENCE.md) |
+| 报错了，按症状排查 | [故障排查手册](docs/TROUBLESHOOTING.md) |
+| 改代码、加端点 | [开发者手册](docs/DEVELOPMENT.md) · [贡献指南](CONTRIBUTING.md) |
+| 跑 CLI 进阶脚本 | [examples/ 速查](examples/README.md) |
+| 看版本变化 | [更新日志](CHANGELOG.md) |
+| 看 2D / 3D 交互式架构图 | [docs/architecture/](docs/architecture/) |
+| 引用本项目 | [CITATION.cff](CITATION.cff) |
+
+发现链接失效或文档与代码不一致，欢迎按 [Issue 模板](.github/ISSUE_TEMPLATE/bug_report.md) 反馈；CI 会自动检查所有 Markdown 的相对链接。
+
+---
+
 ## 协议与声明
 
 - 本仓库中的工作台前端、FastAPI 后端与启动器代码采用 **MIT License** 开源（见 [LICENSE](LICENSE)）。

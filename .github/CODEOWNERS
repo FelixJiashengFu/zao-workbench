@@ -1,0 +1,10 @@
+# Default owner for everything in this repository.
+* @FelixJiashengFu
+
+# Areas with a dedicated review focus (same maintainer, explicit ownership).
+/app/            @FelixJiashengFu
+/app/static/     @FelixJiashengFu
+/examples/       @FelixJiashengFu
+/docs/           @FelixJiashengFu
+/tests/          @FelixJiashengFu
+/.github/        @FelixJiashengFu

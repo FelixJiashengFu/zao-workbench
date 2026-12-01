@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+message: "If you use the ZAO Molecular Workbench in your work, please cite it as below. The ZAO model and weights are a separate upstream work and should also be cited according to their own license."
+title: "ZAO Molecular Workbench"
+abstract: "A local desktop GUI workbench for the SyntheticGestalt ZAO 4D conformer molecular foundation model, with Windows native CUDA, WSL2 nvMolKit full-GPU and macOS MPS/CPU engines."
+type: software
+authors:
+  - family-names: Fu
+    given-names: Jiasheng
+    affiliation: University of Toronto
+version: 0.2.0
+date-released: 2026-11-30
+license: MIT
+repository-code: "https://github.com/FelixJiashengFu/zao-workbench"
+url: "https://github.com/FelixJiashengFu/zao-workbench"
+keywords:
+  - machine learning
+  - molecular representation
+  - molecular dynamics
+  - cheminformatics
+  - RDKit
+  - PyTorch
+  - desktop application

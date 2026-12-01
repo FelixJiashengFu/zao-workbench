@@ -1,24 +1,50 @@
-name: Static checks
+name: CI
 
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   static-checks:
-    runs-on: ubuntu-latest
+    name: Static checks (${{ matrix.os }}, Python ${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python-version: ['3.12']
+
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
+          python-version: ${{ matrix.python-version }}
 
+      # These four gates need no torch / zao / RDKit / model weights, so the
+      # same job can run on Linux, macOS and Windows without any install step.
       - name: Compile all Python sources
         run: >-
           python -m compileall -q
           app examples scripts tests
           smoke_test.py launch_zao_ui.pyw launch_zao_ui_mac.py
 
-      - name: Run dependency-free unit tests
+      - name: Dependency-free unit tests
         run: python -m unittest discover -s tests -v
+
+      - name: Validate Markdown relative links
+        run: python scripts/check_docs_links.py
+
+      - name: Environment doctor (informational)
+        run: python scripts/doctor.py --json
+
+      - name: Smoke-test help works without heavy dependencies
+        run: python smoke_test.py --help

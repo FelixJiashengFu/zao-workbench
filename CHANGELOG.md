@@ -1,0 +1,62 @@
+# 更新日志 · Changelog
+
+本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 的结构与 [语义化版本](https://semver.org/lang/zh-CN/) 约定。日期格式 `YYYY-MM-DD`。
+
+> 版本号目前用于标记工作台自身的能力里程碑；`zao` 软件包与模型权重独立发版，不在本日志范围内。
+
+---
+
+## [Unreleased]
+
+### Added
+
+- **跨平台冒烟自检**：`smoke_test.py` 自动按 CUDA → Apple MPS → CPU 选择设备，新增 `--device auto|cuda|mps|cpu`。
+- **首个零依赖测试套件**：`tests/` 使用标准库 `unittest`，覆盖设备选择、环境体检与文档链接检查，不需要 torch / ZAO / RDKit / 模型权重。
+- **轻量 CI**：`.github/workflows/ci.yml` 在 push 与 PR 时执行语法编译、单元测试、环境体检与文档链接检查。
+- **环境体检脚本** `scripts/doctor.py`：一次性列出平台、Python、依赖、权重缓存、运行时目录与端口状态，支持 `--json`。
+- **文档层**：`CONTRIBUTING.md`、`CHANGELOG.md`、`docs/API_REFERENCE.md`、`docs/TROUBLESHOOTING.md`、`docs/DEVELOPMENT.md`、`examples/README.md`。
+- **仓库元数据**：PR / Issue 模板、`CODEOWNERS`、`.editorconfig`、`CITATION.cff`。
+
+### Fixed
+
+- `smoke_test.py` 原先硬编码 `device="cuda"`，在 macOS（MPS / CPU）与纯 CPU Linux 上无法运行；现与 `app.server._pick_local_device()` 的设备优先级一致。
+- `nvMolKit` 不可用时自检脚本不再中断，改为报告「unavailable」。
+
+### Changed
+
+- `README.md` / `README.en.md` 新增「开发环境自检与 CI」与「文档与工程资源」章节。
+
+---
+
+## [0.2.0] — 2026-11-30
+
+### Added
+
+- **macOS 支持**：本机引擎在 Apple Silicon 上自动使用 PyTorch MPS 加速，Intel Mac 回退 CPU；无需 WSL2 / CUDA（[#1](https://github.com/FelixJiashengFu/zao-workbench/pull/1)）。
+- `launch_zao_ui_mac.py` 跨平台启动器与 `scripts/create_shortcut_mac.sh` 桌面快捷方式脚本。
+- 前端改为平台中性标签，顶栏在非 Windows 平台隐藏/禁用 WSL2 入口。
+- 后端跨平台 RAM / GPU / WSL2 探测守护逻辑。
+- 中英文实验指南补充 macOS 安装与 exFAT 外接盘的 `pip` 绕行方案。
+
+### Fixed
+
+- 顶栏在 macOS 上错误显示 NVIDIA / CUDA 状态的问题：改为准确报告 Apple MPS 状态（[#2](https://github.com/FelixJiashengFu/zao-workbench/pull/2)）。
+- Apple Silicon 上 RDKit 2026.9.2 / 2026.9.3 的 Murcko 骨架提取失败：在 `requirements.txt` 中把 macOS arm64 固定到 `rdkit==2026.9.1`（[rdkit#9836](https://github.com/rdkit/rdkit/issues/9836)）。
+
+---
+
+## [0.1.0] — 2026-11-29
+
+首个公开版本。
+
+### Added
+
+- **ZAO 分子工作台**：为 SyntheticGestalt ZAO（4D 多构象小分子基础模型）提供无黑框的本地桌面 GUI，FastAPI 后端 + 原生 HTML/CSS/JS 前端，MIT 开源。
+- **双引擎调度**：Windows 原生引擎（RDKit CPU 构象 + CUDA 推理）与 WSL2 `nvMolKit` 全 GPU 引擎一键切换，切换时自动卸载本机模型、清理 CUDA 显存。
+- **四大功能模块**：分子编码与分析（2,048 维 `.npy` / `.csv`、余弦相似度热力图、2D PCA）、性质预测建模（`ZAORegressor` / `ZAOClassifier` + Optuna）、骨架划分与防泄漏检查、环境与文件管理。
+- **进阶脚本** `examples/`：数据体检、严谨基准与消融、大库流式编码、4D 骨架跃迁虚拟筛选，附 3 个教学数据集。
+- **中英双语 README** 与实验实战指南、2D / 3D 离线交互式技术架构图。
+
+---
+
+> 版本标签（`v0.1.0` / `v0.2.0`）尚未在仓库中创建；打 tag 后可把本段替换为对应的 compare / release 链接。

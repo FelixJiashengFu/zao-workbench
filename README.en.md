@@ -245,6 +245,23 @@ python -m unittest discover -s tests -v
 
 ---
 
+## Documentation & Project Resources
+
+| I want to… | Go here |
+| --- | --- |
+| Run the six standard experiment workflows | [Experiment Guide (中文)](docs/guides/EXPERIMENT_GUIDE.md) · [English Guide](docs/guides/EXPERIMENT_GUIDE.en.md) |
+| Call the backend from Python / check fields | [API Reference](docs/API_REFERENCE.md) |
+| Fix an error by symptom | [Troubleshooting](docs/TROUBLESHOOTING.md) |
+| Modify code or add an endpoint | [Development Guide](docs/DEVELOPMENT.md) · [Contributing](CONTRIBUTING.md) |
+| Run the advanced CLI scripts | [examples/ README](examples/README.md) |
+| See what changed | [Changelog](CHANGELOG.md) |
+| Explore the interactive 2D / 3D architecture | [docs/architecture/](docs/architecture/) |
+| Cite this project | [CITATION.cff](CITATION.cff) |
+
+Broken links or docs that disagree with the code are worth reporting via the [issue template](.github/ISSUE_TEMPLATE/bug_report.md); CI validates every relative Markdown link automatically.
+
+---
+
 ## License & Attribution
 
 - The workbench UI, FastAPI backend, launcher, and example scripts in this repository are licensed under the **MIT License** ([LICENSE](LICENSE)).
