@@ -7,6 +7,10 @@
     trainDataset: null, // { smiles, y, names }
     inspectTimer: null,
     systemTimer: null,
+    egmofStatus: null,
+    egmofMofs: [],
+    egmofExtracted: null,
+    egmofMofCsvName: null,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -69,17 +73,21 @@
   // Navigation & Engine Switcher
   // ---------------------------------------------------------------------------
 
-  document.querySelectorAll(".nav-item").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      document.querySelectorAll(".nav-item").forEach((b) => {
-        b.classList.remove("active");
-        b.setAttribute("aria-selected", "false");
-      });
-      document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
-      btn.classList.add("active");
-      btn.setAttribute("aria-selected", "true");
-      $(btn.getAttribute("aria-controls")).classList.add("active");
+  function activateTab(tabBtnId) {
+    const btn = $(tabBtnId);
+    if (!btn) return;
+    document.querySelectorAll(".nav-item").forEach((b) => {
+      b.classList.remove("active");
+      b.setAttribute("aria-selected", "false");
     });
+    document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
+    btn.classList.add("active");
+    btn.setAttribute("aria-selected", "true");
+    $(btn.getAttribute("aria-controls")).classList.add("active");
+  }
+
+  document.querySelectorAll(".nav-item").forEach((btn) => {
+    btn.addEventListener("click", () => activateTab(btn.id));
   });
 
   function setEngine(eng) {
@@ -143,12 +151,16 @@
     const wslStr = data.wsl2?.available
       ? `可用 (nvMolKit ${data.wsl2.nvmolkit}, ZAO ${data.wsl2.zao})`
       : `不可用 (${data.wsl2?.error || "未检测到环境"})`;
+    const egStr = data.egmof?.binary_found
+      ? `已就绪 (${data.egmof.models_ready ? "ONNX 模型齐全" : "缺少 ONNX 模型"})`
+      : "未检测到 egmof-rs（可使用导入/示例提取模式）";
 
     $("system-cards-body").innerHTML = `
       <div class="sys-kv"><span>GPU 状态</span><span>${escapeHtml(gpuStr)}</span></div>
       <div class="sys-kv"><span>主机系统内存</span><span>可用 ${data.ram.avail_gb} GB / 共 ${data.ram.total_gb} GB (${data.ram.used_percent}%)</span></div>
       <div class="sys-kv"><span>本机引擎</span><span>torch ${escapeHtml(data.windows.torch)} · CUDA=${data.windows.cuda_available} · 模型已驻留=${data.windows.model_loaded ? "是" : "否"}</span></div>
       <div class="sys-kv"><span>WSL2 全 GPU 引擎</span><span>${escapeHtml(wslStr)}</span></div>
+      <div class="sys-kv"><span>EGMOF Rust 引擎</span><span>${escapeHtml(egStr)}</span></div>
       <div class="sys-kv"><span>HF 权重本地缓存</span><span>${data.windows.weights_cached ? "已缓存 (model.safetensors)" : "首次编码时自动下载"}</span></div>
     `;
 
@@ -861,6 +873,452 @@
   });
 
   // ---------------------------------------------------------------------------
+  // Tab 4: EGMOF Inverse Design & ZAO 4D Bridge
+  // ---------------------------------------------------------------------------
+
+  function parseMofTextarea(text) {
+    const mofs = [];
+    const lines = text.split(/\r?\n/);
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i].trim();
+      if (!line || line.startsWith("#")) continue;
+      if (i === 0 && /^filename\s*,/i.test(line)) continue;
+      if (line.includes(",")) {
+        const parts = line.split(",").map((p) => p.trim());
+        const filename = parts[0];
+        if (!filename) continue;
+        const wmse = parts[1] !== undefined && parts[1] !== "" && !Number.isNaN(Number(parts[1])) ? Number(parts[1]) : null;
+        const pred_value = parts[2] !== undefined && parts[2] !== "" && !Number.isNaN(Number(parts[2])) ? Number(parts[2]) : null;
+        mofs.push({ filename, wmse, pred_value });
+      } else {
+        mofs.push({ filename: line, wmse: null, pred_value: null });
+      }
+    }
+    return mofs;
+  }
+
+  function formatMofTextarea(mofs) {
+    return (mofs || [])
+      .map((m) => {
+        if (m.wmse === null && m.pred_value === null) return m.filename;
+        const w = m.wmse === null || m.wmse === undefined ? "" : Number(m.wmse).toFixed(4);
+        const p = m.pred_value === null || m.pred_value === undefined ? "" : Number(m.pred_value).toFixed(4);
+        return `${m.filename},${w},${p}`;
+      })
+      .join("\n");
+  }
+
+  function renderEgmofStatus(status) {
+    state.egmofStatus = status;
+    $("egmof-catalog-pill").textContent = `内置 ${status.catalog_organic_count ?? 0} 个 EGMOF 有机单元目录`;
+
+    $("egmof-pill-bin").textContent = status.binary_found
+      ? `egmof-rs: 已就绪 (${status.binary_version || "CLI"})`
+      : "egmof-rs: 未检测到";
+    $("egmof-pill-models").textContent = status.models_ready
+      ? `ONNX 模型: 就绪${status.has_rf_model ? " (+RF)" : ""}`
+      : `ONNX 模型: 缺失 (${(status.missing_model_files || []).length} 项)`;
+    $("egmof-pill-selfies").textContent = status.selfies_installed
+      ? "SELFIES 解码: 已安装"
+      : "SELFIES 解码: 未安装";
+    $("egmof-pill-cif").textContent = status.cif_builder_ready
+      ? "CIF 组装环境: 已就绪"
+      : "CIF 组装环境: 可选未配置";
+
+    const cfg = status.config || {};
+    $("cfg-egmof-bin").value = cfg.egmof_rs_bin || status.binary_path || "";
+    $("cfg-egmof-models").value = cfg.models_dir || status.models_dir || "";
+    $("cfg-egmof-repo").value = cfg.egmof_repo_dir || status.egmof_repo_dir || "";
+    $("cfg-egmof-python").value = cfg.egmof_python_bin || status.egmof_python_bin || "";
+
+    const devSel = $("egmof-device");
+    const prevDev = devSel.value;
+    const devs = status.available_devices || ["auto", "cpu"];
+    devSel.innerHTML = devs.map((d) => `<option value="${escapeHtml(d)}">${escapeHtml(d)}</option>`).join("");
+    devSel.value = devs.includes(prevDev) ? prevDev : status.default_device || "auto";
+
+    $("btn-run-egmof-gen").disabled = !(status.binary_found && status.models_ready);
+    $("btn-run-egmof-gen").title =
+      status.binary_found && status.models_ready
+        ? "调用 egmof-rs 子进程进行条件生成"
+        : "需先配置 egmof-rs 可执行文件与 ONNX models 目录（仍可使用右侧示例或导入 CSV 提取配体）";
+
+    $("btn-egmof-build-cif").disabled = !status.cif_builder_ready;
+    $("btn-egmof-build-cif").title = status.cif_builder_ready
+      ? "在隔离 EGMOF Python 环境中调用 PORMAKE 生成 .cif"
+      : "需先在上方配置独立的 EGMOF 仓库与 Python 环境";
+  }
+
+  async function refreshEgmofStatus() {
+    try {
+      const status = await apiJson("/api/egmof/status");
+      renderEgmofStatus(status);
+    } catch {
+      // ignore if backend starting
+    }
+  }
+
+  $("btn-egmof-refresh").addEventListener("click", async () => {
+    await refreshEgmofStatus();
+    showToast("已刷新 EGMOF 引擎状态");
+  });
+
+  $("btn-save-egmof-config").addEventListener("click", async () => {
+    try {
+      const status = await apiJson("/api/egmof/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          egmof_rs_bin: $("cfg-egmof-bin").value.trim(),
+          models_dir: $("cfg-egmof-models").value.trim(),
+          egmof_repo_dir: $("cfg-egmof-repo").value.trim(),
+          egmof_python_bin: $("cfg-egmof-python").value.trim(),
+        }),
+      });
+      renderEgmofStatus(status);
+      showToast("EGMOF 路径配置已保存并重新检测");
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  });
+
+  function renderEgmofMofs(mofs, metrics = null, mofCsvName = null) {
+    state.egmofMofs = mofs || [];
+    state.egmofMofCsvName = mofCsvName;
+    if (!state.egmofMofs.length) {
+      $("egmof-mof-results").classList.add("hidden");
+      return;
+    }
+    $("egmof-mof-results").classList.remove("hidden");
+
+    const metricBoxes = [
+      `<div class="metric-box"><span class="metric-label">候选 MOF 数</span><strong>${state.egmofMofs.length}</strong></div>`,
+    ];
+    if (metrics && metrics.total_gen_sec !== undefined) {
+      metricBoxes.push(`<div class="metric-box"><span class="metric-label">生成总耗时</span><strong>${metrics.total_gen_sec}s</strong></div>`);
+    }
+    if (metrics && metrics.passed !== undefined) {
+      metricBoxes.push(`<div class="metric-box"><span class="metric-label">通过 WMSE</span><strong>${metrics.passed} / ${metrics.total}</strong></div>`);
+    }
+    if (metrics && metrics.pred_mean !== undefined) {
+      metricBoxes.push(`<div class="metric-box"><span class="metric-label">预测均值</span><strong>${metrics.pred_mean} ± ${metrics.pred_std}</strong></div>`);
+    }
+    $("egmof-mof-metrics").innerHTML = metricBoxes.join("");
+
+    if (mofCsvName) {
+      $("dl-egmof-mof-csv").href = `/api/download/outputs/${encodeURIComponent(mofCsvName)}`;
+      $("dl-egmof-mof-csv").classList.remove("hidden");
+    } else {
+      $("dl-egmof-mof-csv").classList.add("hidden");
+    }
+
+    $("egmof-select-all-mofs").checked = true;
+    $("egmof-mof-tbody").innerHTML = state.egmofMofs
+      .map((m) => {
+        const metals = [...(m.metal_sbus || []), ...(m.direct_edges || [])].join(", ") || "-";
+        const organics = (m.organic_labels || []).join(", ") || "-";
+        const wmseTxt = m.wmse === null || m.wmse === undefined ? "-" : Number(m.wmse).toFixed(4);
+        const predTxt = m.pred_value === null || m.pred_value === undefined ? "-" : Number(m.pred_value).toFixed(2);
+        return `<tr>
+          <td><input type="checkbox" class="egmof-mof-check" data-filename="${escapeHtml(m.filename)}" checked /></td>
+          <td>${m.index + 1}</td>
+          <td class="mono-cell" title="${escapeHtml(m.filename)}">${escapeHtml(m.filename)}</td>
+          <td><code>${escapeHtml(m.topology || "-")}</code></td>
+          <td class="mono-cell">${escapeHtml(metals)}</td>
+          <td class="mono-cell">${escapeHtml(organics)}</td>
+          <td class="mono-cell">${wmseTxt}</td>
+          <td class="mono-cell">${predTxt}</td>
+        </tr>`;
+      })
+      .join("");
+  }
+
+  function renderEgmofExtraction(data, metrics = null, mofCsvName = null) {
+    state.egmofExtracted = data;
+    renderEgmofMofs(data.mofs || [], metrics, mofCsvName);
+
+    const linkers = data.linkers || [];
+    const sum = data.summary || {};
+    $("egmof-linker-empty").classList.toggle("hidden", linkers.length > 0);
+    $("egmof-linker-results").classList.toggle("hidden", linkers.length === 0);
+
+    if (!linkers.length) {
+      if ((data.errors || []).length) {
+        showToast(`配体提取遇到 ${data.errors.length} 个错误: ${data.errors[0].error}`, "error");
+      }
+      return;
+    }
+
+    $("egmof-stat-mofs").textContent = String(sum.total_mofs ?? 0);
+    $("egmof-stat-linkers").textContent = String(sum.unique_linkers ?? 0);
+    $("egmof-stat-novel").textContent = `${sum.known_linkers ?? 0} / ${sum.novel_linkers ?? 0}`;
+    $("egmof-stat-eligible").textContent = `${sum.zao_eligible_count ?? 0} / ${sum.unique_linkers ?? 0}`;
+
+    if (data.output_linkers_csv_name) {
+      $("dl-egmof-linkers-csv").href = `/api/download/outputs/${encodeURIComponent(data.output_linkers_csv_name)}`;
+      $("dl-egmof-linkers-csv").classList.remove("hidden");
+    } else {
+      $("dl-egmof-linkers-csv").classList.add("hidden");
+    }
+
+    $("egmof-linker-grid").innerHTML = linkers
+      .map((item) => {
+        const insp = item.inspection || {};
+        const svgHtml = insp.svg || `<span class="muted-text">无法绘制</span>`;
+        const srcBadge = item.is_novel
+          ? `<span class="badge badge-info">全新 SELFIES</span>`
+          : `<span class="badge badge-running">已知单元</span>`;
+        const zaoBadge = insp.eligible
+          ? `<span class="badge badge-ok">ZAO 可编码</span>`
+          : `<span class="badge badge-warn">${escapeHtml(insp.reason || "未校验")}</span>`;
+        const metaParts = [`CN=${item.cn}`, `${item.caps_applied || ""}`];
+        if (insp.mw !== null && insp.mw !== undefined) metaParts.push(`MW ${insp.mw}`);
+        const wmseTxt = item.best_wmse !== null && item.best_wmse !== undefined ? `WMSE ${item.best_wmse.toFixed(3)}` : "";
+        return `
+          <div class="mol-card">
+            <div class="mol-svg-box">${svgHtml}</div>
+            <div class="mol-title" title="${escapeHtml(item.linker_id)}">${escapeHtml(item.linker_id)} (${item.mof_count} MOF)</div>
+            <div class="mol-meta">${escapeHtml(metaParts.filter(Boolean).join(" · "))}</div>
+            <div class="mol-meta">${escapeHtml(wmseTxt || item.capped_smiles)}</div>
+            <div style="display:flex;gap:4px;flex-wrap:wrap;">${srcBadge}${zaoBadge}</div>
+          </div>`;
+      })
+      .join("");
+
+    $("egmof-linker-tbody").innerHTML = linkers
+      .map((item) => {
+        const insp = item.inspection || {};
+        const srcLabel = item.is_novel ? `<span class="badge badge-info">全新 SELFIES</span>` : `<span class="badge badge-running">已知单元</span>`;
+        const zaoLabel = insp.eligible
+          ? `<span class="badge badge-ok">通过 (${insp.mw ?? "-"} Da)</span>`
+          : `<span class="badge badge-warn">${escapeHtml(insp.reason || "未通过")}</span>`;
+        const topSrc = (item.source_mofs || [])[0];
+        const provTxt = topSrc
+          ? `${item.mof_count} 个 MOF (例: ${topSrc.filename}${topSrc.wmse !== null ? `, WMSE=${topSrc.wmse.toFixed(3)}` : ""}${topSrc.pred_value !== null ? `, pred=${topSrc.pred_value.toFixed(2)}` : ""})`
+          : "-";
+        return `<tr>
+          <td>${item.index + 1}</td>
+          <td><strong>${escapeHtml(item.linker_id)}</strong></td>
+          <td>${srcLabel}</td>
+          <td>${item.cn}</td>
+          <td class="mono-cell">${escapeHtml(item.caps_applied || "-")}</td>
+          <td class="mono-cell" title="${escapeHtml(item.capped_smiles)}">${escapeHtml(item.capped_smiles)}</td>
+          <td class="mono-cell" title="${escapeHtml(provTxt)}">${escapeHtml(provTxt)}</td>
+          <td>${zaoLabel}</td>
+        </tr>`;
+      })
+      .join("");
+  }
+
+  async function runExtractLinkers(metrics = null, mofCsvName = null) {
+    const mofs = parseMofTextarea($("egmof-mof-input").value);
+    if (!mofs.length) {
+      showToast("请先载入示例 MOF、导入 CSV 或输入 MOF 序列", "error");
+      return;
+    }
+    try {
+      const data = await apiJson("/api/egmof/extract-linkers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mofs,
+          capping_mode: $("egmof-cap-mode").value,
+          deduplicate: $("egmof-dedup").checked,
+          save_csv: true,
+        }),
+      });
+      renderEgmofExtraction(data, metrics, mofCsvName);
+      refreshSystem();
+      showToast(
+        `提取完成：${data.summary.unique_linkers} 个独特有机配体（${data.summary.zao_eligible_count} 个通过 ZAO 校验）`
+      );
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  }
+
+  $("btn-load-egmof-demo").addEventListener("click", async () => {
+    try {
+      const data = await apiJson("/api/egmof/demo");
+      $("egmof-mof-input").value = formatMofTextarea(data.mofs || []);
+      await runExtractLinkers();
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  });
+
+  $("egmof-file-input").addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const fd = new FormData();
+    fd.append("file", file);
+    try {
+      const data = await apiJson("/api/egmof/parse-mof-csv", { method: "POST", body: fd });
+      $("egmof-mof-input").value = formatMofTextarea(data.mofs || []);
+      await runExtractLinkers();
+    } catch (err) {
+      showToast(err.message, "error");
+    } finally {
+      e.target.value = "";
+    }
+  });
+
+  $("btn-extract-linkers").addEventListener("click", () => runExtractLinkers());
+  $("egmof-cap-mode").addEventListener("change", () => {
+    if ($("egmof-mof-input").value.trim()) {
+      runExtractLinkers(null, state.egmofMofCsvName);
+    }
+  });
+  $("egmof-dedup").addEventListener("change", () => {
+    if ($("egmof-mof-input").value.trim()) {
+      runExtractLinkers(null, state.egmofMofCsvName);
+    }
+  });
+
+  $("egmof-select-all-mofs").addEventListener("change", (e) => {
+    const checked = e.target.checked;
+    document.querySelectorAll(".egmof-mof-check").forEach((cb) => {
+      cb.checked = checked;
+    });
+  });
+
+  $("btn-run-egmof-gen").addEventListener("click", async () => {
+    const btn = $("btn-run-egmof-gen");
+    btn.disabled = true;
+    $("egmof-gen-progress-wrap").classList.remove("hidden");
+    $("egmof-gen-status-badge").className = "badge badge-running";
+    $("egmof-gen-status-badge").textContent = "运行中";
+    $("egmof-gen-log-box").textContent = "正在准备启动 egmof-rs…";
+    $("dl-egmof-cif-zip").classList.add("hidden");
+
+    try {
+      const { job_id } = await apiJson("/api/egmof/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          target: Number($("egmof-target").value) || 25.0,
+          num_samples: Number($("egmof-num-samples").value) || 64,
+          sampler: $("egmof-sampler").value,
+          steps: Number($("egmof-steps").value) || 50,
+          topk: Number($("egmof-topk").value) || 5,
+          wmse_target: Number($("egmof-wmse-target").value) || 0.5,
+          device: $("egmof-device").value || "auto",
+          seed: Number($("egmof-seed").value) || 42,
+          capping_mode: $("egmof-cap-mode").value,
+          deduplicate: $("egmof-dedup").checked,
+        }),
+      });
+
+      pollJob(
+        job_id,
+        $("egmof-gen-log-box"),
+        (res) => {
+          btn.disabled = false;
+          $("egmof-gen-status-badge").className = "badge badge-ok";
+          $("egmof-gen-status-badge").textContent = "已完成";
+          $("egmof-mof-input").value = formatMofTextarea(res.raw_mofs || []);
+          renderEgmofExtraction(res, res.metrics || null, res.mof_csv_name || null);
+          showToast(`egmof-rs 生成完成：有效 MOF ${res.mofs_count} 个，提取配体 ${res.summary?.unique_linkers ?? 0} 个`);
+        },
+        (errMsg) => {
+          btn.disabled = false;
+          $("egmof-gen-status-badge").className = "badge badge-err";
+          $("egmof-gen-status-badge").textContent = "失败";
+          showToast(errMsg, "error");
+        }
+      );
+    } catch (err) {
+      btn.disabled = false;
+      $("egmof-gen-status-badge").className = "badge badge-err";
+      $("egmof-gen-status-badge").textContent = "失败";
+      showToast(err.message, "error");
+    }
+  });
+
+  $("btn-egmof-build-cif").addEventListener("click", async () => {
+    const selected = Array.from(document.querySelectorAll(".egmof-mof-check:checked")).map(
+      (cb) => cb.getAttribute("data-filename")
+    ).filter(Boolean);
+    if (!selected.length) {
+      showToast("请先勾选至少一个要组装 .cif 的 MOF", "error");
+      return;
+    }
+
+    const btn = $("btn-egmof-build-cif");
+    btn.disabled = true;
+    $("egmof-cif-progress-wrap").classList.remove("hidden");
+    $("egmof-cif-log-box").textContent = `正在隔离环境中组装 ${selected.length} 个 MOF 晶体…`;
+    $("dl-egmof-cif-zip").classList.add("hidden");
+
+    try {
+      const { job_id } = await apiJson("/api/egmof/build-cif", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mof_names: selected,
+          opt_engine: $("egmof-cif-opt").value || "mmff",
+        }),
+      });
+
+      pollJob(
+        job_id,
+        $("egmof-cif-log-box"),
+        (res) => {
+          btn.disabled = false;
+          $("dl-egmof-cif-zip").href = `/api/download/outputs/${encodeURIComponent(res.zip_filename)}`;
+          $("dl-egmof-cif-zip").classList.remove("hidden");
+          showToast(`CIF 组装完成：成功 ${res.success_count}/${res.requested_count}`);
+        },
+        (errMsg) => {
+          btn.disabled = false;
+          showToast(errMsg, "error");
+        }
+      );
+    } catch (err) {
+      btn.disabled = false;
+      showToast(err.message, "error");
+    }
+  });
+
+  function sendLinkersToZao(targetMode) {
+    const linkers = state.egmofExtracted?.linkers || [];
+    if (!linkers.length) {
+      showToast("请先提取有机配体后再发送至 ZAO", "error");
+      return;
+    }
+    const onlyEligible = $("egmof-only-eligible").checked;
+    const filtered = onlyEligible
+      ? linkers.filter((item) => item.inspection?.eligible)
+      : linkers;
+    if (!filtered.length) {
+      showToast("当前没有通过 ZAO 校验的配体（可取消勾选过滤后尝试）", "error");
+      return;
+    }
+    const lines = filtered.map((item) => `${item.linker_id},${item.capped_smiles}`).join("\n");
+
+    if (targetMode === "encode") {
+      $("encode-smiles-input").value = lines;
+      $("encode-csv-mapper").classList.add("hidden");
+      $("enc-prefix").value = "egmof_linkers_zao";
+      activateTab("tab-btn-encode");
+      runInspect();
+      showToast(`已将 ${filtered.length} 个配体送入「分子编码与分析」`);
+    } else if (targetMode === "predict") {
+      $("pred-smiles-input").value = lines;
+      activateTab("tab-btn-train");
+      showToast(`已将 ${filtered.length} 个配体送入「性质预测建模」，请选择模型后点击开始预测`);
+    } else if (targetMode === "scaffold") {
+      $("scaffold-smiles-input").value = lines;
+      activateTab("tab-btn-scaffold");
+      showToast(`已将 ${filtered.length} 个配体送入「骨架划分工具」`);
+    }
+  }
+
+  $("btn-send-zao-encode").addEventListener("click", () => sendLinkersToZao("encode"));
+  $("btn-send-zao-predict").addEventListener("click", () => sendLinkersToZao("predict"));
+  $("btn-send-zao-scaffold").addEventListener("click", () => sendLinkersToZao("scaffold"));
+
+  // ---------------------------------------------------------------------------
   // Init
   // ---------------------------------------------------------------------------
 
@@ -871,6 +1329,7 @@
       // ignore
     }
     await refreshSystem(false);
+    await refreshEgmofStatus();
     state.systemTimer = setInterval(() => refreshSystem(false), 5000);
   }
 

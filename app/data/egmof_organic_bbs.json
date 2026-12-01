@@ -1,0 +1,2052 @@
+{
+  "schema_version": 1,
+  "source": "Yeonghun1675/EGMOF (MIT) src/egmof/desc2mof/data",
+  "metal_nodes": [
+    "N100",
+    "N101",
+    "N102",
+    "N103",
+    "N104",
+    "N105",
+    "N106",
+    "N107",
+    "N108",
+    "N109",
+    "N111",
+    "N112",
+    "N113",
+    "N114",
+    "N115",
+    "N116",
+    "N117",
+    "N118",
+    "N119",
+    "N120",
+    "N121",
+    "N122",
+    "N123",
+    "N124",
+    "N125",
+    "N127",
+    "N128",
+    "N131",
+    "N132",
+    "N133",
+    "N134",
+    "N135",
+    "N136",
+    "N137",
+    "N138",
+    "N139",
+    "N14",
+    "N140",
+    "N141",
+    "N142",
+    "N143",
+    "N144",
+    "N146",
+    "N147",
+    "N148",
+    "N149",
+    "N15",
+    "N151",
+    "N152",
+    "N153",
+    "N155",
+    "N156",
+    "N158",
+    "N16",
+    "N161",
+    "N162",
+    "N164",
+    "N166",
+    "N167",
+    "N169",
+    "N17",
+    "N170",
+    "N171",
+    "N172",
+    "N173",
+    "N174",
+    "N175",
+    "N177",
+    "N178",
+    "N179",
+    "N18",
+    "N180",
+    "N182",
+    "N183",
+    "N184",
+    "N186",
+    "N187",
+    "N188",
+    "N189",
+    "N191",
+    "N192",
+    "N193",
+    "N194",
+    "N195",
+    "N197",
+    "N198",
+    "N199",
+    "N2",
+    "N200",
+    "N203",
+    "N204",
+    "N205",
+    "N206",
+    "N207",
+    "N208",
+    "N209",
+    "N21",
+    "N210",
+    "N211",
+    "N212",
+    "N213",
+    "N214",
+    "N215",
+    "N216",
+    "N217",
+    "N219",
+    "N22",
+    "N220",
+    "N221",
+    "N222",
+    "N226",
+    "N228",
+    "N229",
+    "N232",
+    "N233",
+    "N234",
+    "N235",
+    "N237",
+    "N238",
+    "N24",
+    "N240",
+    "N241",
+    "N242",
+    "N243",
+    "N245",
+    "N246",
+    "N247",
+    "N248",
+    "N249",
+    "N250",
+    "N251",
+    "N254",
+    "N256",
+    "N257",
+    "N259",
+    "N26",
+    "N261",
+    "N262",
+    "N263",
+    "N264",
+    "N265",
+    "N267",
+    "N268",
+    "N269",
+    "N27",
+    "N270",
+    "N272",
+    "N273",
+    "N274",
+    "N275",
+    "N276",
+    "N278",
+    "N280",
+    "N281",
+    "N282",
+    "N283",
+    "N284",
+    "N286",
+    "N287",
+    "N288",
+    "N289",
+    "N29",
+    "N290",
+    "N292",
+    "N293",
+    "N295",
+    "N297",
+    "N298",
+    "N30",
+    "N300",
+    "N301",
+    "N302",
+    "N303",
+    "N304",
+    "N305",
+    "N306",
+    "N307",
+    "N308",
+    "N309",
+    "N31",
+    "N310",
+    "N311",
+    "N312",
+    "N314",
+    "N315",
+    "N317",
+    "N318",
+    "N32",
+    "N320",
+    "N321",
+    "N323",
+    "N324",
+    "N326",
+    "N327",
+    "N328",
+    "N329",
+    "N33",
+    "N330",
+    "N331",
+    "N332",
+    "N334",
+    "N335",
+    "N336",
+    "N337",
+    "N339",
+    "N34",
+    "N340",
+    "N341",
+    "N342",
+    "N343",
+    "N344",
+    "N346",
+    "N348",
+    "N35",
+    "N350",
+    "N352",
+    "N354",
+    "N355",
+    "N356",
+    "N357",
+    "N358",
+    "N359",
+    "N36",
+    "N360",
+    "N362",
+    "N363",
+    "N364",
+    "N365",
+    "N366",
+    "N368",
+    "N369",
+    "N37",
+    "N370",
+    "N371",
+    "N372",
+    "N373",
+    "N374",
+    "N375",
+    "N376",
+    "N377",
+    "N378",
+    "N379",
+    "N38",
+    "N380",
+    "N381",
+    "N382",
+    "N383",
+    "N384",
+    "N385",
+    "N387",
+    "N389",
+    "N390",
+    "N391",
+    "N392",
+    "N393",
+    "N394",
+    "N395",
+    "N398",
+    "N40",
+    "N400",
+    "N401",
+    "N404",
+    "N406",
+    "N407",
+    "N409",
+    "N41",
+    "N411",
+    "N412",
+    "N415",
+    "N417",
+    "N419",
+    "N42",
+    "N420",
+    "N421",
+    "N422",
+    "N423",
+    "N424",
+    "N425",
+    "N426",
+    "N427",
+    "N428",
+    "N430",
+    "N431",
+    "N432",
+    "N433",
+    "N434",
+    "N435",
+    "N437",
+    "N438",
+    "N439",
+    "N44",
+    "N440",
+    "N441",
+    "N442",
+    "N444",
+    "N445",
+    "N446",
+    "N447",
+    "N448",
+    "N449",
+    "N45",
+    "N450",
+    "N452",
+    "N453",
+    "N454",
+    "N455",
+    "N457",
+    "N460",
+    "N461",
+    "N462",
+    "N464",
+    "N465",
+    "N467",
+    "N469",
+    "N47",
+    "N470",
+    "N472",
+    "N475",
+    "N476",
+    "N478",
+    "N479",
+    "N480",
+    "N481",
+    "N482",
+    "N483",
+    "N485",
+    "N486",
+    "N489",
+    "N49",
+    "N490",
+    "N491",
+    "N492",
+    "N493",
+    "N494",
+    "N499",
+    "N50",
+    "N500",
+    "N501",
+    "N503",
+    "N504",
+    "N505",
+    "N506",
+    "N507",
+    "N508",
+    "N509",
+    "N51",
+    "N510",
+    "N512",
+    "N513",
+    "N515",
+    "N518",
+    "N519",
+    "N52",
+    "N520",
+    "N521",
+    "N524",
+    "N525",
+    "N526",
+    "N528",
+    "N529",
+    "N53",
+    "N530",
+    "N532",
+    "N533",
+    "N534",
+    "N536",
+    "N538",
+    "N539",
+    "N54",
+    "N540",
+    "N541",
+    "N542",
+    "N543",
+    "N544",
+    "N545",
+    "N546",
+    "N547",
+    "N548",
+    "N549",
+    "N55",
+    "N550",
+    "N551",
+    "N552",
+    "N553",
+    "N554",
+    "N555",
+    "N556",
+    "N557",
+    "N559",
+    "N56",
+    "N560",
+    "N561",
+    "N562",
+    "N565",
+    "N566",
+    "N567",
+    "N568",
+    "N569",
+    "N570",
+    "N572",
+    "N574",
+    "N576",
+    "N577",
+    "N579",
+    "N58",
+    "N580",
+    "N581",
+    "N582",
+    "N583",
+    "N585",
+    "N586",
+    "N587",
+    "N588",
+    "N589",
+    "N59",
+    "N590",
+    "N591",
+    "N593",
+    "N595",
+    "N598",
+    "N599",
+    "N6",
+    "N60",
+    "N601",
+    "N602",
+    "N603",
+    "N606",
+    "N608",
+    "N611",
+    "N612",
+    "N613",
+    "N615",
+    "N616",
+    "N617",
+    "N618",
+    "N619",
+    "N621",
+    "N622",
+    "N623",
+    "N624",
+    "N625",
+    "N626",
+    "N627",
+    "N628",
+    "N629",
+    "N630",
+    "N631",
+    "N632",
+    "N634",
+    "N635",
+    "N636",
+    "N637",
+    "N638",
+    "N64",
+    "N640",
+    "N641",
+    "N642",
+    "N643",
+    "N645",
+    "N646",
+    "N647",
+    "N648",
+    "N649",
+    "N65",
+    "N650",
+    "N651",
+    "N653",
+    "N654",
+    "N655",
+    "N656",
+    "N657",
+    "N659",
+    "N66",
+    "N663",
+    "N664",
+    "N666",
+    "N667",
+    "N668",
+    "N669",
+    "N67",
+    "N671",
+    "N672",
+    "N673",
+    "N674",
+    "N677",
+    "N678",
+    "N68",
+    "N680",
+    "N681",
+    "N682",
+    "N684",
+    "N688",
+    "N689",
+    "N69",
+    "N690",
+    "N691",
+    "N692",
+    "N694",
+    "N696",
+    "N697",
+    "N699",
+    "N70",
+    "N700",
+    "N701",
+    "N702",
+    "N706",
+    "N708",
+    "N709",
+    "N710",
+    "N712",
+    "N713",
+    "N715",
+    "N717",
+    "N718",
+    "N719",
+    "N73",
+    "N76",
+    "N77",
+    "N78",
+    "N8",
+    "N81",
+    "N83",
+    "N85",
+    "N86",
+    "N87",
+    "N89",
+    "N9",
+    "N90",
+    "N92",
+    "N93",
+    "N94",
+    "N95",
+    "N96",
+    "N98"
+  ],
+  "metal_edges": [
+    "E0",
+    "E103",
+    "E105",
+    "E109",
+    "E129",
+    "E133",
+    "E169",
+    "E172",
+    "E191",
+    "E197",
+    "E207",
+    "E208",
+    "E210",
+    "E213",
+    "E230",
+    "E54",
+    "E56",
+    "E60",
+    "E74",
+    "E99"
+  ],
+  "organic_bbs": {
+    "E1": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch2][Ring2][N][C][=C][Branch1][C][H][C][Branch1][C][H][=C][Branch2][Ring1][=Branch1][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][C][Branch1][C][H][=C][Ring2][Ring1][Ring2][H][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Ring2][Ring1][=C][Lr]",
+      "smiles_lr": "[Lr][c]1ccc(-c2ccc(-c3cc[c]([Lr])cc3)cc2)cc1"
+    },
+    "E10": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch2][Ring1][Branch2][C][=C][Branch1][C][H][C][Branch1][C][H][=C][Branch1][Ring2][C][#CH0][Lr][C][Branch1][C][H][=C][Ring1][N][H][=C][Branch1][C][H][C][Branch1][C][H][=C][Ring2][Ring1][=Branch1][C][#CH0][Lr]",
+      "smiles_lr": "[Lr][C]#Cc1ccc(-c2ccc(C#[C][Lr])cc2)cc1"
+    },
+    "E101": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][NH0][Branch1][C][Lr][C][Branch1][C][H][Branch1][C][H][C][Branch1][C][H][Branch1][C][H][C][Branch1][C][H][Branch1][C][H][C][Branch1][C][H][Branch1][C][H][C][Branch1][C][H][Branch1][C][H][C][Branch1][C][H][Branch1][C][H][NH0][Branch1][C][H][Lr]",
+      "smiles_lr": "[Lr][NH]CCCCCC[NH][Lr]"
+    },
+    "E102": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][N][Branch1][C][H][C][=C][Branch1][C][I][CH0][Branch1][C][Lr][=C][Branch1][C][I][CH0][Branch1][C][Lr][=C][Ring1][#Branch2][I]",
+      "smiles_lr": "Nc1c(I)[c]([Lr])c(I)[c]([Lr])c1I"
+    },
+    "E104": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=CH0][Branch1][C][Lr][S][C][Branch1][#C][C][S][CH0][Branch1][C][Lr][=C][Branch1][C][H][C][=Ring1][#Branch1][H][=C][Ring1][=C][H]",
+      "smiles_lr": "[Lr][c]1ccc(-c2cc[c]([Lr])s2)s1"
+    },
+    "E107": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=N][C][Branch2][Ring1][=Branch1][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Ring2][Ring1][Ring1][Lr]",
+      "smiles_lr": "[Lr][c]1ccc(-c2cc[c]([Lr])cn2)cc1"
+    },
+    "E108": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][N][=C][Branch1][C][H][N][Branch2][Ring1][=Branch1][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Ring1][#Branch2][H][C][=Ring1][P][H]",
+      "smiles_lr": "[Lr][c]1c[c]([Lr])cc(-n2ccnc2)c1"
+    },
+    "E11": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][C][Branch1][C][H][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][C][Ring1][#Branch2][=C][Ring1][S][H]",
+      "smiles_lr": "[Lr][c]1ccc2c[c]([Lr])ccc2c1"
+    },
+    "E110": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch1][#Branch2][C][=Branch1][C][=O][NH0][Branch1][C][H][Lr][=C][Branch1][C][H][C][Branch1][C][H][=C][Ring1][=C][C][=Branch1][C][=O][NH0][Branch1][C][H][Lr]",
+      "smiles_lr": "O=C([NH][Lr])c1ccc(C(=O)[NH][Lr])cc1"
+    },
+    "E111": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][CH0][Branch1][C][Lr][=C][Branch1][C][H][C][Branch1][C][H][Branch1][C][H][C][Branch1][C][H][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][H][Lr]",
+      "smiles_lr": "[Lr][CH]=CCCC=[CH][Lr]"
+    },
+    "E112": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][CH0][Branch1][C][Lr][=C][Branch1][C][H][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H]",
+      "smiles_lr": "[Lr][CH]=Cc1cc[c]([Lr])cc1"
+    },
+    "E113": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][O][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][C][Branch1][C][H][=C][Ring1][#Branch2][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][O][H]",
+      "smiles_lr": "Oc1c[c]([Lr])ccc1-c1cc[c]([Lr])cc1O"
+    },
+    "E119": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][Branch1][C][H][=CH0][Branch1][C][Lr][N][=N][CH0][Branch1][C][Lr][=C][Branch1][C][H][H]",
+      "smiles_lr": "C=[C]([Lr])N=N[C](=C)[Lr]"
+    },
+    "E12": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch1][=Branch1][C][#C][C][#CH0][Lr][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Ring1][=C][Lr]",
+      "smiles_lr": "[Lr][C]#CC#Cc1cc[c]([Lr])cc1"
+    },
+    "E120": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch1][=Branch1][CH0][=Branch1][C][=O][Lr][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Ring1][N][Lr]",
+      "smiles_lr": "O=[C]([Lr])c1cc[c]([Lr])cc1"
+    },
+    "E121": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch2][Ring2][=Branch1][O][C][Branch1][C][H][Branch1][C][H][C][Branch1][C][H][Branch1][C][H][O][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Ring2][Ring1][N][Lr]",
+      "smiles_lr": "[Lr][c]1ccc(OCCOc2cc[c]([Lr])cc2)cc1"
+    },
+    "E123": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch1][=Branch1][NH0][Branch1][C][H][Lr][=C][Branch1][C][H][C][Branch1][C][H][=C][Ring1][N][NH0][Branch1][C][H][Lr]",
+      "smiles_lr": "[Lr][NH]c1ccc([NH][Lr])cc1"
+    },
+    "E126": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch1][=Branch2][CH0][Branch1][C][H][Branch1][C][H][Lr][=C][Branch1][C][H][C][Branch1][C][H][=C][Ring1][=N][C][=C][Branch1][C][H][C][Branch1][C][H][=C][Branch1][=Branch2][CH0][Branch1][C][H][Branch1][C][H][Lr][C][Branch1][C][H][=C][Ring1][=N][H]",
+      "smiles_lr": "[Lr][CH2]c1ccc(-c2ccc([CH2][Lr])cc2)cc1"
+    },
+    "E127": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][CH0][Branch1][C][H][Branch1][C][Lr][C][Branch1][C][H][Branch1][C][H][CH0][Branch1][C][H][Branch1][C][H][Lr]",
+      "smiles_lr": "[Lr][CH2]C[CH2][Lr]"
+    },
+    "E128": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Branch1][=Branch1][N][Branch1][C][H][H][C][Branch1][C][H][=CH0][Ring1][N][Lr]",
+      "smiles_lr": "Nc1c[c]([Lr])c[c]([Lr])c1"
+    },
+    "E13": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=CH0][Branch1][C][Lr][O][CH0][Branch1][C][Lr][=C][Ring1][#Branch1][H]",
+      "smiles_lr": "[Lr][c]1cc[c]([Lr])o1"
+    },
+    "E130": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch1][=Branch2][CH0][Branch1][C][H][Branch1][C][H][Lr][=C][Branch1][C][H][C][Branch1][=Branch2][CH0][Branch1][C][H][Branch1][C][H][Lr][=C][Ring1][S][H]",
+      "smiles_lr": "[Lr][CH2]c1cccc([CH2][Lr])c1"
+    },
+    "E131": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][Cl][CH0][Branch1][C][Lr][=C][Branch1][C][H][C][Branch1][C][Cl][=CH0][Ring1][#Branch2][Lr]",
+      "smiles_lr": "Clc1c[c]([Lr])c(Cl)c[c]1[Lr]"
+    },
+    "E132": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][CH0][Branch1][C][Lr][=N][N][Branch1][C][H][CH0][=Ring1][#Branch1][Lr]",
+      "smiles_lr": "[Lr][c]1c[c]([Lr])[nH]n1"
+    },
+    "E134": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][=Branch2][C][Branch1][C][H][Branch1][C][H][H][C][Branch1][=Branch2][CH0][Branch1][C][H][Branch1][C][H][Lr][=C][Branch1][=Branch2][C][Branch1][C][H][Branch1][C][H][H][C][Branch1][=Branch2][CH0][Branch1][C][H][Branch1][C][H][Lr][=C][Ring2][Ring1][=Branch1][C][Branch1][C][H][Branch1][C][H][H]",
+      "smiles_lr": "Cc1cc(C)c([CH2][Lr])c(C)c1[CH2][Lr]"
+    },
+    "E136": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=N][C][Branch2][Ring1][=Branch1][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][=N][C][Branch1][C][H][=CH0][Ring2][Ring1][C][Lr]",
+      "smiles_lr": "[Lr][c]1ccc(-c2nc[c]([Lr])cn2)cc1"
+    },
+    "E137": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][Branch1][C][H][Branch1][C][H][C][=C][Branch1][=Branch2][C][Branch1][C][H][Branch1][C][H][H][C][Branch1][=Branch2][CH0][Branch1][C][H][Branch1][C][H][Lr][=C][Branch1][=Branch2][C][Branch1][C][H][Branch1][C][H][H][C][Branch1][=Branch2][C][Branch1][C][H][Branch1][C][H][H][=C][Ring2][Ring1][=Branch1][CH0][Branch1][C][H][Branch1][C][H][Lr]",
+      "smiles_lr": "Cc1c(C)c([CH2][Lr])c(C)c(C)c1[CH2][Lr]"
+    },
+    "E138": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][O][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Ring1][#Branch2][H]",
+      "smiles_lr": "Oc1c[c]([Lr])c[c]([Lr])c1"
+    },
+    "E14": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Ring1][#Branch2][Lr]",
+      "smiles_lr": "[Lr][c]1cc[c]([Lr])cc1"
+    },
+    "E141": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch1][=N][C][Branch1][C][H][Branch1][C][H][NH0][Branch1][C][H][Lr][=C][Branch1][C][H][C][Branch1][C][H][=C][Ring1][#C][C][Branch1][C][H][Branch1][C][H][NH0][Branch1][C][H][Lr]",
+      "smiles_lr": "[Lr][NH]Cc1ccc(C[NH][Lr])cc1"
+    },
+    "E142": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][C][Branch1][#Branch2][O][CH0][Branch1][C][H][Branch1][C][H][Lr][=C][Ring1][=C][H]",
+      "smiles_lr": "[Lr][CH2]Oc1ccc[c]([Lr])c1"
+    },
+    "E145": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[F][C][=C][Branch1][C][F][C][Branch2][Ring1][=Branch1][C][=C][Branch1][C][F][C][Branch1][C][F][=CH0][Branch1][C][Lr][C][Branch1][C][F][=C][Ring1][#Branch2][F][=C][Branch1][C][F][C][Branch1][C][F][=CH0][Ring2][Ring1][Ring2][Lr]",
+      "smiles_lr": "Fc1c(F)c(-c2c(F)c(F)[c]([Lr])c(F)c2F)c(F)c(F)[c]1[Lr]"
+    },
+    "E147": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=CH0][Branch1][C][Lr][C][Branch1][C][H][Branch1][C][H][C][Branch1][C][H][Branch1][C][H][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][C][Branch1][C][H][=C][Ring1][#Branch2][Ring2][Ring1][Ring1]",
+      "smiles_lr": "[Lr][C]1=Cc2cc[c]([Lr])cc2CC1"
+    },
+    "E148": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][CH0][Branch1][C][H][Branch1][C][Lr][C][Branch1][C][H][Branch1][C][H][N][C][Branch1][C][H][Branch1][C][H][C][Branch1][C][H][Branch1][C][H][N][Branch1][S][C][Branch1][C][H][Branch1][C][H][CH0][Branch1][C][H][Branch1][C][H][Lr][C][Branch1][C][H][Branch1][C][H][C][Ring2][Ring1][Ring1][Branch1][C][H][H]",
+      "smiles_lr": "[Lr][CH2]CN1CCN(C[CH2][Lr])CC1"
+    },
+    "E149": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][C][=Branch1][Branch1][=CH0][Ring1][Branch2][Lr][O][C][Branch1][C][H][Branch1][C][H][O][Ring1][=Branch2]",
+      "smiles_lr": "[Lr][c]1cc[c]([Lr])c2c1OCO2"
+    },
+    "E150": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][C][Branch2][Ring1][=Branch1][C][=C][Branch1][C][H][C][Branch1][C][H][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Ring1][#Branch2][H][=C][Ring2][Ring1][Ring2][H]",
+      "smiles_lr": "[Lr][c]1cccc(-c2ccc[c]([Lr])c2)c1"
+    },
+    "E151": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][Branch1][C][H][C][Branch1][C][H][Branch1][C][H][CH0][Branch1][C][H][Branch1][C][Lr][C][Branch1][C][H][Branch1][C][H][C][Branch1][C][H][Branch1][C][H][CH0][Ring1][#C][Branch1][C][H][Lr]",
+      "smiles_lr": "[Lr][CH]1CC[CH]([Lr])CC1"
+    },
+    "E152": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch2][Ring1][#C][C][#C][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][C][Branch1][C][H][Branch1][C][H][H][=C][Branch1][=Branch2][C][Branch1][C][H][Branch1][C][H][H][C][Branch1][C][H][=CH0][Ring2][Ring1][N][Lr]",
+      "smiles_lr": "Cc1c[c]([Lr])ccc1C#Cc1cc[c]([Lr])cc1C"
+    },
+    "E154": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][C][Branch2][Ring1][=Branch1][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][=C][Ring2][Ring1][Ring2][H]",
+      "smiles_lr": "[Lr][c]1ccc(-c2ccc[c]([Lr])c2)cc1"
+    },
+    "E155": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][I][C][Branch1][#Branch2][O][CH0][Branch1][C][H][Branch1][C][H][Lr][=C][Branch1][C][I][C][Branch1][C][H][=C][Ring1][=C][C][Branch1][C][H][Branch1][C][H][CH0][Branch1][C][H][Branch1][C][H][Lr]",
+      "smiles_lr": "Ic1cc(C[CH2][Lr])cc(I)c1O[CH2][Lr]"
+    },
+    "E156": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][CH0][Branch1][C][H][Branch1][C][Lr][N][C][Branch1][C][H][Branch1][C][H][C][Branch1][C][H][Branch1][C][H][CH0][Branch1][C][H][Branch1][C][Lr][C][Branch1][C][H][Branch1][C][H][C][Ring1][=C][Branch1][C][H][H]",
+      "smiles_lr": "[Lr][CH2]N1CC[CH]([Lr])CC1"
+    },
+    "E158": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][N][Branch1][C][H][N][CH0][Branch1][C][Lr][=N][N][=CH0][Ring1][=Branch1][Lr]",
+      "smiles_lr": "Nn1[c]([Lr])nn[c]1[Lr]"
+    },
+    "E159": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][O][CH0][Branch1][C][H][Branch1][C][Lr][C][Branch1][C][H][N][C][Branch1][C][H][Branch1][C][H][C][Branch1][C][H][Branch1][C][H][C][Branch1][C][H][Branch1][Branch2][C][Ring1][N][Branch1][C][H][H][CH0][Branch1][C][H][Branch1][C][Lr][C][Ring1][S][Branch1][C][H][H]",
+      "smiles_lr": "O[CH]([Lr])C1CC2CCN1C[CH]2[Lr]"
+    },
+    "E16": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][C][=Branch1][Branch1][=CH0][Ring1][Branch2][Lr][C][Branch1][C][H][Branch1][C][H][C][Ring1][Branch2][Branch1][C][H][H]",
+      "smiles_lr": "[Lr][c]1cc[c]([Lr])c2c1CC2"
+    },
+    "E160": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][Branch1][C][H][Branch1][C][H][C][=CH0][Branch1][C][Lr][S][C][S][CH0][Branch1][C][Lr][=C][Branch1][=Branch2][C][Branch1][C][H][Branch1][C][H][H][C][Ring1][=C][=Ring1][#Branch2]",
+      "smiles_lr": "Cc1[c]([Lr])sc2s[c]([Lr])c(C)c12"
+    },
+    "E162": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][N][Branch1][C][H][CH0][Branch1][C][H][Branch1][C][Lr][CH0][Branch1][C][H][Branch1][C][H][Lr]",
+      "smiles_lr": "N[CH]([Lr])[CH2][Lr]"
+    },
+    "E163": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][C][=C][Branch1][=Branch2][C][Branch1][C][H][=CH0][Ring1][Branch2][Lr][S][=Branch1][C][=O][=Branch1][C][=O][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][C][Branch1][C][H][=C][Ring1][#Branch2][Ring2][Ring1][Ring1]",
+      "smiles_lr": "O=S1(=O)c2c[c]([Lr])ccc2-c2cc[c]([Lr])cc21"
+    },
+    "E165": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][Branch1][C][H][C][Branch1][C][H][C][Branch1][C][H][Branch1][C][H][CH0][Branch1][C][Lr][C][Branch1][C][H][Branch1][C][H][C][Ring1][=N][Branch1][C][H][C][Branch1][C][H][Branch1][C][H][CH0][Branch1][C][Lr][Branch1][=Branch2][C][Ring2][Ring1][C][Branch1][C][H][H][C][Ring1][S][Branch1][C][H][H]",
+      "smiles_lr": "[Lr][C]12CC3CC(C1)C[C]([Lr])(C3)C2"
+    },
+    "E166": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=N][CH0][Branch1][C][Lr][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Ring1][=Branch2][Lr]",
+      "smiles_lr": "[Lr][c]1cc[c]([Lr])nc1"
+    },
+    "E167": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Branch2][Ring1][#Branch1][C][Branch1][C][H][Branch1][=Branch2][C][Branch1][C][H][Branch1][C][H][H][C][Branch1][C][H][Branch1][C][H][H][CH0][Branch1][C][Lr][=C][Ring2][Ring1][Ring1][C][Branch1][C][H][Branch1][=Branch2][C][Branch1][C][H][Branch1][C][H][H][C][Branch1][C][H][Branch1][C][H][H]",
+      "smiles_lr": "CC(C)c1c[c]([Lr])cc(C(C)C)[c]1[Lr]"
+    },
+    "E173": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch1][C][H][=C][Branch1][=Branch2][CH0][Branch1][C][H][Branch1][C][H][Lr][C][Branch1][=Branch2][CH0][Branch1][C][H][Branch1][C][H][Lr][=C][Ring1][S][H]",
+      "smiles_lr": "[Lr][CH2]c1ccccc1[CH2][Lr]"
+    },
+    "E175": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][Branch1][C][H][Branch1][C][H][C][N][=CH0][Branch1][C][Lr][S][CH0][=Ring1][=Branch1][Lr]",
+      "smiles_lr": "Cc1n[c]([Lr])s[c]1[Lr]"
+    },
+    "E176": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch2][Ring2][=Branch1][S][=Branch1][C][=O][=Branch1][C][=O][O][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][C][Branch1][C][H][=C][Ring1][#Branch2][O][C][Branch1][C][H][Branch1][C][H][H][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Ring2][Ring1][N][Lr]",
+      "smiles_lr": "COc1cc[c]([Lr])cc1OS(=O)(=O)c1cc[c]([Lr])cc1"
+    },
+    "E177": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch1][C][H][=C][C][Branch1][=Branch2][CH0][Branch1][C][H][Branch1][C][H][Lr][=C][Branch1][C][H][C][Branch1][C][H][=C][Branch1][=Branch2][CH0][Branch1][C][H][Branch1][C][H][Lr][C][Ring1][S][=C][Ring2][Ring1][=Branch1][H]",
+      "smiles_lr": "[Lr][CH2]c1ccc([CH2][Lr])c2ccccc12"
+    },
+    "E179": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][C][=C][Branch1][=Branch2][C][Branch1][C][H][=CH0][Ring1][Branch2][Lr][C][=Branch1][C][=O][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][C][Branch1][C][H][=C][Ring1][#Branch2][Ring2][Ring1][C]",
+      "smiles_lr": "O=C1c2c[c]([Lr])ccc2-c2cc[c]([Lr])cc21"
+    },
+    "E18": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][C][Branch1][C][H][C][Branch1][C][H][C][Branch1][C][H][C][Branch1][C][H][Branch1][=N][C][Ring1][#Branch2][Branch1][C][H][CH0][Ring1][O][Ring1][#Branch1][Lr][CH0][Ring1][=C][Ring1][O][Lr]",
+      "smiles_lr": "[Lr][C]12C3C4C1C1C2C3[C]41[Lr]"
+    },
+    "E181": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch1][#Branch2][O][CH0][Branch1][C][H][Branch1][C][H][Lr][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Ring1][=C][Lr]",
+      "smiles_lr": "[Lr][CH2]Oc1cc[c]([Lr])cc1"
+    },
+    "E182": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[Lr][CH0][=N][N][=CH0][Branch1][C][Lr][O][Ring1][=Branch1]",
+      "smiles_lr": "[Lr][c]1nn[c]([Lr])o1"
+    },
+    "E184": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch1][C][H][=C][CH0][Branch1][C][Lr][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Ring1][Branch2][C][Branch1][C][H][=C][Ring1][S][H]",
+      "smiles_lr": "[Lr][c]1c[c]([Lr])c2cccccc1-2"
+    },
+    "E185": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[Br][C][=C][Branch1][C][Br][CH0][Branch1][C][Lr][=C][Branch1][C][Br][C][Branch1][C][Br][=CH0][Ring1][#Branch2][Lr]",
+      "smiles_lr": "Brc1c(Br)[c]([Lr])c(Br)c(Br)[c]1[Lr]"
+    },
+    "E186": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][F][C][Branch1][C][F][=CH0][Ring1][#Branch2][Lr]",
+      "smiles_lr": "Fc1[c]([Lr])cc[c]([Lr])c1F"
+    },
+    "E187": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch2][Ring1][=C][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][O][C][Branch1][C][H][Branch1][C][H][H][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Ring2][Ring1][Branch2][Lr]",
+      "smiles_lr": "COc1c[c]([Lr])ccc1-c1cc[c]([Lr])cc1"
+    },
+    "E188": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][C][=C][Branch1][=Branch2][C][Branch1][C][H][=CH0][Ring1][Branch2][Lr][C][Branch1][=Branch2][C][Branch1][C][H][Branch1][C][H][H][Branch1][=Branch2][C][Branch1][C][H][Branch1][C][H][H][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][C][Branch1][C][H][=C][Ring1][#Branch2][Ring2][Ring1][=Branch2]",
+      "smiles_lr": "CC1(C)c2c[c]([Lr])ccc2-c2cc[c]([Lr])cc21"
+    },
+    "E189": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=N][C][Branch2][Ring1][Ring1][C][=N][C][Branch1][C][H][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Ring1][=Branch2][H][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Ring2][Ring1][C][H]",
+      "smiles_lr": "[Lr][c]1ccnc(-c2c[c]([Lr])ccn2)c1"
+    },
+    "E19": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][CH0][Branch1][C][Lr][=CH0][Branch1][C][H][Lr]",
+      "smiles_lr": "[Lr][CH]=[CH][Lr]"
+    },
+    "E190": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][C][=C][Branch1][=Branch2][C][Branch1][C][H][=CH0][Ring1][Branch2][Lr][C][Branch2][Ring1][#Branch1][C][Branch1][C][H][Branch1][C][H][C][Branch1][C][H][Branch1][C][H][C][Branch1][C][H][Branch1][C][H][H][Branch2][Ring1][#Branch1][C][Branch1][C][H][Branch1][C][H][C][Branch1][C][H][Branch1][C][H][C][Branch1][C][H][Branch1][C][H][H][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][C][Branch1][C][H][=C][Ring1][#Branch2][Ring2][Ring2][Branch1]",
+      "smiles_lr": "CCCC1(CCC)c2c[c]([Lr])ccc2-c2cc[c]([Lr])cc21"
+    },
+    "E194": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][N][Branch1][C][H][N][C][Branch1][#Branch2][S][CH0][Branch1][C][H][Branch1][C][H][Lr][=N][N][=C][Ring1][#Branch2][C][Branch1][C][H][Branch1][C][H][C][Branch1][C][H][Branch1][C][H][C][=N][N][=C][Branch1][#Branch2][S][CH0][Branch1][C][H][Branch1][C][H][Lr][N][Ring1][#Branch2][N][Branch1][C][H][H]",
+      "smiles_lr": "Nn1c(CCc2nnc(S[CH2][Lr])n2N)nnc1S[CH2][Lr]"
+    },
+    "E195": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch1][=Branch2][CH0][Branch1][C][H][Branch1][C][H][Lr][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Ring1][=N][Lr]",
+      "smiles_lr": "[Lr][CH2]c1cc[c]([Lr])cc1"
+    },
+    "E199": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=Branch1][=N][=C][Branch1][C][H][CH0][Branch1][C][H][Branch1][C][H][Lr][CH0][Branch1][C][H][Branch1][C][H][Lr]",
+      "smiles_lr": "[Lr][CH2]C=C[CH2][Lr]"
+    },
+    "E2": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch2][Ring1][Branch2][C][#C][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Ring2][Ring1][=Branch1][Lr]",
+      "smiles_lr": "[Lr][c]1ccc(C#Cc2cc[c]([Lr])cc2)cc1"
+    },
+    "E20": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=Branch2][Ring1][#Branch2][=C][Branch1][C][H][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H]",
+      "smiles_lr": "[Lr][c]1ccc(C=Cc2cc[c]([Lr])cc2)cc1"
+    },
+    "E201": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch1][=Branch1][NH0][Branch1][C][H][Lr][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Ring1][N][Lr]",
+      "smiles_lr": "[Lr][NH]c1cc[c]([Lr])cc1"
+    },
+    "E202": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=CH0][Branch1][C][Lr][S][CH0][Branch1][C][Lr][=C][Ring1][#Branch1][H]",
+      "smiles_lr": "[Lr][c]1cc[c]([Lr])s1"
+    },
+    "E203": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][CH0][Branch1][C][H][Branch1][C][Lr][C][Branch1][C][H][Branch1][C][H][C][Branch1][C][H][Branch1][C][H][C][Branch1][C][H][Branch1][C][H][C][Branch1][C][H][Branch1][C][H][C][Branch1][C][H][Branch1][C][H][CH0][Branch1][C][H][Branch1][C][H][Lr]",
+      "smiles_lr": "[Lr][CH2]CCCCC[CH2][Lr]"
+    },
+    "E204": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][Br][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=CH0][Ring1][#Branch2][Lr]",
+      "smiles_lr": "Brc1c[c]([Lr])c[c]([Lr])c1"
+    },
+    "E205": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][Branch1][C][H][Branch1][C][H][C][=CH0][Branch1][C][Lr][C][Branch1][=Branch2][C][Branch1][C][H][Branch1][C][H][H][=C][Branch1][=Branch2][C][Branch1][C][H][Branch1][C][H][H][CH0][Branch1][C][Lr][=C][Ring1][S][C][Branch1][C][H][Branch1][C][H][H]",
+      "smiles_lr": "Cc1c(C)[c]([Lr])c(C)c(C)[c]1[Lr]"
+    },
+    "E206": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[Cl][C][=C][Branch1][C][Cl][CH0][Branch1][C][Lr][=C][Branch1][C][Cl][C][Branch1][C][Cl][=CH0][Ring1][#Branch2][Lr]",
+      "smiles_lr": "Clc1c(Cl)[c]([Lr])c(Cl)c(Cl)[c]1[Lr]"
+    },
+    "E209": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][C][Branch2][Ring1][Branch2][C][#C][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][=C][Ring2][Ring1][=Branch1][H]",
+      "smiles_lr": "[Lr][c]1ccc(C#Cc2ccc[c]([Lr])c2)cc1"
+    },
+    "E21": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch2][Ring1][Branch2][N][=N][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Ring2][Ring1][=Branch1][Lr]",
+      "smiles_lr": "[Lr][c]1ccc(N=Nc2cc[c]([Lr])cc2)cc1"
+    },
+    "E211": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][CH0][Branch1][C][H][Branch1][C][Lr][C][C][Branch1][C][H][Branch1][C][H][C][Branch1][C][H][C][Branch1][C][H][Branch1][C][H][C][Branch1][C][H][Branch1][Branch2][C][Ring1][N][Branch1][C][H][H][C][Branch1][C][H][Branch1][C][H][C][Branch1][=Branch2][CH0][Branch1][C][H][Branch1][C][H][Lr][Branch1][=Branch2][C][Ring2][Ring1][Ring1][Branch1][C][H][H][C][Ring2][Ring1][#Branch2][Branch1][C][H][H]",
+      "smiles_lr": "[Lr][CH2]C12CC3CC(C1)CC([CH2][Lr])(C3)C2"
+    },
+    "E212": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][O][CH0][Branch1][C][H][Branch1][C][Lr][CH0][Branch1][C][H][Branch1][C][Lr][O][H]",
+      "smiles_lr": "O[CH]([Lr])[CH](O)[Lr]"
+    },
+    "E215": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch1][=Branch2][CH0][Branch1][C][H][Branch1][C][H][Lr][=C][Branch1][C][H][C][Branch1][C][H][=C][Ring1][=N][CH0][Branch1][C][H][Branch1][C][H][Lr]",
+      "smiles_lr": "[Lr][CH2]c1ccc([CH2][Lr])cc1"
+    },
+    "E216": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Branch1][=Branch2][C][Branch1][C][H][Branch1][C][H][H][C][Branch1][C][H][=CH0][Ring1][=N][Lr]",
+      "smiles_lr": "Cc1c[c]([Lr])c[c]([Lr])c1"
+    },
+    "E217": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Branch2][Ring1][=C][C][Branch1][=Branch2][C][Branch1][C][H][Branch1][C][H][H][Branch1][=Branch2][C][Branch1][C][H][Branch1][C][H][H][C][Branch1][C][H][Branch1][C][H][H][C][Branch1][C][H][=CH0][Ring2][Ring1][=Branch1][Lr]",
+      "smiles_lr": "CC(C)(C)c1c[c]([Lr])c[c]([Lr])c1"
+    },
+    "E218": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][C][Branch2][Ring1][Branch2][N][=N][C][=C][Branch1][C][H][C][Branch1][C][H][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Ring1][#Branch2][H][=C][Ring2][Ring1][=Branch1][H]",
+      "smiles_lr": "[Lr][c]1cccc(N=Nc2ccc[c]([Lr])c2)c1"
+    },
+    "E219": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][CH0][Branch1][C][H][Branch1][C][Lr][C][Branch1][C][H][Branch1][C][H][C][Branch1][C][H][Branch1][C][H][C][Branch1][C][H][Branch1][C][H][CH0][Branch1][C][H][Branch1][C][H][Lr]",
+      "smiles_lr": "[Lr][CH2]CCC[CH2][Lr]"
+    },
+    "E22": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[Lr][CH0][#C][C][=N][N][=C][Branch1][Ring2][C][#CH0][Lr][N][=N][Ring1][=Branch2]",
+      "smiles_lr": "[Lr][C]#Cc1nnc(C#[C][Lr])nn1"
+    },
+    "E221": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Branch1][=Branch2][C][Branch1][C][H][Branch1][C][H][H][C][Branch2][Ring2][Ring2][C][=C][Branch1][=Branch2][C][Branch1][C][H][Branch1][C][H][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][=N][C][Branch1][C][H][Branch1][C][H][H][=C][Ring2][Ring1][=N][C][Branch1][C][H][Branch1][C][H][H]",
+      "smiles_lr": "Cc1c[c]([Lr])cc(C)c1-c1c(C)c[c]([Lr])cc1C"
+    },
+    "E222": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch1][#Branch2][O][CH0][Branch1][C][H][Branch1][C][H][Lr][=C][Branch1][C][H][C][Branch1][C][H][=C][Ring1][=C][O][CH0][Branch1][C][H][Branch1][C][H][Lr]",
+      "smiles_lr": "[Lr][CH2]Oc1ccc(O[CH2][Lr])cc1"
+    },
+    "E223": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch1][=Branch2][CH0][Branch1][C][H][Branch1][C][H][Lr][=C][Branch1][C][H][C][Branch1][C][H][=C][Ring1][=N][C][=C][Branch1][C][H][C][Branch1][C][H][=C][Branch1][#Branch2][C][Branch1][C][H][Branch1][C][H][OH0][Lr][C][Branch1][C][H][=C][Ring1][=C][H]",
+      "smiles_lr": "[Lr][CH2]c1ccc(-c2ccc(C[O][Lr])cc2)cc1"
+    },
+    "E224": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch2][Ring1][=C][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][O][C][Branch1][C][H][Branch1][C][H][H][=C][Branch1][#Branch2][O][C][Branch1][C][H][Branch1][C][H][H][C][Branch1][C][H][=CH0][Ring2][Ring1][N][Lr]",
+      "smiles_lr": "COc1c[c]([Lr])ccc1-c1cc[c]([Lr])cc1OC"
+    },
+    "E225": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][Branch2][Ring1][#Branch1][O][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][=C][Branch1][C][H][O][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H]",
+      "smiles_lr": "[Lr][c]1ccc(OC=COc2cc[c]([Lr])cc2)cc1"
+    },
+    "E226": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch1][C][H][=C][C][Branch1][C][H][=CH0][Branch1][C][Lr][CH0][Branch1][C][Lr][=C][Branch1][C][H][C][Ring1][#Branch2][=C][Ring1][S][H]",
+      "smiles_lr": "[Lr][c]1cc2ccccc2c[c]1[Lr]"
+    },
+    "E228": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[F][C][=C][Branch1][C][F][CH0][Branch1][C][Lr][=C][Branch1][C][F][C][Branch1][C][F][=CH0][Ring1][#Branch2][Lr]",
+      "smiles_lr": "Fc1c(F)[c]([Lr])c(F)c(F)[c]1[Lr]"
+    },
+    "E23": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch1][Ring2][C][#CH0][Lr][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Ring1][N][Lr]",
+      "smiles_lr": "[Lr][C]#Cc1cc[c]([Lr])cc1"
+    },
+    "E233": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][CH0][Branch1][C][H][Branch1][C][Lr][C][=C][Branch1][C][F][C][Branch1][C][F][=C][Branch1][=Branch2][CH0][Branch1][C][H][Branch1][C][H][Lr][C][Branch1][C][F][=C][Ring1][=N][F]",
+      "smiles_lr": "Fc1c(F)c([CH2][Lr])c(F)c(F)c1[CH2][Lr]"
+    },
+    "E234": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=N][C][=C][Branch1][=Branch2][C][Branch1][C][H][=CH0][Ring1][#Branch1][Lr][C][Branch1][C][H][=C][Branch1][C][H][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][N][=C][Ring1][=Branch2][Ring2][Ring1][Ring1]",
+      "smiles_lr": "[Lr][c]1cnc2c(ccc3c[c]([Lr])cnc32)c1"
+    },
+    "E24": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch1][Ring2][C][#CH0][Lr][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Ring1][N][Lr]",
+      "smiles_lr": "[Lr][C]#Cc1cc[c]([Lr])cc1"
+    },
+    "E25": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch1][C][H][=C][CH0][Branch1][C][Lr][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Ring1][#Branch2][=C][Ring1][S][H]",
+      "smiles_lr": "[Lr][c]1cc[c]([Lr])c2ccccc12"
+    },
+    "E27": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[Lr][NH0][=NH0][Lr]",
+      "smiles_lr": "[Lr][N]=[N][Lr]"
+    },
+    "E28": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch2][Ring1][P][C][=N][N][=C][Branch2][Ring1][=Branch1][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][N][=N][Ring1][P][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Ring2][Ring1][#Branch2][Lr]",
+      "smiles_lr": "[Lr][c]1ccc(-c2nnc(-c3cc[c]([Lr])cc3)nn2)cc1"
+    },
+    "E29": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][C][Branch1][C][H][=N][N][=C][Branch1][C][H][C][Ring1][Branch2][=CH0][Ring1][=C][Lr]",
+      "smiles_lr": "[Lr][c]1cc[c]([Lr])c2cnncc12"
+    },
+    "E3": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][O][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][C][Branch1][C][H][=C][Ring1][#Branch2][C][Ring1][=N][=C][Ring2][Ring1][Ring1][H]",
+      "smiles_lr": "[Lr][c]1ccc2c(c1)oc1c[c]([Lr])ccc12"
+    },
+    "E30": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch1][Ring2][C][#CH0][Lr][C][Branch1][C][H][=C][Branch1][C][H][C][Ring1][N][Branch1][Ring2][C][#CH0][Lr][C][Branch1][C][H][=C][Ring1][#C][H]",
+      "smiles_lr": "[Lr][C]#CC12C=CC(C#[C][Lr])(C=C1)C=C2"
+    },
+    "E31": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[Lr][CH0][=N][N][=C][Branch1][N][C][=N][N][=CH0][Branch1][C][Lr][N][=N][Ring1][#Branch1][N][=N][Ring1][=N]",
+      "smiles_lr": "[Lr][c]1nnc(-c2nn[c]([Lr])nn2)nn1"
+    },
+    "E32": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch1][C][H][=C][C][Branch1][Ring2][C][#CH0][Lr][=C][C][Branch1][C][H][=C][Branch1][C][H][C][Branch1][C][H][=C][Branch1][C][H][C][Ring1][#Branch2][=C][Branch1][Ring2][C][#CH0][Lr][C][Ring2][Ring1][Ring2][=C][Ring2][Ring1][#Branch2][H]",
+      "smiles_lr": "[Lr][C]#Cc1c2ccccc2c(C#[C][Lr])c2ccccc12"
+    },
+    "E33": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch1][Ring2][C][#CH0][Lr][=C][Branch1][C][H][C][Branch1][C][H][=C][Ring1][N][C][#CH0][Lr]",
+      "smiles_lr": "[Lr][C]#Cc1ccc(C#[C][Lr])cc1"
+    },
+    "E34": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch2][Ring1][=Branch1][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Ring2][Ring1][Ring2][Lr]",
+      "smiles_lr": "[Lr][c]1ccc(-c2cc[c]([Lr])cc2)cc1"
+    },
+    "E35": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=N][C][Branch2][Ring1][Ring1][C][=N][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][=Branch2][H][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Ring2][Ring1][C][Lr]",
+      "smiles_lr": "[Lr][c]1ccc(-c2cc[c]([Lr])cn2)nc1"
+    },
+    "E36": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch1][=Branch1][C][#C][C][#CH0][Lr][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Ring1][=C][Lr]",
+      "smiles_lr": "[Lr][C]#CC#Cc1cc[c]([Lr])cc1"
+    },
+    "E37": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=CH0][Branch1][C][Lr][N][=N][NH0][Ring1][=Branch1][Lr]",
+      "smiles_lr": "[Lr][c]1c[n]([Lr])nn1"
+    },
+    "E38": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[Lr][CH0][#C][C][#CH0][Lr]",
+      "smiles_lr": "[Lr][C]#CC#[C][Lr]"
+    },
+    "E39": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch2][Ring1][#Branch2][C][#C][C][#C][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Ring2][Ring1][Branch2][Lr]",
+      "smiles_lr": "[Lr][c]1ccc(C#CC#Cc2cc[c]([Lr])cc2)cc1"
+    },
+    "E4": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][C][Branch1][C][H][C][Branch1][C][H][C][Branch1][C][H][C][Branch1][C][H][Branch1][#C][C][Ring1][#Branch2][Branch1][C][H][C][Ring1][O][Ring1][#Branch1][C][#CH0][Lr][C][Ring1][S][Ring1][=N][C][#CH0][Lr]",
+      "smiles_lr": "[Lr][C]#CC12C3C4C1C1C2C3C41C#[C][Lr]"
+    },
+    "E40": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][C][Branch1][C][H][=C][C][Branch1][C][H][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][C][Ring1][#Branch2][=C][Branch1][C][H][C][Ring1][S][=C][Ring2][Ring1][=Branch1][H]",
+      "smiles_lr": "[Lr][c]1ccc2cc3c[c]([Lr])ccc3cc2c1"
+    },
+    "E41": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[Lr][CH0][#C][C][#C][C][#CH0][Lr]",
+      "smiles_lr": "[Lr][C]#CC#CC#[C][Lr]"
+    },
+    "E43": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Branch1][C][H][CH0][Ring1][#Branch2][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][O][H]",
+      "smiles_lr": "[Lr][C]12C=C[C]([Lr])(C=C1)C=C2"
+    },
+    "E44": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[Lr][CH0][#CH0][Lr]",
+      "smiles_lr": "[Lr][C]#[C][Lr]"
+    },
+    "E45": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[Lr][CH0][=N][N][=CH0][Branch1][C][Lr][N][=N][Ring1][#Branch1]",
+      "smiles_lr": "[Lr][c]1nn[c]([Lr])nn1"
+    },
+    "E47": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][C][Branch1][C][H][=C][Branch1][C][H][C][=C][C][Branch1][C][H][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][C][Ring1][#Branch2][=C][Branch1][C][H][C][Branch1][C][H][=C][Ring1][S][C][Ring2][Ring1][=Branch1][=C][Ring2][Ring1][N][H]",
+      "smiles_lr": "[Lr][c]1ccc2c(ccc3c4cc[c]([Lr])cc4ccc23)c1"
+    },
+    "E48": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Branch1][#Branch2][O][C][Branch1][C][H][Branch1][C][H][H][C][Branch1][C][H][=CH0][Ring1][=C][Lr]",
+      "smiles_lr": "COc1c[c]([Lr])c[c]([Lr])c1"
+    },
+    "E49": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch2][Ring2][Ring2][C][=C][Branch1][C][H][C][Branch1][=Branch2][C][Branch1][C][H][Branch1][C][H][H][=CH0][Branch1][C][Lr][C][Branch1][=Branch2][C][Branch1][C][H][Branch1][C][H][H][=C][Ring1][S][H][C][Branch1][C][H][=C][Branch1][=Branch2][C][Branch1][C][H][Branch1][C][H][H][CH0][Branch1][C][Lr][=C][Ring2][Ring1][=N][C][Branch1][C][H][Branch1][C][H][H]",
+      "smiles_lr": "Cc1cc(-c2cc(C)[c]([Lr])c(C)c2)cc(C)[c]1[Lr]"
+    },
+    "E50": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][CH0][Branch1][C][H][Branch1][C][Lr][CH0][Branch1][C][H][Branch1][C][H][Lr]",
+      "smiles_lr": "[Lr][CH2][CH2][Lr]"
+    },
+    "E51": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[F][CH0][Branch1][C][F][Branch1][C][Lr][CH0][Branch1][C][F][Branch1][C][F][Lr]",
+      "smiles_lr": "F[C](F)([Lr])[C](F)(F)[Lr]"
+    },
+    "E52": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][O][C][=Branch1][C][=O][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Ring1][#Branch2][H]",
+      "smiles_lr": "O=C(O)c1c[c]([Lr])c[c]([Lr])c1"
+    },
+    "E53": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=CH0][Branch1][C][Lr][S][C][=C][Ring1][=Branch1][S][C][C][Branch1][C][H][=CH0][Branch1][C][Lr][S][C][=Ring1][#Branch1][Ring1][#Branch2]",
+      "smiles_lr": "[Lr][c]1cc2sc3c[c]([Lr])sc3c2s1"
+    },
+    "E57": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][CH0][Branch1][C][Lr][=N][N][=CH0][Branch1][C][H][Lr]",
+      "smiles_lr": "[Lr][CH]=NN=[CH][Lr]"
+    },
+    "E59": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch2][Ring2][Branch1][C][=C][Branch1][C][H][C][Branch1][C][H][=C][Branch1][P][C][=Branch1][C][=O][N][Branch1][C][H][CH0][Branch1][C][H][Branch1][C][H][Lr][C][Branch1][C][H][=C][Ring1][P][H][=C][Branch1][C][H][C][Branch1][C][H][=C][Ring2][Ring1][O][C][=Branch1][C][=O][N][Branch1][C][H][CH0][Branch1][C][H][Branch1][C][H][Lr]",
+      "smiles_lr": "O=C(N[CH2][Lr])c1ccc(-c2ccc(C(=O)N[CH2][Lr])cc2)cc1"
+    },
+    "E61": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch1][#Branch2][O][CH0][Branch1][C][H][Branch1][C][H][Lr][=C][C][Branch1][C][H][=C][Branch1][C][H][C][Branch1][C][H][=C][Branch1][#Branch2][O][CH0][Branch1][C][H][Branch1][C][H][Lr][C][Ring1][=C][=C][Ring2][Ring1][Branch2][H]",
+      "smiles_lr": "[Lr][CH2]Oc1cccc2c(O[CH2][Lr])cccc12"
+    },
+    "E63": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=N][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=CH0][Ring1][=Branch2][Lr]",
+      "smiles_lr": "[Lr][c]1cnc[c]([Lr])c1"
+    },
+    "E64": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch2][Ring2][Branch1][C][=C][Branch1][C][H][C][Branch1][C][H][=C][Branch1][P][C][=Branch1][C][=O][N][Branch1][C][H][CH0][Branch1][C][H][Branch1][C][H][Lr][C][Branch1][C][H][=C][Ring1][P][H][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Ring2][Ring1][O][Lr]",
+      "smiles_lr": "O=C(N[CH2][Lr])c1ccc(-c2cc[c]([Lr])cc2)cc1"
+    },
+    "E65": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][CH0][Branch1][C][H][Branch1][C][Lr][C][Branch1][C][H][Branch1][C][H][C][Branch1][C][H][Branch1][C][H][C][Branch1][C][H][Branch1][C][H][C][Branch1][C][H][Branch1][C][H][CH0][Branch1][C][H][Branch1][C][H][Lr]",
+      "smiles_lr": "[Lr][CH2]CCCC[CH2][Lr]"
+    },
+    "E66": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[Lr][CH0][=N][N][=CH0][Branch1][C][Lr][S][Ring1][=Branch1]",
+      "smiles_lr": "[Lr][c]1nn[c]([Lr])s1"
+    },
+    "E68": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][S][CH0][Branch1][C][Lr][=C][Branch1][C][H][C][Ring1][#Branch1][=C][Branch1][C][H][C][C][Branch1][C][H][=CH0][Branch1][C][Lr][S][C][Ring1][P][=Ring1][#Branch1]",
+      "smiles_lr": "[Lr][c]1cc2cc3c[c]([Lr])sc3cc2s1"
+    },
+    "E7": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[Lr][CH0][=N][N][=C][Branch1][=C][C][#C][C][=N][N][=CH0][Branch1][C][Lr][N][=N][Ring1][#Branch1][N][=N][Ring1][#C]",
+      "smiles_lr": "[Lr][c]1nnc(C#Cc2nn[c]([Lr])nn2)nn1"
+    },
+    "E70": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][S][CH0][Branch1][C][Lr][=N][CH0][=Ring1][=Branch1][Lr]",
+      "smiles_lr": "[Lr][c]1cs[c]([Lr])n1"
+    },
+    "E71": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=CH0][Branch1][C][Lr][C][Branch1][=Branch2][C][Branch1][C][H][Branch1][C][H][H][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Ring1][=N][C][Branch1][C][H][Branch1][C][H][H]",
+      "smiles_lr": "Cc1c[c]([Lr])c(C)c[c]1[Lr]"
+    },
+    "E72": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][=Branch1][N][Branch1][C][H][H][C][Branch1][C][H][=CH0][Ring1][N][Lr]",
+      "smiles_lr": "Nc1c[c]([Lr])cc[c]1[Lr]"
+    },
+    "E73": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][O][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][Ring1][O][H][C][Branch1][C][H][=CH0][Ring1][O][Lr]",
+      "smiles_lr": "Oc1c[c]([Lr])c(O)c[c]1[Lr]"
+    },
+    "E78": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch1][S][C][Branch1][C][H][Branch1][C][H][CH0][Branch1][C][H][Branch1][C][H][Lr][=C][Branch1][C][H][C][Branch1][C][H][=C][Ring1][S][C][Branch1][C][H][Branch1][C][H][CH0][Branch1][C][H][Branch1][C][H][Lr]",
+      "smiles_lr": "[Lr][CH2]Cc1ccc(C[CH2][Lr])cc1"
+    },
+    "E79": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][Branch1][C][H][Branch1][C][H][CH0][Branch1][C][Lr][C][Branch1][C][H][Branch1][C][H][C][Branch1][C][H][Branch1][C][H][CH0][Branch1][C][H][Branch1][C][Lr][C][Ring1][N][Branch1][=Branch2][C][Branch1][C][H][Branch1][C][H][H][C][Branch1][C][H][Branch1][C][H][H]",
+      "smiles_lr": "C[C]1([Lr])CC[CH]([Lr])C1(C)C"
+    },
+    "E8": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=N][C][=N][CH0][Branch1][C][Lr][=C][Branch1][C][H][N][=C][Ring1][Branch2][N][=CH0][Ring1][N][Lr]",
+      "smiles_lr": "[Lr][c]1cnc2n[c]([Lr])cnc2n1"
+    },
+    "E80": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch2][Ring1][#Branch2][N][Branch1][C][H][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Ring2][Ring1][=Branch1][Lr]",
+      "smiles_lr": "[Lr][c]1ccc(Nc2cc[c]([Lr])cc2)cc1"
+    },
+    "E81": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Branch1][C][H][C][Ring1][#Branch2][=C][Ring1][S][H]",
+      "smiles_lr": "[Lr][c]1ccc2cc[c]([Lr])cc2c1"
+    },
+    "E82": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch2][Ring1][Branch2][C][#C][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][Br][=C][Branch1][C][Br][C][Branch1][C][H][=CH0][Ring2][Ring1][=Branch1][Lr]",
+      "smiles_lr": "Brc1c[c]([Lr])ccc1C#Cc1cc[c]([Lr])cc1Br"
+    },
+    "E84": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch1][C][H][=C][CH0][Branch1][C][Lr][=C][C][Branch1][C][H][=C][Branch1][C][H][C][Branch1][C][H][=C][Branch1][C][H][C][Ring1][#Branch2][=CH0][Branch1][C][Lr][C][Ring1][S][=C][Ring2][Ring1][=Branch1][H]",
+      "smiles_lr": "[Lr][c]1c2ccccc2[c]([Lr])c2ccccc12"
+    },
+    "E85": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][C][Branch1][C][H][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Ring1][#Branch2][=C][Ring1][S][H]",
+      "smiles_lr": "[Lr][c]1cccc2[c]([Lr])cccc12"
+    },
+    "E86": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][CH0][Branch1][C][H][Branch1][C][Lr][N][C][Branch1][C][H][Branch1][C][H][C][Branch1][C][H][Branch1][C][H][N][Branch1][=Branch2][CH0][Branch1][C][H][Branch1][C][H][Lr][C][Branch1][C][H][Branch1][C][H][C][Ring1][S][Branch1][C][H][H]",
+      "smiles_lr": "[Lr][CH2]N1CCN([CH2][Lr])CC1"
+    },
+    "E87": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch2][Branch1][Ring2][C][Branch1][C][H][Branch1][#Branch2][O][C][Branch1][C][H][Branch1][C][H][H][C][Branch1][C][H][Branch1][#Branch2][O][C][Branch1][C][H][Branch1][C][H][H][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Ring2][Ring2][C][Lr]",
+      "smiles_lr": "COC(c1cc[c]([Lr])cc1)C(OC)c1cc[c]([Lr])cc1"
+    },
+    "E89": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch1][C][H][=C][C][=Branch1][Branch1][=C][Ring1][Branch2][H][CH0][Branch1][C][Lr][C][=C][Branch1][C][H][C][Branch1][C][H][=C][Branch1][C][H][C][Branch1][C][H][=C][Ring1][#Branch2][CH0][Ring1][P][Branch1][C][Lr][C][=C][Branch1][C][H][C][Branch1][C][H][=C][Branch1][C][H][C][Branch1][C][H][=C][Ring1][#Branch2][Ring2][Ring1][Branch2]",
+      "smiles_lr": "[Lr][C]12c3ccccc3[C]([Lr])(c3ccccc31)c1ccccc12"
+    },
+    "E9": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[Lr][CH0][=N][N][=C][Branch2][Ring1][=Branch1][C][=N][N][=C][Branch1][N][C][=N][N][=CH0][Branch1][C][Lr][N][=N][Ring1][#Branch1][N][=N][Ring1][=N][N][=N][Ring2][Ring1][Ring1]",
+      "smiles_lr": "[Lr][c]1nnc(-c2nnc(-c3nn[c]([Lr])nn3)nn2)nn1"
+    },
+    "E92": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Ring1][#Branch2][H]",
+      "smiles_lr": "[Lr][c]1ccc[c]([Lr])c1"
+    },
+    "E95": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][Branch1][C][H][O][C][=CH0][Branch1][C][Lr][S][CH0][Branch1][C][Lr][=C][Ring1][#Branch1][O][C][Ring1][N][Branch1][C][H][H]",
+      "smiles_lr": "[Lr][c]1s[c]([Lr])c2c1OCCO2"
+    },
+    "E96": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch1][#Branch2][O][CH0][Branch1][C][H][Branch1][C][H][Lr][=C][Branch1][C][H][C][Branch1][#Branch2][O][CH0][Branch1][C][H][Branch1][C][H][Lr][=C][Ring2][Ring1][C][H]",
+      "smiles_lr": "[Lr][CH2]Oc1cccc(O[CH2][Lr])c1"
+    },
+    "E97": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch2][Ring2][Ring2][C][Branch1][C][H][Branch1][C][H][C][Branch1][C][H][Branch1][C][H][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Ring2][Ring1][#Branch2][Lr]",
+      "smiles_lr": "[Lr][c]1ccc(CCc2cc[c]([Lr])cc2)cc1"
+    },
+    "E98": {
+      "kind": "edge",
+      "cn": 2,
+      "selfies": "[H][C][=C][Branch1][C][H][C][=C][Branch1][=Branch2][C][Branch1][C][H][=CH0][Ring1][Branch2][Lr][C][Branch1][C][H][Branch1][C][H][C][Branch1][Branch2][C][Ring1][O][Branch1][C][H][H][C][Branch1][C][H][Branch1][C][H][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][C][Ring2][Ring1][C][Branch1][C][H][H]",
+      "smiles_lr": "[Lr][c]1ccc2c(c1)CC1(C2)Cc2cc[c]([Lr])cc2C1"
+    },
+    "N1": {
+      "kind": "node",
+      "cn": 4,
+      "selfies": "[H][C][=CH0][Branch1][C][Lr][C][=C][Branch1][C][H][C][Branch1][C][H][=C][CH0][Branch1][C][Lr][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][C][Branch1][C][H][=C][Branch1][C][H][C][=Branch1][=Branch1][=CH0][Ring2][Ring1][=Branch1][Lr][C][Ring2][Ring1][Branch1][=C][Ring1][P][Ring1][#Branch2]",
+      "smiles_lr": "[Lr][c]1c[c]([Lr])c2ccc3[c]([Lr])c[c]([Lr])c4ccc1c2c43"
+    },
+    "N10": {
+      "kind": "node",
+      "cn": 3,
+      "selfies": "[H][C][=CH0][Branch1][C][Lr][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=CH0][Ring1][#Branch2][Lr]",
+      "smiles_lr": "[Lr][c]1c[c]([Lr])c[c]([Lr])c1"
+    },
+    "N110": {
+      "kind": "node",
+      "cn": 3,
+      "selfies": "[H][C][=CH0][Branch1][C][Lr][S][C][=C][Ring1][=Branch1][C][S][CH0][Branch1][C][Lr][=C][Branch1][C][H][C][=Ring1][#Branch1][C][S][CH0][Branch1][C][Lr][=C][Branch1][C][H][C][Ring1][S][=Ring1][#Branch1]",
+      "smiles_lr": "[Lr][c]1cc2c(s1)c1c[c]([Lr])sc1c1c[c]([Lr])sc21"
+    },
+    "N12": {
+      "kind": "node",
+      "cn": 4,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch2][=Branch1][Branch2][C][=Branch2][Ring2][#C][=C][Branch2][Ring1][=Branch1][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Ring2][Ring2][N][Lr]",
+      "smiles_lr": "[Lr][c]1ccc(C(=C(c2cc[c]([Lr])cc2)c2cc[c]([Lr])cc2)c2cc[c]([Lr])cc2)cc1"
+    },
+    "N126": {
+      "kind": "node",
+      "cn": 3,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch2][#Branch1][=Branch2][N][Branch1][C][H][C][=Branch1][C][=O][C][=C][Branch1][C][H][C][Branch2][Ring1][=C][C][=Branch1][C][=O][N][Branch1][C][H][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][=C][Branch1][C][H][C][Branch2][Ring1][=C][C][=Branch1][C][=O][N][Branch1][C][H][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][=C][Ring2][Ring2][=Branch1][H][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Ring2][Branch1][Ring2][Lr]",
+      "smiles_lr": "O=C(Nc1cc[c]([Lr])cc1)c1cc(C(=O)Nc2cc[c]([Lr])cc2)cc(C(=O)Nc2cc[c]([Lr])cc2)c1"
+    },
+    "N129": {
+      "kind": "node",
+      "cn": 4,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch2][=Branch2][#C][O][C][Branch1][C][H][Branch1][C][H][C][Branch2][Ring2][=Branch1][C][Branch1][C][H][Branch1][C][H][O][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][O][C][Branch1][C][H][Branch1][C][H][H][Branch2][Ring2][=Branch1][C][Branch1][C][H][Branch1][C][H][O][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][O][C][Branch1][C][H][Branch1][C][H][H][C][Branch1][C][H][Branch1][C][H][O][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][O][C][Branch1][C][H][Branch1][C][H][H][=C][Branch1][#Branch2][O][C][Branch1][C][H][Branch1][C][H][H][C][Branch1][C][H][=CH0][Ring2][=Branch1][O][Lr]",
+      "smiles_lr": "COc1c[c]([Lr])ccc1OCC(COc1cc[c]([Lr])cc1OC)(COc1cc[c]([Lr])cc1OC)COc1cc[c]([Lr])cc1OC"
+    },
+    "N13": {
+      "kind": "node",
+      "cn": 4,
+      "selfies": "[H][C][=C][Branch1][C][H][C][=N][C][Ring1][=Branch1][=CH0][Branch1][C][Lr][C][=C][Branch1][C][H][C][Branch1][C][H][=C][Branch2][Ring2][O][CH0][Branch1][C][Lr][=C][N][=C][Branch1][=Branch2][C][Branch1][C][H][=C][Ring1][=Branch1][H][CH0][Branch1][C][Lr][=C][C][Branch1][C][H][=C][Branch1][C][H][C][=Branch1][=Branch1][=CH0][Ring2][Ring1][=N][Lr][N][Ring1][=Branch2][H][N][Ring2][Ring1][N][H]",
+      "smiles_lr": "[Lr][c]1c2nc([c]([Lr])c3ccc([nH]3)[c]([Lr])c3nc([c]([Lr])c4ccc1[nH]4)C=C3)C=C2"
+    },
+    "N130": {
+      "kind": "node",
+      "cn": 3,
+      "selfies": "[H][C][Branch1][C][H][N][C][Branch1][C][H][Branch1][C][H][CH0][Branch1][C][Lr][C][Branch1][C][H][Branch1][C][H][CH0][Ring1][N][Branch1][C][Lr][C][Branch1][C][H][Branch1][C][H][CH0][Branch1][C][Lr][Branch1][Branch2][C][Ring1][P][Branch1][C][H][H][C][Ring1][S][Branch1][C][H][H]",
+      "smiles_lr": "[Lr][C]12CN3C[C]([Lr])(C1)C[C]([Lr])(C3)C2"
+    },
+    "N163": {
+      "kind": "node",
+      "cn": 3,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch2][Branch1][C][P][=Branch1][C][=O][Branch2][Ring1][=Branch1][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Ring2][Ring1][P][Lr]",
+      "smiles_lr": "O=P(c1cc[c]([Lr])cc1)(c1cc[c]([Lr])cc1)c1cc[c]([Lr])cc1"
+    },
+    "N168": {
+      "kind": "node",
+      "cn": 4,
+      "selfies": "[H][C][Branch1][C][H][Branch1][C][H][C][=CH0][Branch1][C][Lr][C][Branch1][=Branch2][C][Branch1][C][H][Branch1][C][H][H][=C][C][Branch1][=Branch2][C][Branch1][C][H][Branch1][C][H][H][=C][Ring1][#C][C][Branch1][C][H][Branch1][C][H][C][=C][Branch1][=Branch2][C][Branch1][C][H][Branch1][C][H][H][CH0][Branch1][C][Lr][=C][Branch1][=Branch2][C][Branch1][C][H][Branch1][C][H][H][C][=Branch1][N][=C][Ring1][#C][C][Branch1][C][H][Branch1][C][H][H][C][Branch1][C][H][Branch1][C][H][C][=C][Branch1][=Branch2][C][Branch1][C][H][Branch1][C][H][H][CH0][Branch1][C][Lr][=C][Branch1][=Branch2][C][Branch1][C][H][Branch1][C][H][H][C][=Branch1][N][=C][Ring1][#C][C][Branch1][C][H][Branch1][C][H][H][C][Branch1][C][H][Branch1][C][H][C][=C][Branch1][=Branch2][C][Branch1][C][H][Branch1][C][H][H][CH0][Branch1][C][Lr][=C][Branch1][=Branch2][C][Branch1][C][H][Branch1][C][H][H][C][=Branch1][N][=C][Ring1][#C][C][Branch1][C][H][Branch1][C][H][H][C][Ring2][=Branch1][#Branch2][Branch1][C][H][H]",
+      "smiles_lr": "Cc1[c]([Lr])c(C)c2c(C)c1Cc1c(C)[c]([Lr])c(C)c(c1C)Cc1c(C)[c]([Lr])c(C)c(c1C)Cc1c(C)[c]([Lr])c(C)c(c1C)C2"
+    },
+    "N176": {
+      "kind": "node",
+      "cn": 3,
+      "selfies": "[H][O][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=CH0][Branch1][C][Lr][C][Branch1][C][H][=CH0][Ring1][#Branch2][Lr]",
+      "smiles_lr": "Oc1c[c]([Lr])[c]([Lr])c[c]1[Lr]"
+    },
+    "N19": {
+      "kind": "node",
+      "cn": 3,
+      "selfies": "[Lr][CH0][=N][CH0][Branch1][C][Lr][=N][CH0][Branch1][C][Lr][=N][Ring1][Branch2]",
+      "smiles_lr": "[Lr][c]1n[c]([Lr])n[c]([Lr])n1"
+    },
+    "N196": {
+      "kind": "node",
+      "cn": 3,
+      "selfies": "[H][C][=CH0][Branch1][C][Lr][N][=CH0][Branch1][C][Lr][C][Branch1][C][H][=CH0][Ring1][=Branch2][Lr]",
+      "smiles_lr": "[Lr][c]1c[c]([Lr])n[c]([Lr])c1"
+    },
+    "N201": {
+      "kind": "node",
+      "cn": 4,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch2][Ring2][=N][N][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][C][Branch1][C][H][=C][Ring1][#Branch2][Ring2][Ring1][Branch1][=C][Branch1][C][H][C][Branch1][C][H][=C][Ring2][Ring1][=C][N][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][C][Branch1][C][H][=C][Ring1][#Branch2][Ring2][Ring1][Branch1]",
+      "smiles_lr": "[Lr][c]1ccc2c(c1)c1c[c]([Lr])ccc1n2-c1ccc(-n2c3cc[c]([Lr])cc3c3c[c]([Lr])ccc32)cc1"
+    },
+    "N202": {
+      "kind": "node",
+      "cn": 4,
+      "selfies": "[H][C][=C][Branch1][=Branch2][CH0][Branch1][C][H][Branch1][C][H][Lr][C][Branch1][=Branch2][CH0][Branch1][C][H][Branch1][C][H][Lr][=C][Branch1][C][H][C][Branch1][=Branch2][CH0][Branch1][C][H][Branch1][C][H][Lr][=C][Ring2][Ring1][Ring1][CH0][Branch1][C][H][Branch1][C][H][Lr]",
+      "smiles_lr": "[Lr][CH2]c1cc([CH2][Lr])c([CH2][Lr])cc1[CH2][Lr]"
+    },
+    "N218": {
+      "kind": "node",
+      "cn": 4,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch2][Branch1][C][CH0][Branch1][C][Lr][Branch2][Ring1][=Branch1][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Ring2][Ring1][P][Lr]",
+      "smiles_lr": "[Lr][c]1ccc([C]([Lr])(c2cc[c]([Lr])cc2)c2cc[c]([Lr])cc2)cc1"
+    },
+    "N223": {
+      "kind": "node",
+      "cn": 4,
+      "selfies": "[H][CH0][Branch1][C][Lr][CH0][Branch1][C][H][Branch1][C][Lr][CH0][Branch1][C][H][Branch1][C][Lr][CH0][Ring1][=Branch2][Branch1][C][H][Lr]",
+      "smiles_lr": "[Lr][CH]1[CH]([Lr])[CH]([Lr])[CH]1[Lr]"
+    },
+    "N224": {
+      "kind": "node",
+      "cn": 8,
+      "selfies": "[H][C][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Branch2][#Branch1][Branch1][C][=C][Branch1][C][H][C][Branch2][Ring1][=Branch1][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Ring1][#Branch2][H][=C][Branch2][Ring1][=Branch1][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Ring1][#Branch2][H][C][Branch1][C][H][=C][Ring2][Ring1][=C][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Ring1][#Branch2][H][C][Branch1][C][H][=CH0][Ring2][Branch1][C][Lr]",
+      "smiles_lr": "[Lr][c]1c[c]([Lr])cc(-c2cc(-c3c[c]([Lr])c[c]([Lr])c3)c(-c3c[c]([Lr])c[c]([Lr])c3)cc2-c2c[c]([Lr])c[c]([Lr])c2)c1"
+    },
+    "N225": {
+      "kind": "node",
+      "cn": 3,
+      "selfies": "[H][C][Branch1][C][H][Branch1][C][H][C][=CH0][Branch1][C][Lr][C][Branch1][=Branch2][C][Branch1][C][H][Branch1][C][H][H][=CH0][Branch1][C][Lr][C][Branch1][=Branch2][C][Branch1][C][H][Branch1][C][H][H][=CH0][Ring1][S][Lr]",
+      "smiles_lr": "Cc1[c]([Lr])c(C)[c]([Lr])c(C)[c]1[Lr]"
+    },
+    "N227": {
+      "kind": "node",
+      "cn": 6,
+      "selfies": "[H][CH0][Branch1][C][H][Branch1][C][Lr][N][Branch2][Branch1][=Branch1][C][=N][C][Branch2][Ring1][Ring2][N][Branch1][=Branch2][CH0][Branch1][C][H][Branch1][C][H][Lr][CH0][Branch1][C][H][Branch1][C][H][Lr][=N][C][Branch2][Ring1][Ring2][N][Branch1][=Branch2][CH0][Branch1][C][H][Branch1][C][H][Lr][CH0][Branch1][C][H][Branch1][C][H][Lr][=N][Ring2][Ring1][Branch2][CH0][Branch1][C][H][Branch1][C][H][Lr]",
+      "smiles_lr": "[Lr][CH2]N([CH2][Lr])c1nc(N([CH2][Lr])[CH2][Lr])nc(N([CH2][Lr])[CH2][Lr])n1"
+    },
+    "N231": {
+      "kind": "node",
+      "cn": 3,
+      "selfies": "[H][C][=C][Branch1][#Branch1][O][CH0][=Branch1][C][=O][Lr][C][Branch1][C][H][=C][Branch1][#Branch1][O][CH0][=Branch1][C][=O][Lr][C][Branch1][C][H][=C][Ring1][S][O][CH0][=Branch1][C][=O][Lr]",
+      "smiles_lr": "O=[C]([Lr])Oc1cc(O[C](=O)[Lr])cc(O[C](=O)[Lr])c1"
+    },
+    "N236": {
+      "kind": "node",
+      "cn": 8,
+      "selfies": "[H][C][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Branch2][=Branch2][Branch1][O][C][Branch1][C][H][Branch1][C][H][C][=C][Branch1][C][H][C][Branch2][Ring1][=C][C][Branch1][C][H][Branch1][C][H][O][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Ring1][#Branch2][H][=C][Branch2][Ring1][=C][C][Branch1][C][H][Branch1][C][H][O][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Ring1][#Branch2][H][C][Branch1][C][H][=C][Ring2][Ring2][=Branch1][C][Branch1][C][H][Branch1][C][H][O][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Ring1][#Branch2][H][C][Branch1][C][H][=CH0][Ring2][=Branch1][C][Lr]",
+      "smiles_lr": "[Lr][c]1c[c]([Lr])cc(OCc2cc(COc3c[c]([Lr])c[c]([Lr])c3)c(COc3c[c]([Lr])c[c]([Lr])c3)cc2COc2c[c]([Lr])c[c]([Lr])c2)c1"
+    },
+    "N244": {
+      "kind": "node",
+      "cn": 6,
+      "selfies": "[H][CH0][Branch1][C][Lr][CH0][Branch1][C][H][Branch1][C][Lr][CH0][Branch1][C][H][Branch1][C][Lr][CH0][Branch1][C][H][Branch1][C][Lr][CH0][Branch1][C][H][Branch1][C][Lr][CH0][Ring1][#C][Branch1][C][H][Lr]",
+      "smiles_lr": "[Lr][CH]1[CH]([Lr])[CH]([Lr])[CH]([Lr])[CH]([Lr])[CH]1[Lr]"
+    },
+    "N25": {
+      "kind": "node",
+      "cn": 3,
+      "selfies": "[H][C][=C][C][=C][Branch1][C][H][NH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][Branch2][C][=C][Branch1][C][H][NH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][Branch2][C][Ring2][Ring1][C][=C][Branch1][C][H][NH0][Ring2][Ring1][=Branch1][Lr]",
+      "smiles_lr": "[Lr][n]1cc2c3c[n]([Lr])cc3c3c[n]([Lr])cc3c2c1"
+    },
+    "N258": {
+      "kind": "node",
+      "cn": 6,
+      "selfies": "[H][C][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Branch2][Branch2][Ring1][N][N][=N][C][Branch2][#Branch1][#Branch1][C][=C][Branch1][C][H][C][Branch2][Ring1][P][C][N][=N][N][Branch2][Ring1][=Branch1][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Ring1][#Branch2][H][C][=Ring1][S][H][=C][Branch1][C][H][C][Branch2][Ring1][P][C][N][=N][N][Branch2][Ring1][=Branch1][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Ring1][#Branch2][H][C][=Ring1][S][H][=C][Ring2][Ring2][#Branch2][H][=C][Ring2][Ring2][S][H][C][Branch1][C][H][=CH0][Ring2][Branch1][#Branch2][Lr]",
+      "smiles_lr": "[Lr][c]1c[c]([Lr])cc(-n2cc(-c3cc(-c4cn(-c5c[c]([Lr])c[c]([Lr])c5)nn4)cc(-c4cn(-c5c[c]([Lr])c[c]([Lr])c5)nn4)c3)nn2)c1"
+    },
+    "N271": {
+      "kind": "node",
+      "cn": 4,
+      "selfies": "[H][C][Branch1][C][H][Branch1][C][H][C][=CH0][Branch1][C][Lr][C][Branch1][=Branch2][C][Branch1][C][H][Branch1][C][H][H][=C][Branch2][Ring2][O][C][=C][Branch1][=Branch2][C][Branch1][C][H][Branch1][C][H][H][CH0][Branch1][C][Lr][=C][Branch1][=Branch2][C][Branch1][C][H][Branch1][C][H][H][CH0][Branch1][C][Lr][=C][Ring1][S][C][Branch1][C][H][Branch1][C][H][H][C][Branch1][=Branch2][C][Branch1][C][H][Branch1][C][H][H][=CH0][Ring2][Ring2][Ring1][Lr]",
+      "smiles_lr": "Cc1[c]([Lr])c(C)c(-c2c(C)[c]([Lr])c(C)[c]([Lr])c2C)c(C)[c]1[Lr]"
+    },
+    "N277": {
+      "kind": "node",
+      "cn": 3,
+      "selfies": "[H][CH0][Branch1][C][H][Branch1][C][Lr][CH0][Branch1][C][H][Branch1][C][Lr][CH0][Branch1][C][H][Branch1][C][H][Lr]",
+      "smiles_lr": "[Lr][CH2][CH]([Lr])[CH2][Lr]"
+    },
+    "N279": {
+      "kind": "node",
+      "cn": 3,
+      "selfies": "[H][C][=Branch2][Ring1][#Branch1][=N][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Ring1][#Branch2][H][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H]",
+      "smiles_lr": "[Lr][c]1ccc(C=Nc2c[c]([Lr])c[c]([Lr])c2)cc1"
+    },
+    "N285": {
+      "kind": "node",
+      "cn": 3,
+      "selfies": "[H][N][CH0][Branch1][C][Lr][=N][CH0][Branch1][C][Lr][=CH0][Ring1][#Branch1][Lr]",
+      "smiles_lr": "[Lr][c]1n[c]([Lr])[c]([Lr])[nH]1"
+    },
+    "N296": {
+      "kind": "node",
+      "cn": 6,
+      "selfies": "[H][CH0][Branch1][C][H][Branch1][C][Lr][C][=C][Branch1][=Branch2][CH0][Branch1][C][H][Branch1][C][H][Lr][C][Branch1][=Branch2][CH0][Branch1][C][H][Branch1][C][H][Lr][=C][Branch1][=Branch2][CH0][Branch1][C][H][Branch1][C][H][Lr][C][Branch1][=Branch2][CH0][Branch1][C][H][Branch1][C][H][Lr][=C][Ring2][Ring1][=Branch1][CH0][Branch1][C][H][Branch1][C][H][Lr]",
+      "smiles_lr": "[Lr][CH2]c1c([CH2][Lr])c([CH2][Lr])c([CH2][Lr])c([CH2][Lr])c1[CH2][Lr]"
+    },
+    "N3": {
+      "kind": "node",
+      "cn": 4,
+      "selfies": "[H][C][=CH0][Branch1][C][Lr][C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][CH0][Ring1][#Branch2][Branch1][C][Lr][C][Branch1][C][H][=CH0][Ring1][O][Lr]",
+      "smiles_lr": "[Lr][C]1=C[C]2([Lr])C=[C]([Lr])C1[C]([Lr])=C2"
+    },
+    "N313": {
+      "kind": "node",
+      "cn": 4,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch2][Branch2][#Branch1][O][C][Branch1][C][H][Branch1][C][H][C][Branch2][Ring1][=C][C][Branch1][C][H][Branch1][C][H][O][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][Branch2][Ring1][=C][C][Branch1][C][H][Branch1][C][H][O][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][C][Branch1][C][H][Branch1][C][H][O][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Ring2][Branch1][O][Lr]",
+      "smiles_lr": "[Lr][c]1ccc(OCC(COc2cc[c]([Lr])cc2)(COc2cc[c]([Lr])cc2)COc2cc[c]([Lr])cc2)cc1"
+    },
+    "N325": {
+      "kind": "node",
+      "cn": 6,
+      "selfies": "[H][C][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Branch2][Branch1][P][C][=C][Branch1][C][H][C][Branch2][Ring1][=Branch1][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Ring1][#Branch2][H][=C][Branch1][C][H][C][Branch2][Ring1][=Branch1][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Ring1][#Branch2][H][=C][Ring2][Ring1][=C][H][C][Branch1][C][H][=CH0][Ring2][Ring2][Branch2][Lr]",
+      "smiles_lr": "[Lr][c]1c[c]([Lr])cc(-c2cc(-c3c[c]([Lr])c[c]([Lr])c3)cc(-c3c[c]([Lr])c[c]([Lr])c3)c2)c1"
+    },
+    "N333": {
+      "kind": "node",
+      "cn": 3,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch2][Branch1][C][C][Branch1][C][H][Branch2][Ring1][=Branch1][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Ring2][Ring1][P][Lr]",
+      "smiles_lr": "[Lr][c]1ccc(C(c2cc[c]([Lr])cc2)c2cc[c]([Lr])cc2)cc1"
+    },
+    "N349": {
+      "kind": "node",
+      "cn": 6,
+      "selfies": "[H][C][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Branch2][=Branch1][=Branch1][N][Branch1][C][H][C][=N][C][Branch2][Ring1][#Branch2][N][Branch1][C][H][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Ring1][#Branch2][H][=N][C][Branch2][Ring1][#Branch2][N][Branch1][C][H][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Ring1][#Branch2][H][=N][Ring2][Ring1][S][C][Branch1][C][H][=CH0][Ring2][Ring2][O][Lr]",
+      "smiles_lr": "[Lr][c]1c[c]([Lr])cc(Nc2nc(Nc3c[c]([Lr])c[c]([Lr])c3)nc(Nc3c[c]([Lr])c[c]([Lr])c3)n2)c1"
+    },
+    "N367": {
+      "kind": "node",
+      "cn": 4,
+      "selfies": "[H][CH0][Branch1][C][Lr][=C][Branch1][C][H][C][=C][Branch1][C][H][C][Branch1][C][H][=C][Branch2][=Branch2][#C][O][C][Branch1][C][H][Branch1][C][H][C][Branch2][Ring2][=Branch1][C][Branch1][C][H][Branch1][C][H][O][C][=C][Branch1][C][H][C][Branch1][C][H][=C][Branch1][#Branch2][C][Branch1][C][H][=CH0][Branch1][C][H][Lr][C][Branch1][C][H][=C][Ring1][=C][H][Branch2][Ring2][=Branch1][C][Branch1][C][H][Branch1][C][H][O][C][=C][Branch1][C][H][C][Branch1][C][H][=C][Branch1][#Branch2][C][Branch1][C][H][=CH0][Branch1][C][H][Lr][C][Branch1][C][H][=C][Ring1][=C][H][C][Branch1][C][H][Branch1][C][H][O][C][=C][Branch1][C][H][C][Branch1][C][H][=C][Branch1][#Branch2][C][Branch1][C][H][=CH0][Branch1][C][H][Lr][C][Branch1][C][H][=C][Ring1][=C][H][C][Branch1][C][H][=C][Ring2][=Branch1][#Branch1][H]",
+      "smiles_lr": "[Lr][CH]=Cc1ccc(OCC(COc2ccc(C=[CH][Lr])cc2)(COc2ccc(C=[CH][Lr])cc2)COc2ccc(C=[CH][Lr])cc2)cc1"
+    },
+    "N386": {
+      "kind": "node",
+      "cn": 3,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch2][=Branch1][#Branch1][C][#C][C][=C][Branch1][C][H][C][Branch2][Ring1][Branch2][C][#C][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][=C][Branch1][C][H][C][Branch2][Ring1][Branch2][C][#C][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][=C][Ring2][Ring2][C][H][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Ring2][Ring2][=C][Lr]",
+      "smiles_lr": "[Lr][c]1ccc(C#Cc2cc(C#Cc3cc[c]([Lr])cc3)cc(C#Cc3cc[c]([Lr])cc3)c2)cc1"
+    },
+    "N388": {
+      "kind": "node",
+      "cn": 4,
+      "selfies": "[H][CH0][Branch1][C][H][Branch1][C][Lr][C][Branch1][=Branch2][CH0][Branch1][C][H][Branch1][C][H][Lr][Branch1][=Branch2][CH0][Branch1][C][H][Branch1][C][H][Lr][CH0][Branch1][C][H][Branch1][C][H][Lr]",
+      "smiles_lr": "[Lr][CH2]C([CH2][Lr])([CH2][Lr])[CH2][Lr]"
+    },
+    "N399": {
+      "kind": "node",
+      "cn": 4,
+      "selfies": "[H][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][C][=Branch1][Branch1][=CH0][Ring1][Branch2][Lr][C][=Branch1][C][=O][C][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Ring1][#Branch2][C][Ring1][P][=O]",
+      "smiles_lr": "O=C1c2[c]([Lr])cc[c]([Lr])c2C(=O)c2[c]([Lr])cc[c]([Lr])c21"
+    },
+    "N4": {
+      "kind": "node",
+      "cn": 4,
+      "selfies": "[H][C][=CH0][Branch1][C][Lr][CH0][Branch1][C][Lr][=C][Branch1][C][H][CH0][Branch1][C][Lr][=CH0][Ring1][#Branch2][Lr]",
+      "smiles_lr": "[Lr][c]1c[c]([Lr])[c]([Lr])c[c]1[Lr]"
+    },
+    "N408": {
+      "kind": "node",
+      "cn": 3,
+      "selfies": "[H][C][=C][Branch1][#Branch2][O][CH0][Branch1][C][H][Branch1][C][H][Lr][C][Branch1][C][H][=C][Branch1][#Branch2][O][CH0][Branch1][C][H][Branch1][C][H][Lr][C][Branch1][C][H][=C][Ring2][Ring1][C][O][CH0][Branch1][C][H][Branch1][C][H][Lr]",
+      "smiles_lr": "[Lr][CH2]Oc1cc(O[CH2][Lr])cc(O[CH2][Lr])c1"
+    },
+    "N410": {
+      "kind": "node",
+      "cn": 3,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch2][Ring2][#C][N][Branch2][Ring1][=Branch1][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Ring2][Ring1][S][Lr]",
+      "smiles_lr": "[Lr][c]1ccc(N(c2cc[c]([Lr])cc2)c2cc[c]([Lr])cc2)cc1"
+    },
+    "N413": {
+      "kind": "node",
+      "cn": 4,
+      "selfies": "[H][C][=CH0][Branch1][C][Lr][CH0][Branch1][C][Lr][=C][Branch1][C][H][C][=C][Branch1][C][H][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][C][Branch1][C][H][=C][Ring2][Ring1][#Branch1][Ring1][S]",
+      "smiles_lr": "[Lr][c]1cc2cc3c[c]([Lr])[c]([Lr])cc3cc2c[c]1[Lr]"
+    },
+    "N418": {
+      "kind": "node",
+      "cn": 6,
+      "selfies": "[H][C][Branch2][Ring1][=Branch1][C][=C][Branch1][C][Cl][CH0][Branch1][C][Lr][=C][Branch1][C][Cl][CH0][Branch1][C][Lr][=C][Ring1][#Branch2][Cl][Branch2][Ring1][=Branch1][C][=C][Branch1][C][Cl][CH0][Branch1][C][Lr][=C][Branch1][C][Cl][CH0][Branch1][C][Lr][=C][Ring1][#Branch2][Cl][C][=C][Branch1][C][Cl][CH0][Branch1][C][Lr][=C][Branch1][C][Cl][CH0][Branch1][C][Lr][=C][Ring1][#Branch2][Cl]",
+      "smiles_lr": "Clc1[c]([Lr])c(Cl)c(C(c2c(Cl)[c]([Lr])c(Cl)[c]([Lr])c2Cl)c2c(Cl)[c]([Lr])c(Cl)[c]([Lr])c2Cl)c(Cl)[c]1[Lr]"
+    },
+    "N429": {
+      "kind": "node",
+      "cn": 3,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch2][Ring2][#C][P][Branch2][Ring1][=Branch1][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Ring2][Ring1][S][Lr]",
+      "smiles_lr": "[Lr][c]1ccc(P(c2cc[c]([Lr])cc2)c2cc[c]([Lr])cc2)cc1"
+    },
+    "N43": {
+      "kind": "node",
+      "cn": 4,
+      "selfies": "[H][C][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Branch2][Ring1][P][C][N][=N][N][Branch2][Ring1][=Branch1][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Ring1][#Branch2][H][C][=Ring1][S][H][C][Branch1][C][H][=CH0][Ring2][Ring1][#Branch2][Lr]",
+      "smiles_lr": "[Lr][c]1c[c]([Lr])cc(-c2cn(-c3c[c]([Lr])c[c]([Lr])c3)nn2)c1"
+    },
+    "N443": {
+      "kind": "node",
+      "cn": 8,
+      "selfies": "[H][C][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Branch2][Branch2][#Branch1][O][C][Branch1][C][H][Branch1][C][H][C][Branch2][Ring1][=C][C][Branch1][C][H][Branch1][C][H][O][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Ring1][#Branch2][H][Branch2][Ring1][=C][C][Branch1][C][H][Branch1][C][H][O][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Ring1][#Branch2][H][C][Branch1][C][H][Branch1][C][H][O][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Ring1][#Branch2][H][C][Branch1][C][H][=CH0][Ring2][Branch1][O][Lr]",
+      "smiles_lr": "[Lr][c]1c[c]([Lr])cc(OCC(COc2c[c]([Lr])c[c]([Lr])c2)(COc2c[c]([Lr])c[c]([Lr])c2)COc2c[c]([Lr])c[c]([Lr])c2)c1"
+    },
+    "N456": {
+      "kind": "node",
+      "cn": 3,
+      "selfies": "[H][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][C][Branch2][Branch2][=C][O][C][Branch1][C][H][Branch1][C][H][C][=C][Branch1][=Branch2][C][Branch1][C][H][Branch1][C][H][H][C][Branch2][Ring1][=C][C][Branch1][C][H][Branch1][C][H][O][C][=C][Branch1][C][H][C][Branch1][C][H][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Ring1][#Branch2][H][=C][Branch1][=Branch2][C][Branch1][C][H][Branch1][C][H][H][C][Branch2][Ring1][=C][C][Branch1][C][H][Branch1][C][H][O][C][=C][Branch1][C][H][C][Branch1][C][H][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Ring1][#Branch2][H][=C][Ring2][Ring2][N][C][Branch1][C][H][Branch1][C][H][H][=C][Ring2][Branch1][=N][H]",
+      "smiles_lr": "Cc1c(COc2ccc[c]([Lr])c2)c(C)c(COc2ccc[c]([Lr])c2)c(C)c1COc1ccc[c]([Lr])c1"
+    },
+    "N46": {
+      "kind": "node",
+      "cn": 4,
+      "selfies": "[H][C][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Branch2][Ring2][Ring2][C][Branch1][C][H][Branch1][C][H][C][Branch1][C][H][Branch1][C][H][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Ring1][#Branch2][H][C][Branch1][C][H][=CH0][Ring2][Ring1][#Branch2][Lr]",
+      "smiles_lr": "[Lr][c]1c[c]([Lr])cc(CCc2c[c]([Lr])c[c]([Lr])c2)c1"
+    },
+    "N466": {
+      "kind": "node",
+      "cn": 4,
+      "selfies": "[H][C][Branch1][C][H][Branch1][#Branch1][O][CH0][=Branch1][C][=O][Lr][C][Branch1][=C][C][Branch1][C][H][Branch1][C][H][O][CH0][=Branch1][C][=O][Lr][Branch1][=C][C][Branch1][C][H][Branch1][C][H][O][CH0][=Branch1][C][=O][Lr][C][Branch1][C][H][Branch1][C][H][O][CH0][=Branch1][C][=O][Lr]",
+      "smiles_lr": "O=[C]([Lr])OCC(CO[C](=O)[Lr])(CO[C](=O)[Lr])CO[C](=O)[Lr]"
+    },
+    "N471": {
+      "kind": "node",
+      "cn": 4,
+      "selfies": "[H][C][=Branch2][Ring1][#Branch2][=C][Branch1][C][H][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Ring1][#Branch2][H][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Ring1][#Branch2][H]",
+      "smiles_lr": "[Lr][c]1c[c]([Lr])cc(C=Cc2c[c]([Lr])c[c]([Lr])c2)c1"
+    },
+    "N473": {
+      "kind": "node",
+      "cn": 3,
+      "selfies": "[H][C][=CH0][Branch1][C][Lr][S][C][Branch2][Ring2][P][C][=C][Branch1][C][H][C][Branch1][#C][C][S][CH0][Branch1][C][Lr][=C][Branch1][C][H][C][=Ring1][#Branch1][H][=C][Branch1][C][H][C][Branch1][#C][C][S][CH0][Branch1][C][Lr][=C][Branch1][C][H][C][=Ring1][#Branch1][H][=C][Ring2][Ring1][Branch2][H][=C][Ring2][Ring1][#C][H]",
+      "smiles_lr": "[Lr][c]1ccc(-c2cc(-c3cc[c]([Lr])s3)cc(-c3cc[c]([Lr])s3)c2)s1"
+    },
+    "N474": {
+      "kind": "node",
+      "cn": 3,
+      "selfies": "[H][C][Branch1][C][H][CH0][Branch1][C][H][Branch1][C][Lr][C][Branch1][C][H][Branch1][C][H][CH0][Branch1][C][H][Branch1][C][Lr][C][Branch1][C][H][Branch1][C][H][CH0][Ring1][#C][Branch1][C][H][Lr]",
+      "smiles_lr": "[Lr][CH]1C[CH]([Lr])C[CH]([Lr])C1"
+    },
+    "N477": {
+      "kind": "node",
+      "cn": 3,
+      "selfies": "[H][C][=C][Branch1][=Branch2][CH0][Branch1][C][H][Branch1][C][H][Lr][C][Branch1][C][H][=C][Branch1][=Branch2][CH0][Branch1][C][H][Branch1][C][H][Lr][C][Branch1][C][H][=C][Ring1][S][CH0][Branch1][C][H][Branch1][C][H][Lr]",
+      "smiles_lr": "[Lr][CH2]c1cc([CH2][Lr])cc([CH2][Lr])c1"
+    },
+    "N48": {
+      "kind": "node",
+      "cn": 3,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch2][Branch2][=C][O][C][Branch1][C][H][Branch1][C][H][C][=C][Branch1][=Branch2][C][Branch1][C][H][Branch1][C][H][H][C][Branch2][Ring1][=C][C][Branch1][C][H][Branch1][C][H][O][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][=C][Branch1][=Branch2][C][Branch1][C][H][Branch1][C][H][H][C][Branch2][Ring1][=C][C][Branch1][C][H][Branch1][C][H][O][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][=C][Ring2][Ring2][N][C][Branch1][C][H][Branch1][C][H][H][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Ring2][Branch1][=N][Lr]",
+      "smiles_lr": "Cc1c(COc2cc[c]([Lr])cc2)c(C)c(COc2cc[c]([Lr])cc2)c(C)c1COc1cc[c]([Lr])cc1"
+    },
+    "N495": {
+      "kind": "node",
+      "cn": 3,
+      "selfies": "[I][C][=CH0][Branch1][C][Lr][C][Branch1][C][I][=CH0][Branch1][C][Lr][C][Branch1][C][I][=CH0][Ring1][#Branch2][Lr]",
+      "smiles_lr": "Ic1[c]([Lr])c(I)[c]([Lr])c(I)[c]1[Lr]"
+    },
+    "N498": {
+      "kind": "node",
+      "cn": 4,
+      "selfies": "[H][C][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Branch2][Ring1][Branch2][N][=N][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Ring1][#Branch2][H][C][Branch1][C][H][=CH0][Ring2][Ring1][=Branch1][Lr]",
+      "smiles_lr": "[Lr][c]1c[c]([Lr])cc(N=Nc2c[c]([Lr])c[c]([Lr])c2)c1"
+    },
+    "N5": {
+      "kind": "node",
+      "cn": 6,
+      "selfies": "[Lr][CH0][=CH0][Branch1][C][Lr][CH0][Branch1][C][Lr][=CH0][Branch1][C][Lr][CH0][Branch1][C][Lr][=CH0][Ring1][#Branch2][Lr]",
+      "smiles_lr": "[Lr][c]1[c]([Lr])[c]([Lr])[c]([Lr])[c]([Lr])[c]1[Lr]"
+    },
+    "N514": {
+      "kind": "node",
+      "cn": 4,
+      "selfies": "[H][C][Branch1][C][H][Branch1][Ring1][OH0][Lr][C][Branch1][#Branch2][C][Branch1][C][H][Branch1][C][H][OH0][Lr][Branch1][#Branch2][C][Branch1][C][H][Branch1][C][H][OH0][Lr][C][Branch1][C][H][Branch1][C][H][OH0][Lr]",
+      "smiles_lr": "[Lr][O]CC(C[O][Lr])(C[O][Lr])C[O][Lr]"
+    },
+    "N516": {
+      "kind": "node",
+      "cn": 3,
+      "selfies": "[H][O][C][Branch2][Ring1][=Branch1][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][Branch2][Ring1][=Branch1][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H]",
+      "smiles_lr": "OC(c1cc[c]([Lr])cc1)(c1cc[c]([Lr])cc1)c1cc[c]([Lr])cc1"
+    },
+    "N522": {
+      "kind": "node",
+      "cn": 4,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch1][C][H][CH0][Branch1][C][H][Branch1][C][Lr][CH0][Branch1][C][H][Branch1][C][Lr][C][Ring1][N][Branch1][C][H][CH0][Branch1][C][H][Branch1][C][Lr][CH0][Ring1][=C][Branch1][C][H][Lr]",
+      "smiles_lr": "[Lr][CH]1[CH]([Lr])C2C=CC1[CH]([Lr])[CH]2[Lr]"
+    },
+    "N558": {
+      "kind": "node",
+      "cn": 3,
+      "selfies": "[H][C][=C][Branch1][C][H][C][=C][Branch1][=Branch2][C][Branch1][C][H][=CH0][Ring1][Branch2][Lr][C][Branch1][=Branch2][C][Branch1][C][H][Branch1][C][H][H][Branch1][=Branch2][C][Branch1][C][H][Branch1][C][H][H][C][=C][Ring1][P][C][=C][Branch2][Ring2][=C][C][=C][Ring1][=Branch1][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][C][Ring1][=N][Branch1][=Branch2][C][Branch1][C][H][Branch1][C][H][H][C][Branch1][C][H][Branch1][C][H][H][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][C][Ring2][Ring2][C][Branch1][=Branch2][C][Branch1][C][H][Branch1][C][H][H][C][Branch1][C][H][Branch1][C][H][H]",
+      "smiles_lr": "CC1(C)c2c[c]([Lr])ccc2-c2c1c1c(c3c2C(C)(C)c2c[c]([Lr])ccc2-3)C(C)(C)c2c[c]([Lr])ccc2-1"
+    },
+    "N564": {
+      "kind": "node",
+      "cn": 4,
+      "selfies": "[H][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][CH0][Branch1][C][Lr][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Ring1][#Branch2][=CH0][Ring1][S][Lr]",
+      "smiles_lr": "[Lr][c]1cc[c]([Lr])c2[c]([Lr])cc[c]([Lr])c12"
+    },
+    "N571": {
+      "kind": "node",
+      "cn": 3,
+      "selfies": "[Lr][CH0][=N][C][=N][CH0][Branch1][C][Lr][=N][C][=N][CH0][Branch1][C][Lr][=N][C][=Branch1][Ring2][=N][Ring1][=C][N][Ring1][=N][Ring1][Branch2]",
+      "smiles_lr": "[Lr][C]1=NC2=N[C]([Lr])=NC3=N[C]([Lr])=NC(=N1)N23"
+    },
+    "N573": {
+      "kind": "node",
+      "cn": 6,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch2][N][=Branch2][C][=C][Branch2][Ring1][=Branch1][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][C][Branch1][C][H][=C][C][=Branch1][=Branch1][=C][Ring2][Ring1][C][H][C][=C][Branch1][C][H][C][Branch2][Ring1][=Branch1][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][=C][Branch2][Ring1][=Branch1][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][C][Branch1][C][H][=C][Ring2][Ring1][=C][C][=C][Branch1][C][H][C][Branch2][Ring1][=Branch1][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][=C][Branch2][Ring1][=Branch1][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][C][Branch1][C][H][=C][Ring2][Branch1][S][Ring2][Ring1][=C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Ring2][#Branch1][Branch2][Lr]",
+      "smiles_lr": "[Lr][c]1ccc(-c2cc3c4cc(-c5cc[c]([Lr])cc5)c(-c5cc[c]([Lr])cc5)cc4c4cc(-c5cc[c]([Lr])cc5)c(-c5cc[c]([Lr])cc5)cc4c3cc2-c2cc[c]([Lr])cc2)cc1"
+    },
+    "N578": {
+      "kind": "node",
+      "cn": 8,
+      "selfies": "[H][NH0][Branch1][C][Lr][P][Branch1][=Branch1][NH0][Branch1][C][H][Lr][=N][P][Branch1][=Branch1][NH0][Branch1][C][H][Lr][Branch1][=Branch1][NH0][Branch1][C][H][Lr][=N][P][Branch1][=Branch1][NH0][Branch1][C][H][Lr][Branch1][=Branch1][NH0][Branch1][C][H][Lr][=N][P][Branch1][=Branch1][NH0][Branch1][C][H][Lr][Branch1][=Branch1][NH0][Branch1][C][H][Lr][=N][Ring2][Ring1][=N]",
+      "smiles_lr": "[Lr][NH]P1([NH][Lr])=NP([NH][Lr])([NH][Lr])=NP([NH][Lr])([NH][Lr])=NP([NH][Lr])([NH][Lr])=N1"
+    },
+    "N592": {
+      "kind": "node",
+      "cn": 3,
+      "selfies": "[H][C][=C][Branch1][C][H][C][=C][Branch1][=Branch2][C][Branch1][C][H][=CH0][Ring1][Branch2][Lr][C][Branch1][S][C][Branch1][C][H][Branch1][C][H][C][Branch1][C][H][Branch1][C][H][H][Branch1][S][C][Branch1][C][H][Branch1][C][H][C][Branch1][C][H][Branch1][C][H][H][C][=C][Ring2][Ring1][#Branch1][C][=C][Branch2][Branch1][N][C][=C][Ring1][=Branch1][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][C][Ring1][=N][Branch1][S][C][Branch1][C][H][Branch1][C][H][C][Branch1][C][H][Branch1][C][H][H][C][Branch1][C][H][Branch1][C][H][C][Branch1][C][H][Branch1][C][H][H][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][C][Ring2][Ring2][Branch2][Branch1][S][C][Branch1][C][H][Branch1][C][H][C][Branch1][C][H][Branch1][C][H][H][C][Branch1][C][H][Branch1][C][H][C][Branch1][C][H][Branch1][C][H][H]",
+      "smiles_lr": "CCC1(CC)c2c[c]([Lr])ccc2-c2c1c1c(c3c2C(CC)(CC)c2c[c]([Lr])ccc2-3)C(CC)(CC)c2c[c]([Lr])ccc2-1"
+    },
+    "N597": {
+      "kind": "node",
+      "cn": 4,
+      "selfies": "[H][C][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][CH0][Branch1][C][Lr][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][C][Ring1][#Branch2][=CH0][Ring1][S][Lr]",
+      "smiles_lr": "[Lr][c]1c[c]([Lr])c2c[c]([Lr])c[c]([Lr])c2c1"
+    },
+    "N600": {
+      "kind": "node",
+      "cn": 4,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch2][=Branch1][#Branch1][C][Branch2][Ring1][=Branch1][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][Branch2][Ring1][=Branch1][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Ring2][Ring2][O][Lr]",
+      "smiles_lr": "[Lr][c]1ccc(C(c2cc[c]([Lr])cc2)(c2cc[c]([Lr])cc2)c2cc[c]([Lr])cc2)cc1"
+    },
+    "N604": {
+      "kind": "node",
+      "cn": 6,
+      "selfies": "[H][C][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Branch2][#Branch1][=Branch2][O][C][Branch1][C][H][Branch1][C][H][C][=C][Branch1][C][H][C][Branch2][Ring1][=C][C][Branch1][C][H][Branch1][C][H][O][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Ring1][#Branch2][H][=C][Branch1][C][H][C][Branch2][Ring1][=C][C][Branch1][C][H][Branch1][C][H][O][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Ring1][#Branch2][H][=C][Ring2][Ring2][=Branch1][H][C][Branch1][C][H][=CH0][Ring2][Branch1][Ring2][Lr]",
+      "smiles_lr": "[Lr][c]1c[c]([Lr])cc(OCc2cc(COc3c[c]([Lr])c[c]([Lr])c3)cc(COc3c[c]([Lr])c[c]([Lr])c3)c2)c1"
+    },
+    "N607": {
+      "kind": "node",
+      "cn": 4,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch2][#Branch1][=C][N][Branch2][Ring1][=Branch1][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][C][=C][Branch1][C][H][C][Branch1][C][H][=C][Branch2][Ring2][#C][N][Branch2][Ring1][=Branch1][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][C][Branch1][C][H][=C][Ring2][Ring1][S][H][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Ring2][Branch1][=Branch1][Lr]",
+      "smiles_lr": "[Lr][c]1ccc(N(c2cc[c]([Lr])cc2)c2ccc(N(c3cc[c]([Lr])cc3)c3cc[c]([Lr])cc3)cc2)cc1"
+    },
+    "N610": {
+      "kind": "node",
+      "cn": 3,
+      "selfies": "[H][C][=C][Branch1][#Branch2][O][C][Branch1][C][H][Branch1][C][H][H][C][Branch1][#Branch2][O][CH0][Branch1][C][H][Branch1][C][H][Lr][=C][Branch1][C][H][C][=C][Ring1][P][C][Branch1][C][H][Branch1][C][H][C][=C][Branch1][C][H][C][Branch1][#Branch2][O][CH0][Branch1][C][H][Branch1][C][H][Lr][=C][Branch1][#Branch2][O][C][Branch1][C][H][Branch1][C][H][H][C][Branch1][C][H][=C][Ring2][Ring1][C][C][Branch1][C][H][Branch1][C][H][C][=C][Branch1][C][H][C][Branch1][#Branch2][O][CH0][Branch1][C][H][Branch1][C][H][Lr][=C][Branch1][#Branch2][O][C][Branch1][C][H][Branch1][C][H][H][C][Branch1][C][H][=C][Ring2][Ring1][C][C][Ring2][Ring2][=N][Branch1][C][H][H]",
+      "smiles_lr": "COc1cc2c(cc1O[CH2][Lr])Cc1cc(OC)c(O[CH2][Lr])cc1Cc1cc(OC)c(O[CH2][Lr])cc1C2"
+    },
+    "N614": {
+      "kind": "node",
+      "cn": 4,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch2][=Branch2][=Branch1][C][=C][Branch1][C][H][C][Branch2][Ring1][=Branch1][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][=C][C][Branch1][C][H][=C][Branch1][C][H][C][=C][Branch2][Ring1][=Branch1][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][C][Branch1][C][H][=C][Branch2][Ring1][=Branch1][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][C][=C][Branch1][C][H][C][Branch1][C][H][=C][Ring2][Branch1][Branch1][C][Ring2][Ring2][#Branch1][=C][Ring1][Branch2][Ring2][Ring2][Ring1][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Ring2][Branch1][S][Lr]",
+      "smiles_lr": "[Lr][c]1ccc(-c2cc(-c3cc[c]([Lr])cc3)c3ccc4c(-c5cc[c]([Lr])cc5)cc(-c5cc[c]([Lr])cc5)c5ccc2c3c54)cc1"
+    },
+    "N62": {
+      "kind": "node",
+      "cn": 4,
+      "selfies": "[H][O][CH0][Branch1][C][Lr][C][Branch1][C][H][Branch1][C][H][CH0][Branch1][C][H][Branch1][C][Lr][CH0][Branch1][C][Lr][Branch1][Ring1][O][H][C][Branch1][C][H][Branch1][C][H][CH0][Ring1][S][Branch1][C][H][Lr]",
+      "smiles_lr": "O[C]1([Lr])C[CH]([Lr])[C](O)([Lr])C[CH]1[Lr]"
+    },
+    "N63": {
+      "kind": "node",
+      "cn": 3,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch2][Ring1][Branch2][N][=N][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Ring1][#Branch2][H][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Ring2][Ring1][=Branch1][Lr]",
+      "smiles_lr": "[Lr][c]1ccc(N=Nc2c[c]([Lr])c[c]([Lr])c2)cc1"
+    },
+    "N639": {
+      "kind": "node",
+      "cn": 3,
+      "selfies": "[H][C][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][C][=Branch1][Branch1][=C][Ring1][Branch2][H][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][C][Branch1][C][H][=C][Ring1][#Branch2][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][C][Branch1][C][H][=C][Ring2][Ring1][Branch2][Ring1][#Branch2]",
+      "smiles_lr": "[Lr][c]1ccc2c(c1)c1cc[c]([Lr])cc1c1cc[c]([Lr])cc21"
+    },
+    "N644": {
+      "kind": "node",
+      "cn": 4,
+      "selfies": "[H][C][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Branch2][Ring1][Branch2][C][#C][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Ring1][#Branch2][H][C][Branch1][C][H][=CH0][Ring2][Ring1][=Branch1][Lr]",
+      "smiles_lr": "[Lr][c]1c[c]([Lr])cc(C#Cc2c[c]([Lr])c[c]([Lr])c2)c1"
+    },
+    "N652": {
+      "kind": "node",
+      "cn": 5,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch2][=Branch1][=Branch1][N][Branch1][C][H][C][=N][C][Branch2][Ring1][#Branch2][N][Branch1][C][H][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Ring1][#Branch2][H][=N][C][Branch2][Ring1][#Branch2][N][Branch1][C][H][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Ring1][#Branch2][H][=N][Ring2][Ring1][S][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Ring2][Ring2][O][Lr]",
+      "smiles_lr": "[Lr][c]1ccc(Nc2nc(Nc3c[c]([Lr])c[c]([Lr])c3)nc(Nc3c[c]([Lr])c[c]([Lr])c3)n2)cc1"
+    },
+    "N662": {
+      "kind": "node",
+      "cn": 4,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch2][=N][#C][C][=C][Branch1][C][H][C][Branch1][C][H][=C][Branch2][N][=Branch2][O][C][Branch1][C][H][Branch1][C][H][C][Branch2][Branch1][Ring2][C][Branch1][C][H][Branch1][C][H][O][C][=C][Branch1][C][H][C][Branch1][C][H][=C][Branch2][Ring1][=Branch1][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][C][Branch1][C][H][=C][Ring2][Ring1][Ring2][H][Branch2][Branch1][Ring2][C][Branch1][C][H][Branch1][C][H][O][C][=C][Branch1][C][H][C][Branch1][C][H][=C][Branch2][Ring1][=Branch1][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][C][Branch1][C][H][=C][Ring2][Ring1][Ring2][H][C][Branch1][C][H][Branch1][C][H][O][C][=C][Branch1][C][H][C][Branch1][C][H][=C][Branch2][Ring1][=Branch1][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][C][Branch1][C][H][=C][Ring2][Ring1][Ring2][H][C][Branch1][C][H][=C][Ring2][#Branch1][=Branch2][H][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Ring2][Branch2][Ring1][Lr]",
+      "smiles_lr": "[Lr][c]1ccc(-c2ccc(OCC(COc3ccc(-c4cc[c]([Lr])cc4)cc3)(COc3ccc(-c4cc[c]([Lr])cc4)cc3)COc3ccc(-c4cc[c]([Lr])cc4)cc3)cc2)cc1"
+    },
+    "N665": {
+      "kind": "node",
+      "cn": 4,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch2][#Branch1][Branch1][C][=C][Branch1][C][H][C][Branch2][Ring1][=Branch1][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][=C][Branch2][Ring1][=Branch1][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][C][Branch1][C][H][=C][Ring2][Ring1][=C][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Ring2][Branch1][C][Lr]",
+      "smiles_lr": "[Lr][c]1ccc(-c2cc(-c3cc[c]([Lr])cc3)c(-c3cc[c]([Lr])cc3)cc2-c2cc[c]([Lr])cc2)cc1"
+    },
+    "N670": {
+      "kind": "node",
+      "cn": 6,
+      "selfies": "[H][C][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Branch2][#Branch1][=Branch2][N][Branch1][C][H][C][=Branch1][C][=O][C][=C][Branch1][C][H][C][Branch2][Ring1][=C][C][=Branch1][C][=O][N][Branch1][C][H][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Ring1][#Branch2][H][=C][Branch1][C][H][C][Branch2][Ring1][=C][C][=Branch1][C][=O][N][Branch1][C][H][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Ring1][#Branch2][H][=C][Ring2][Ring2][=Branch1][H][C][Branch1][C][H][=CH0][Ring2][Branch1][Ring2][Lr]",
+      "smiles_lr": "O=C(Nc1c[c]([Lr])c[c]([Lr])c1)c1cc(C(=O)Nc2c[c]([Lr])c[c]([Lr])c2)cc(C(=O)Nc2c[c]([Lr])c[c]([Lr])c2)c1"
+    },
+    "N679": {
+      "kind": "node",
+      "cn": 3,
+      "selfies": "[H][C][=C][Branch1][P][C][=Branch1][C][=O][N][Branch1][C][H][CH0][Branch1][C][H][Branch1][C][H][Lr][C][Branch1][C][H][=C][Branch1][P][C][=Branch1][C][=O][N][Branch1][C][H][CH0][Branch1][C][H][Branch1][C][H][Lr][C][Branch1][C][H][=C][Ring2][Ring1][Branch2][C][=Branch1][C][=O][N][Branch1][C][H][CH0][Branch1][C][H][Branch1][C][H][Lr]",
+      "smiles_lr": "O=C(N[CH2][Lr])c1cc(C(=O)N[CH2][Lr])cc(C(=O)N[CH2][Lr])c1"
+    },
+    "N687": {
+      "kind": "node",
+      "cn": 3,
+      "selfies": "[H][C][=C][Branch1][#Branch2][C][=Branch1][C][=O][NH0][Branch1][C][H][Lr][C][Branch1][C][H][=C][Branch1][#Branch2][C][=Branch1][C][=O][NH0][Branch1][C][H][Lr][C][Branch1][C][H][=C][Ring2][Ring1][C][C][=Branch1][C][=O][NH0][Branch1][C][H][Lr]",
+      "smiles_lr": "O=C([NH][Lr])c1cc(C(=O)[NH][Lr])cc(C(=O)[NH][Lr])c1"
+    },
+    "N693": {
+      "kind": "node",
+      "cn": 4,
+      "selfies": "[H][C][Branch1][C][H][CH0][Branch1][C][Lr][C][Branch1][C][H][Branch1][C][H][CH0][Branch1][C][Lr][C][Branch1][C][H][Branch1][C][H][CH0][Ring1][=N][Branch1][C][Lr][C][Branch1][C][H][Branch1][C][H][CH0][Branch1][C][Lr][Branch1][=Branch2][C][Ring2][Ring1][C][Branch1][C][H][H][C][Ring1][S][Branch1][C][H][H]",
+      "smiles_lr": "[Lr][C]12C[C]3([Lr])C[C]([Lr])(C1)C[C]([Lr])(C2)C3"
+    },
+    "N695": {
+      "kind": "node",
+      "cn": 3,
+      "selfies": "[H][C][Branch2][Ring1][=Branch1][C][=C][Branch1][C][Cl][C][Branch1][C][Cl][=CH0][Branch1][C][Lr][C][Branch1][C][Cl][=C][Ring1][#Branch2][Cl][Branch2][Ring1][=Branch1][C][=C][Branch1][C][Cl][C][Branch1][C][Cl][=CH0][Branch1][C][Lr][C][Branch1][C][Cl][=C][Ring1][#Branch2][Cl][C][=C][Branch1][C][Cl][C][Branch1][C][Cl][=CH0][Branch1][C][Lr][C][Branch1][C][Cl][=C][Ring1][#Branch2][Cl]",
+      "smiles_lr": "Clc1c(Cl)c(C(c2c(Cl)c(Cl)[c]([Lr])c(Cl)c2Cl)c2c(Cl)c(Cl)[c]([Lr])c(Cl)c2Cl)c(Cl)c(Cl)[c]1[Lr]"
+    },
+    "N7": {
+      "kind": "node",
+      "cn": 4,
+      "selfies": "[H][C][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Branch2][Ring1][=Branch1][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Ring1][#Branch2][H][C][Branch1][C][H][=CH0][Ring2][Ring1][Ring2][Lr]",
+      "smiles_lr": "[Lr][c]1c[c]([Lr])cc(-c2c[c]([Lr])c[c]([Lr])c2)c1"
+    },
+    "N704": {
+      "kind": "node",
+      "cn": 6,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch2][=Branch1][#Branch1][N][Branch2][Ring2][C][C][=C][Branch1][C][H][C][Branch1][C][H][=C][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Branch1][C][H][C][Ring1][#Branch2][=C][Ring1][S][H][C][=C][Branch1][C][H][C][Branch1][C][H][=C][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Branch1][C][H][C][Ring1][#Branch2][=C][Ring1][S][H][=C][Branch1][C][H][C][Branch1][C][H][=C][Ring2][Ring2][N][C][=C][Branch1][C][H][C][Branch2][#Branch1][=N][C][=C][Branch1][C][H][C][Branch1][C][H][=C][Branch2][=Branch1][#Branch1][N][Branch2][Ring2][C][C][=C][Branch1][C][H][C][Branch1][C][H][=C][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Branch1][C][H][C][Ring1][#Branch2][=C][Ring1][S][H][C][=C][Branch1][C][H][C][Branch1][C][H][=C][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Branch1][C][H][C][Ring1][#Branch2][=C][Ring1][S][H][C][Branch1][C][H][=C][Ring2][Ring2][N][H][=C][Branch1][C][H][C][Branch2][#Branch1][=N][C][=C][Branch1][C][H][C][Branch1][C][H][=C][Branch2][=Branch1][#Branch1][N][Branch2][Ring2][C][C][=C][Branch1][C][H][C][Branch1][C][H][=C][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Branch1][C][H][C][Ring1][#Branch2][=C][Ring1][S][H][C][=C][Branch1][C][H][C][Branch1][C][H][=C][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Branch1][C][H][C][Ring1][#Branch2][=C][Ring1][S][H][C][Branch1][C][H][=C][Ring2][Ring2][N][H][=C][Ring2][Branch2][C][H]",
+      "smiles_lr": "[Lr][c]1ccc2cc(N(c3ccc(-c4cc(-c5ccc(N(c6ccc7c[c]([Lr])ccc7c6)c6ccc7c[c]([Lr])ccc7c6)cc5)cc(-c5ccc(N(c6ccc7c[c]([Lr])ccc7c6)c6ccc7c[c]([Lr])ccc7c6)cc5)c4)cc3)c3ccc4c[c]([Lr])ccc4c3)ccc2c1"
+    },
+    "N705": {
+      "kind": "node",
+      "cn": 4,
+      "selfies": "[H][C][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Branch2][Ring1][=C][O][C][Branch1][C][H][Branch1][C][H][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Ring1][#Branch2][H][C][Branch1][C][H][=CH0][Ring2][Ring1][Branch2][Lr]",
+      "smiles_lr": "[Lr][c]1c[c]([Lr])cc(COc2c[c]([Lr])c[c]([Lr])c2)c1"
+    },
+    "N71": {
+      "kind": "node",
+      "cn": 4,
+      "selfies": "[H][C][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Branch2][Ring1][=C][C][=Branch1][C][=O][C][=Branch1][C][=O][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Ring1][#Branch2][H][C][Branch1][C][H][=CH0][Ring2][Ring1][Branch2][Lr]",
+      "smiles_lr": "O=C(C(=O)c1c[c]([Lr])c[c]([Lr])c1)c1c[c]([Lr])c[c]([Lr])c1"
+    },
+    "N79": {
+      "kind": "node",
+      "cn": 3,
+      "selfies": "[H][C][Branch1][C][H][N][Branch2][#Branch1][Branch2][C][=N][C][Branch2][Ring2][Branch1][N][C][Branch1][C][H][Branch1][C][H][C][Branch1][C][H][Branch1][C][H][CH0][Branch1][C][H][Branch1][C][Lr][C][Branch1][C][H][Branch1][C][H][C][Ring1][=C][Branch1][C][H][H][=N][C][Branch2][Ring2][Branch1][N][C][Branch1][C][H][Branch1][C][H][C][Branch1][C][H][Branch1][C][H][CH0][Branch1][C][H][Branch1][C][Lr][C][Branch1][C][H][Branch1][C][H][C][Ring1][=C][Branch1][C][H][H][=N][Ring2][Ring2][=Branch1][C][Branch1][C][H][Branch1][C][H][C][Branch1][C][H][Branch1][C][H][CH0][Branch1][C][H][Branch1][C][Lr][C][Ring2][Branch1][Ring1][Branch1][C][H][H]",
+      "smiles_lr": "[Lr][CH]1CCN(c2nc(N3CC[CH]([Lr])CC3)nc(N3CC[CH]([Lr])CC3)n2)CC1"
+    },
+    "N80": {
+      "kind": "node",
+      "cn": 3,
+      "selfies": "[H][C][=C][Branch1][C][H][C][Branch2][=Branch1][=Branch1][N][Branch1][C][H][C][=N][C][Branch2][Ring1][#Branch2][N][Branch1][C][H][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][=N][C][Branch2][Ring1][#Branch2][N][Branch1][C][H][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][H][=N][Ring2][Ring1][S][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Ring2][Ring2][O][Lr]",
+      "smiles_lr": "[Lr][c]1ccc(Nc2nc(Nc3cc[c]([Lr])cc3)nc(Nc3cc[c]([Lr])cc3)n2)cc1"
+    },
+    "N84": {
+      "kind": "node",
+      "cn": 8,
+      "selfies": "[H][C][=C][Branch2][Branch2][#C][C][=C][Branch1][C][H][C][Branch2][Ring2][=N][N][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][C][Branch1][C][H][=C][Ring1][#Branch2][Ring2][Ring1][Branch1][=C][Branch1][C][H][C][Branch2][Ring2][=N][N][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][C][Branch1][C][H][=C][Ring1][#Branch2][Ring2][Ring1][Branch1][=C][Ring2][Branch1][C][H][C][Branch1][C][H][=C][Branch2][Ring2][=N][N][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][C][Branch1][C][H][=C][Ring1][#Branch2][Ring2][Ring1][Branch1][C][Branch1][C][H][=C][Ring2][=Branch1][S][N][C][=C][Branch1][C][H][C][Branch1][C][H][=CH0][Branch1][C][Lr][C][Branch1][C][H][=C][Ring1][#Branch2][C][=C][Branch1][C][H][CH0][Branch1][C][Lr][=C][Branch1][C][H][C][Branch1][C][H][=C][Ring1][#Branch2][Ring2][Ring1][Branch1]",
+      "smiles_lr": "[Lr][c]1ccc2c(c1)c1c[c]([Lr])ccc1n2-c1cc(-c2cc(-n3c4cc[c]([Lr])cc4c4c[c]([Lr])ccc43)cc(-n3c4cc[c]([Lr])cc4c4c[c]([Lr])ccc43)c2)cc(-n2c3cc[c]([Lr])cc3c3c[c]([Lr])ccc32)c1"
+    }
+  }
+}

@@ -15,11 +15,12 @@ A local desktop GUI workbench for **SyntheticGestalt ZAO** (a 4D multi-conformer
    - **WSL2 Full-GPU Engine**: Calls `nvMolKit` inside WSL2 Ubuntu for GPU-accelerated 3D conformer generation and neural inference.
    - **Automatic VRAM Isolation**: Switching to the WSL2 engine automatically unloads any cached Windows GPU model and clears CUDA memory. Live GPU VRAM/temperature and host RAM telemetry are displayed in the top bar alongside **`Unload VRAM`** (`释放显存`) and **`Shutdown`** (`关闭服务`) controls.
 
-2. **Four Workbench Modules**
+2. **Five Workbench Modules**
    - **Encode & Explore**: Load presets, import `.csv`/`.smi`, or paste SMILES; live-render RDKit 2D structures while validating MW (`100–1,000 Da`), atom count (`≤ 100` incl. H), and MMFF94 force-field coverage; export 2,048-d `.npy`/`.csv` embeddings and inspect interactive **Cosine Similarity Heatmaps** & **2D PCA Chemical Space Plots**.
    - **Train & Predict (`ZAORegressor` / `ZAOClassifier`)**: Import training CSVs or load the built-in **24-molecule ESOL aqueous solubility dataset**, run scaffold-grouped CV + Optuna hyperparameter & feature-block search (SVM + LightGBM ensemble), and predict new molecules from saved models.
    - **Scaffold Split (`scaffold_groups`)**: Compare `generic` (carbon skeleton) vs `murcko` scaffolds, run `GroupKFold` or `GroupShuffleSplit`, inspect Top scaffold 2D structures & max cluster share, and export split CSVs.
-   - **System & Files**: Monitor dual-engine health, saved models, and `outputs/` artifacts.
+   - **MOF Inverse Design & Linker Bridge (`EGMOF` / `egmof-rs`)**: Invoke the zero-Python standalone Rust ONNX engine `egmof-rs` in a subprocess (auto-releasing ZAO GPU memory), extract and chemically cap known (248-BB catalog) and novel SELFIES organic linkers, forward them into ZAO for 4D PCA, solubility screening, or scaffold deduplication, and optionally build `.cif` crystals in an isolated EGMOF Python environment (see [EGMOF Integration Guide](docs/guides/EGMOF_INTEGRATION.md)).
+   - **System & Files**: Monitor dual-engine health, EGMOF engine status, saved models, and `outputs/` artifacts.
 
 ---
 
@@ -252,6 +253,7 @@ The **real encoding smoke test** (torch + zao + HF weights) lives in the `real-s
 | I want to… | Go here |
 | --- | --- |
 | Run the six standard experiment workflows | [Experiment Guide (中文)](docs/guides/EXPERIMENT_GUIDE.md) · [English Guide](docs/guides/EXPERIMENT_GUIDE.en.md) |
+| Integrate EGMOF inverse design with ZAO linker screening | [EGMOF Integration Guide (中文)](docs/guides/EGMOF_INTEGRATION.md) |
 | Call the backend from Python / check fields | [API Reference](docs/API_REFERENCE.md) |
 | Fix an error by symptom | [Troubleshooting](docs/TROUBLESHOOTING.md) |
 | Modify code or add an endpoint | [Development Guide](docs/DEVELOPMENT.md) · [Contributing](CONTRIBUTING.md) |

@@ -15,11 +15,12 @@
    - **WSL2 全 GPU 引擎**：通过 WSL2 Ubuntu 调用 `nvMolKit` 在 GPU 上并行生成 3D 构象并直接推理。
    - **自动显存互斥**：切换至 WSL2 引擎时自动卸载 Windows 侧驻留的模型缓存并清理 CUDA 显存；顶栏提供实时 RTX 显存/温度、系统可用内存监控，以及 **`释放显存`** / **`关闭服务`** 按钮。
 
-2. **四大功能模块**
+2. **五大功能模块**
    - **分子编码与分析**：支持预设示例、导入 `.csv`/`.smi` 或粘贴 SMILES；实时渲染 RDKit 2D 结构并校验分子量 (`100 ~ 1000 Da`)、含氢原子数 (`≤ 100`) 与 MMFF94 力场参数；编码后输出 2,048 维 `.npy` / `.csv`，并绘制交互式 **余弦相似度热力图** 与 **2D PCA 化学空间投影**。
    - **性质预测建模 (`ZAORegressor` / `ZAOClassifier`)**：支持导入 CSV 或一键载入内置 **24 分子 ESOL 水溶性示例**，基于骨架交叉验证与 Optuna 自动调参训练融合模型（SVM + LightGBM），并支持加载 `models/` 中已保存的模型预测新分子。
    - **骨架划分工具 (`scaffold_groups`)**：支持 `generic`（碳骨架）与 `murcko`（保留杂原子与键级）对比，执行 `GroupKFold` 或 `GroupShuffleSplit`，展示 Top 骨架 2D 结构与最大簇占比并导出 CSV。
-   - **环境与文件管理**：集中查看双引擎状态、本地模型列表与 `outputs/` 输出文件。
+   - **MOF 逆向生成与配体联用 (`EGMOF` / `egmof-rs`)**：通过子进程调度零 Python 依赖的独立 Rust ONNX 引擎 `egmof-rs` 条件生成高吸附 MOF（自动释放 ZAO GPU 显存），拆解并封端其中的已知（248 个目录）与全新 SELFIES 有机配体，一键送入 ZAO 做 4D 探索、溶解度筛选与骨架去重（并可选在隔离 Python 环境中组装 `.cif` 晶体），详见 [EGMOF 联合集成指南](docs/guides/EGMOF_INTEGRATION.md)。
+   - **环境与文件管理**：集中查看双引擎状态、EGMOF 引擎状态、本地模型列表与 `outputs/` 输出文件。
 
 ---
 
@@ -281,6 +282,7 @@ python -m unittest discover -s tests -v
 | 我想…… | 去这里 |
 | --- | --- |
 | 按 6 条标准路线做实验 | [实验实战使用指南](docs/guides/EXPERIMENT_GUIDE.md) · [English Guide](docs/guides/EXPERIMENT_GUIDE.en.md) |
+| 联合运行 EGMOF 逆向生成与配体 ZAO 筛选 | [EGMOF 联合集成指南](docs/guides/EGMOF_INTEGRATION.md) |
 | 用 Python 直接调后端 / 查字段 | [后端 API 速查](docs/API_REFERENCE.md) |
 | 报错了，按症状排查 | [故障排查手册](docs/TROUBLESHOOTING.md) |
 | 改代码、加端点 | [开发者手册](docs/DEVELOPMENT.md) · [贡献指南](CONTRIBUTING.md) |

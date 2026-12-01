@@ -30,7 +30,7 @@ MINIMUM_PYTHON = (3, 11)
 # Imported directly or transitively by app/server.py when the app starts.
 REQUIRED_PACKAGES = ("torch", "zao", "numpy", "rdkit", "sklearn", "joblib", "fastapi", "uvicorn", "pydantic", "PIL")
 # Only needed for specific advanced workflows; absence is a warning, not an error.
-OPTIONAL_PACKAGES = ("scipy", "optuna", "lightgbm", "multipart")
+OPTIONAL_PACKAGES = ("scipy", "optuna", "lightgbm", "multipart", "selfies")
 
 RUNTIME_DIRS = ("outputs", "models", "jobs", "logs")
 STATIC_ASSETS = ("index.html", "app.js", "styles.css")
@@ -139,6 +139,29 @@ def build_report(
     elif hints or any(state == "missing" for state in dirs.values()):
         status = "warning"
 
+    catalog_path = root / "app" / "data" / "egmof_organic_bbs.json"
+    egmof_info: dict[str, Any] = {
+        "catalog_present": catalog_path.is_file(),
+        "binary_found": False,
+        "binary_path": None,
+        "models_ready": False,
+    }
+    try:
+        root_str = str(root)
+        if root_str not in sys.path:
+            sys.path.insert(0, root_str)
+        from app.egmof_bridge import detect_egmof_environment
+
+        det = detect_egmof_environment(root, probe_binary=False)
+        egmof_info = {
+            "catalog_present": catalog_path.is_file(),
+            "binary_found": det["binary_found"],
+            "binary_path": det["binary_path"],
+            "models_ready": det["models_ready"],
+        }
+    except Exception:
+        pass
+
     return {
         "python": {
             "version": ".".join(str(part) for part in py),
@@ -156,6 +179,7 @@ def build_report(
         "runtime_dirs": dirs,
         "static_assets": {"root": str(static_dir), "files": assets},
         "port": {"host": "127.0.0.1", "port": port, "state": port_state},
+        "egmof": egmof_info,
         "status": status,
         "hints": hints,
     }
@@ -182,6 +206,11 @@ def print_human(report: dict[str, Any]) -> None:
         print(f"    {mark(state != 'missing')} runtime dir {name}/ ({state})")
     for name, ok in report["static_assets"]["files"].items():
         print(f"    {mark(ok)} static asset {name}")
+    eg = report.get("egmof") or {}
+    print(
+        f"  {mark(bool(eg.get('catalog_present')))} EGMOF bridge "
+        f"(catalog={eg.get('catalog_present')}, egmof-rs={eg.get('binary_found')}, models={eg.get('models_ready')})"
+    )
     print(f"  Status   : {report['status']}")
     if report["hints"]:
         print("  Hints:")

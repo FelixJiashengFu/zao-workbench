@@ -35,6 +35,18 @@ from zao import ZAOClassifier, ZAORegressor, ZAOTransformer, scaffold_groups
 from zao.predictors.estimator import default_features
 from zao.preprocess.standardize import standardize_smiles
 
+from .egmof_bridge import (
+    CAPPING_MODES,
+    DEMO_EGMOF_MOFS,
+    build_egmof_rs_command,
+    detect_egmof_environment,
+    extract_organic_linkers,
+    parse_egmof_csv,
+    parse_egmof_stdout_metrics,
+    run_isolated_cif_build,
+    save_egmof_config,
+)
+
 WORKSPACE_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 OUTPUTS_DIR = WORKSPACE_DIR / "outputs"
@@ -611,6 +623,80 @@ class OpenFolderRequest(BaseModel):
     folder: str = "outputs"
 
 
+class EgmofConfigRequest(BaseModel):
+    egmof_rs_bin: str = ""
+    models_dir: str = ""
+    egmof_repo_dir: str = ""
+    egmof_python_bin: str = ""
+
+
+class EgmofGenerateRequest(BaseModel):
+    target: float = 25.0
+    num_samples: int = Field(default=64, ge=1, le=2048)
+    sampler: str = "ddim"
+    steps: int = Field(default=50, ge=1, le=1000)
+    topk: int = Field(default=5, ge=1, le=20)
+    temperature: float = Field(default=1.0, gt=0.0, le=5.0)
+    max_len: int = Field(default=64, ge=8, le=256)
+    wmse_target: float = Field(default=0.5, gt=0.0, le=50.0)
+    device: str = "auto"
+    seed: int = 42
+    capping_mode: str = "auto"
+    deduplicate: bool = True
+
+
+class EgmofExtractRequest(BaseModel):
+    mofs: list[Any]
+    capping_mode: str = "auto"
+    deduplicate: bool = True
+    save_csv: bool = True
+
+
+class EgmofBuildCifRequest(BaseModel):
+    mof_names: list[str]
+    opt_engine: str = "mmff"
+
+
+def _write_egmof_linkers_csv(linkers: list[dict[str, Any]], csv_path: Path) -> None:
+    with csv_path.open("w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(
+            [
+                "linker_id",
+                "source_kind",
+                "cn",
+                "caps_applied",
+                "capped_smiles",
+                "mof_count",
+                "best_wmse",
+                "best_pred_value",
+                "zao_eligible",
+                "zao_reason",
+                "mw",
+                "source_mofs",
+            ]
+        )
+        for item in linkers:
+            insp = item.get("inspection") or {}
+            src_names = "; ".join(s.get("filename", "") for s in item.get("source_mofs", []))
+            writer.writerow(
+                [
+                    item.get("linker_id", ""),
+                    item.get("source_kind", ""),
+                    item.get("cn", ""),
+                    item.get("caps_applied", ""),
+                    item.get("capped_smiles", ""),
+                    item.get("mof_count", 0),
+                    "" if item.get("best_wmse") is None else f"{item['best_wmse']:.6f}",
+                    "" if item.get("best_pred_value") is None else f"{item['best_pred_value']:.6f}",
+                    insp.get("eligible", ""),
+                    insp.get("reason", ""),
+                    "" if insp.get("mw") is None else insp.get("mw"),
+                    src_names,
+                ]
+            )
+
+
 # ---------------------------------------------------------------------------
 # Endpoints
 # ---------------------------------------------------------------------------
@@ -646,6 +732,7 @@ def system_status(refresh_wsl: bool = False):
             "weights_cached": check_hf_weights_cached(),
         },
         "wsl2": check_wsl_status(force=refresh_wsl),
+        "egmof": detect_egmof_environment(WORKSPACE_DIR, probe_binary=False),
         "outputs": list_recent_files(OUTPUTS_DIR),
         "models": list_saved_models(),
     }
@@ -1237,3 +1324,239 @@ def shutdown_server():
 
     threading.Thread(target=_delayed_exit, daemon=True).start()
     return {"ok": True}
+
+
+# ---------------------------------------------------------------------------
+# EGMOF Integration Endpoints (Direction 1 + Direction 2)
+# ---------------------------------------------------------------------------
+
+
+@app.get("/api/egmof/status")
+def egmof_status():
+    return detect_egmof_environment(WORKSPACE_DIR, probe_binary=True)
+
+
+@app.post("/api/egmof/config")
+def egmof_update_config(req: EgmofConfigRequest):
+    save_egmof_config(WORKSPACE_DIR, req.model_dump())
+    return detect_egmof_environment(WORKSPACE_DIR, probe_binary=True)
+
+
+@app.get("/api/egmof/demo")
+def egmof_demo():
+    return {"mofs": DEMO_EGMOF_MOFS}
+
+
+@app.post("/api/egmof/parse-mof-csv")
+async def egmof_parse_mof_csv(file: UploadFile = File(...)):
+    raw_bytes = await file.read()
+    text = raw_bytes.decode("utf-8-sig", errors="replace").strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="上传文件为空")
+    mofs = parse_egmof_csv(text)
+    if not mofs:
+        raise HTTPException(status_code=400, detail="未能从文件中解析出任何 MOF 序列")
+    return {"row_count": len(mofs), "mofs": mofs}
+
+
+@app.post("/api/egmof/extract-linkers")
+def egmof_extract_linkers(req: EgmofExtractRequest):
+    if not req.mofs:
+        raise HTTPException(status_code=400, detail="请至少提供一个 MOF 序列")
+    if req.capping_mode not in CAPPING_MODES:
+        raise HTTPException(status_code=400, detail=f"capping_mode 必须为 {', '.join(CAPPING_MODES)}")
+
+    try:
+        extracted = extract_organic_linkers(
+            req.mofs,
+            capping_mode=req.capping_mode,
+            deduplicate=req.deduplicate,
+            inspect_fn=inspect_single_molecule,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    csv_name = None
+    if req.save_csv and extracted["linkers"]:
+        ts = time.strftime("%Y%m%d_%H%M%S")
+        out_csv = OUTPUTS_DIR / f"egmof_linkers_{req.capping_mode}_{ts}.csv"
+        _write_egmof_linkers_csv(extracted["linkers"], out_csv)
+        csv_name = out_csv.name
+
+    return {
+        "ok": True,
+        "output_linkers_csv_name": csv_name,
+        **extracted,
+    }
+
+
+@app.post("/api/egmof/generate")
+def egmof_start_generate(req: EgmofGenerateRequest):
+    if req.sampler not in ("ddim", "ddpm"):
+        raise HTTPException(status_code=400, detail="sampler 必须为 ddim 或 ddpm")
+    if req.device not in ("auto", "cpu", "dml"):
+        raise HTTPException(status_code=400, detail="device 必须为 auto、cpu 或 dml")
+    if req.capping_mode not in CAPPING_MODES:
+        raise HTTPException(status_code=400, detail=f"capping_mode 必须为 {', '.join(CAPPING_MODES)}")
+
+    env_info = detect_egmof_environment(WORKSPACE_DIR, probe_binary=False)
+    if not env_info["binary_found"] or not env_info["binary_path"]:
+        raise HTTPException(
+            status_code=400,
+            detail="未检测到 egmof-rs 可执行文件，请在面板上方配置 egmof-rs 路径（或先使用示例/导入模式）",
+        )
+    if not env_info["models_ready"] or not env_info["models_dir"]:
+        missing = ", ".join(env_info["missing_model_files"])
+        raise HTTPException(
+            status_code=400,
+            detail=f"EGMOF ONNX 模型目录不完整（缺少: {missing}），请配置 models 目录",
+        )
+
+    ts = time.strftime("%Y%m%d_%H%M%S")
+    mof_csv = OUTPUTS_DIR / f"egmof_mofs_{ts}.csv"
+    linkers_csv = OUTPUTS_DIR / f"egmof_linkers_{req.capping_mode}_{ts}.csv"
+    cmd = build_egmof_rs_command(
+        env_info["binary_path"],
+        env_info["models_dir"],
+        mof_csv,
+        target=req.target,
+        num_samples=req.num_samples,
+        sampler=req.sampler,
+        steps=req.steps,
+        topk=req.topk,
+        temperature=req.temperature,
+        max_len=req.max_len,
+        wmse_target=req.wmse_target,
+        device=req.device,
+        seed=req.seed,
+    )
+
+    job_id = uuid.uuid4().hex[:10]
+    _jobs[job_id] = {
+        "job_id": job_id,
+        "kind": "egmof_generate",
+        "status": "queued",
+        "logs": [],
+        "result": None,
+        "error": None,
+    }
+
+    def worker():
+        with _job_lock:
+            _jobs[job_id]["status"] = "running"
+            try:
+                if unload_windows_model():
+                    append_job_log(job_id, "已卸载本机 ZAO 模型并释放 GPU/MPS 显存，为 egmof-rs 腾出计算资源")
+                append_job_log(job_id, f"启动 egmof-rs: {' '.join(cmd)}")
+
+                creationflags = subprocess.CREATE_NO_WINDOW if IS_WINDOWS else 0
+                t0 = time.perf_counter()
+                proc = subprocess.Popen(
+                    cmd,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    text=True,
+                    creationflags=creationflags,
+                )
+                stdout_lines: list[str] = []
+                assert proc.stdout is not None
+                for line in proc.stdout:
+                    clean = line.rstrip()
+                    if clean:
+                        stdout_lines.append(clean)
+                        _jobs[job_id]["logs"].append(clean)
+
+                rc = proc.wait(timeout=600)
+                elapsed = time.perf_counter() - t0
+                if rc != 0:
+                    raise RuntimeError(f"egmof-rs 退出码 {rc}")
+
+                mofs = parse_egmof_csv(mof_csv) if mof_csv.is_file() else []
+                metrics = parse_egmof_stdout_metrics("\n".join(stdout_lines))
+                metrics.setdefault("wall_sec", round(elapsed, 2))
+                extracted = extract_organic_linkers(
+                    mofs,
+                    capping_mode=req.capping_mode,
+                    deduplicate=req.deduplicate,
+                    inspect_fn=inspect_single_molecule,
+                )
+                linkers_csv_name = None
+                if extracted["linkers"]:
+                    _write_egmof_linkers_csv(extracted["linkers"], linkers_csv)
+                    linkers_csv_name = linkers_csv.name
+
+                append_job_log(
+                    job_id,
+                    f"完成：有效 MOF {len(mofs)} 个，提取独特有机配体 {extracted['summary']['unique_linkers']} 个（通过 ZAO 校验 {extracted['summary']['zao_eligible_count']} 个）",
+                )
+                _jobs[job_id]["result"] = {
+                    "ok": True,
+                    "metrics": metrics,
+                    "mofs_count": len(mofs),
+                    "mof_csv_name": mof_csv.name if mof_csv.is_file() else None,
+                    "output_linkers_csv_name": linkers_csv_name,
+                    "raw_mofs": mofs,
+                    **extracted,
+                }
+                _jobs[job_id]["status"] = "done"
+            except Exception as exc:
+                append_job_log(job_id, f"egmof-rs 任务失败：{exc}")
+                _jobs[job_id]["error"] = str(exc)
+                _jobs[job_id]["status"] = "error"
+
+    threading.Thread(target=worker, daemon=True).start()
+    return {"job_id": job_id}
+
+
+@app.post("/api/egmof/build-cif")
+def egmof_build_cif(req: EgmofBuildCifRequest):
+    if not req.mof_names:
+        raise HTTPException(status_code=400, detail="请至少选择一个 MOF")
+    if req.opt_engine not in ("mmff", "uff", "xtb"):
+        raise HTTPException(status_code=400, detail="opt_engine 必须为 mmff、uff 或 xtb")
+
+    env_info = detect_egmof_environment(WORKSPACE_DIR, probe_binary=False)
+    if not env_info["cif_builder_ready"]:
+        raise HTTPException(
+            status_code=400,
+            detail="未配置独立的 EGMOF Python 环境与仓库路径，无法执行 .cif 晶体组装",
+        )
+
+    ts = time.strftime("%Y%m%d_%H%M%S")
+    zip_path = OUTPUTS_DIR / f"egmof_cifs_{ts}.zip"
+    job_id = uuid.uuid4().hex[:10]
+    _jobs[job_id] = {
+        "job_id": job_id,
+        "kind": "egmof_build_cif",
+        "status": "queued",
+        "logs": [],
+        "result": None,
+        "error": None,
+    }
+
+    def worker():
+        with _job_lock:
+            _jobs[job_id]["status"] = "running"
+            try:
+                append_job_log(job_id, f"在隔离 EGMOF 环境中组装 {len(req.mof_names)} 个 MOF 晶体 (opt={req.opt_engine})…")
+                res = run_isolated_cif_build(
+                    env_info["egmof_python_bin"],
+                    env_info["egmof_repo_dir"],
+                    req.mof_names,
+                    zip_path,
+                    opt_engine=req.opt_engine,
+                    log_cb=lambda line: _jobs[job_id]["logs"].append(line),
+                )
+                append_job_log(
+                    job_id,
+                    f"CIF 组装完成：成功 {res['success_count']}/{res['requested_count']}，打包为 {res['zip_filename']}",
+                )
+                _jobs[job_id]["result"] = res
+                _jobs[job_id]["status"] = "done"
+            except Exception as exc:
+                append_job_log(job_id, f"CIF 组装失败：{exc}")
+                _jobs[job_id]["error"] = str(exc)
+                _jobs[job_id]["status"] = "error"
+
+    threading.Thread(target=worker, daemon=True).start()
+    return {"job_id": job_id}

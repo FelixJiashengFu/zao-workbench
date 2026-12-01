@@ -482,6 +482,55 @@ code {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
+.param-grid-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.status-pills-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.egmof-config-details {
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  padding: 8px 12px;
+  background: var(--bg-page);
+}
+
+.egmof-config-details summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.bridge-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  background: var(--accent-soft);
+  border: 1px solid #99f6e4;
+  border-radius: var(--radius-md);
+  margin-bottom: 14px;
+}
+
+.bridge-bar-left {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.bridge-bar-left strong {
+  color: var(--accent);
+  font-size: 13.5px;
+}
+
 .param-field label {
   display: block;
   font-size: 12px;
@@ -587,6 +636,7 @@ code {
 .badge-warn { background: var(--warn-soft); color: var(--warn); }
 .badge-err { background: var(--danger-soft); color: var(--danger); }
 .badge-running { background: var(--accent-soft); color: var(--accent); }
+.badge-info { background: #e0f2fe; color: #0369a1; }
 
 .log-box {
   background: #0f172a;
@@ -759,5 +809,8 @@ code {
   }
   .param-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .param-grid-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
