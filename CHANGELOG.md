@@ -17,6 +17,8 @@
 - **页间同款玻璃界面**：新增 `app/static/glass.css`（在 `styles.css` 之后加载），夜间为深海军蓝星空、日间为浅蓝灰纸面，悬浮毛玻璃胶囊顶栏与侧栏、珊瑚色强调、分段控件与开关、分子结构置于暖色纸面卡片。侧栏按「工作流 / 拓展 / 记录」分组。
 - 测试：`tests/test_similarity.py`（库发现为纯标准库；数值部分需 numpy）、`tests/test_history_queue.py`（纯标准库，含 FIFO 顺序与互斥的并发测试）、`tests/test_library_api.py`（用轻量的 torch / zao 替身跑真实 FastAPI 路由；缺 fastapi / httpx / rdkit 时自动跳过）。
 
+- 表征库也识别 `examples/stream_encode_library.py` 的输出：`<prefix>.npy` + `<prefix>_index.csv`（`index,name,smiles,ok`），向量维度直接从 `.npy` 头读取（不依赖 numpy）；`.npy` 与索引行数不一致时标记为不可用。
+
 ### Changed
 
 - 编码、训练、预测、EGMOF 生成与 CIF 组装都会写入运行历史；队列中显示的任务标签如「编码 8 个分子」。

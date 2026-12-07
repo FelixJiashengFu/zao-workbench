@@ -13,10 +13,12 @@ numeric helpers import numpy lazily on first use.
 
 from __future__ import annotations
 
+import ast
 import csv
 import json
 import math
 import re
+import struct
 import time
 from pathlib import Path
 from typing import Any
@@ -66,35 +68,85 @@ def header_dim(header: list[str]) -> int:
     return sum(1 for cell in header if EMBEDDING_COLUMN_RE.match(cell))
 
 
+def npy_shape(npy_path: Path) -> tuple[int, ...] | None:
+    """Array shape from a ``.npy`` header, read without numpy (format v1–v3)."""
+    try:
+        with npy_path.open("rb") as handle:
+            if handle.read(6) != b"\x93NUMPY":
+                return None
+            major = handle.read(2)[0]
+            size_fmt = "<H" if major == 1 else "<I"
+            (header_len,) = struct.unpack(size_fmt, handle.read(struct.calcsize(size_fmt)))
+            header = ast.literal_eval(handle.read(header_len).decode("latin1"))
+        shape = header.get("shape") if isinstance(header, dict) else None
+        return tuple(int(x) for x in shape) if isinstance(shape, tuple) else None
+    except (OSError, ValueError, SyntaxError, struct.error, IndexError):
+        return None
+
+
+def find_index_csv(npy_path: Path) -> tuple[Path | None, str | None]:
+    """Locate the molecule index for a matrix.
+
+    Two layouts are accepted:
+
+    * ``<stem>.csv`` written by ``/api/encode`` — ``name,smiles,zao0,zao1,…``;
+    * ``<stem>_index.csv`` written by ``examples/stream_encode_library.py`` —
+      ``index,name,smiles,ok`` (the vectors live only in the ``.npy``).
+    """
+    same = npy_path.with_suffix(".csv")
+    if same.is_file():
+        return same, "embedding_csv"
+    side = npy_path.with_name(f"{npy_path.stem}_index.csv")
+    if side.is_file():
+        return side, "index_csv"
+    return None, None
+
+
 def describe_library(npy_path: Path) -> dict[str, Any]:
-    """Metadata for one ``.npy`` matrix and its sibling ``.csv`` index."""
-    csv_path = npy_path.with_suffix(".csv")
+    """Metadata for one ``.npy`` matrix and its molecule index CSV."""
+    csv_path, layout = find_index_csv(npy_path)
     stat = npy_path.stat()
     info: dict[str, Any] = {
         "stem": npy_path.stem,
         "npy_name": npy_path.name,
-        "csv_name": csv_path.name if csv_path.exists() else None,
+        "csv_name": csv_path.name if csv_path else None,
+        "layout": layout,
         "size_kb": round(stat.st_size / 1024, 1),
         "mtime": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(stat.st_mtime)),
         "mtime_epoch": stat.st_mtime,
         "n_molecules": None,
         "dim": None,
         "usable": False,
-        "reason": "缺少同名 .csv 索引（名称与 SMILES），无法回溯分子",
+        "reason": "缺少同名 .csv 或 _index.csv 索引（名称与 SMILES），无法回溯分子",
     }
-    if not csv_path.exists():
+    if csv_path is None:
         return info
 
     header = read_library_header(csv_path)
-    dim = header_dim(header)
     rows = _count_csv_rows(csv_path)
-    info.update({"n_molecules": rows, "dim": dim or None})
-    if len(header) < 2 or header[0] != "name" or header[1] != "smiles":
-        info["reason"] = "CSV 表头不是 name,smiles,zao0…，可能不是编码输出"
-    elif dim == 0:
-        info["reason"] = "CSV 中没有 zao* 向量列"
-    elif rows == 0:
+    shape = npy_shape(npy_path)
+    if layout == "embedding_csv":
+        dim = header_dim(header)
+        info.update({"n_molecules": rows, "dim": dim or None})
+        if len(header) < 2 or header[0] != "name" or header[1] != "smiles":
+            info["reason"] = "CSV 表头不是 name,smiles,zao0…，可能不是编码输出"
+            return info
+        if dim == 0:
+            info["reason"] = "CSV 中没有 zao* 向量列"
+            return info
+    else:
+        dim = shape[1] if shape and len(shape) == 2 else 0
+        info.update({"n_molecules": rows, "dim": dim or None})
+        if "name" not in header or "smiles" not in header:
+            info["reason"] = "_index.csv 缺少 name / smiles 列"
+            return info
+        if not dim:
+            info["reason"] = ".npy 不是二维矩阵"
+            return info
+    if rows == 0:
         info["reason"] = "CSV 中没有数据行"
+    elif shape and shape[0] != rows:
+        info["reason"] = f".npy 有 {shape[0]} 行，索引有 {rows} 行，两者不匹配"
     else:
         info.update({"usable": True, "reason": "可用"})
     return info
@@ -113,18 +165,18 @@ def resolve_library(outputs_dir: Path, stem: str) -> tuple[Path, Path]:
     if not stem or "/" in stem or "\\" in stem or ".." in stem:
         raise LibraryError("库名称不合法")
     npy_path = (outputs_dir / f"{stem}.npy").resolve()
-    csv_path = (outputs_dir / f"{stem}.csv").resolve()
     if outputs_dir.resolve() not in npy_path.parents:
         raise LibraryError("库名称不合法")
     if not npy_path.is_file():
         raise LibraryError(f"找不到向量文件 {stem}.npy")
-    if not csv_path.is_file():
-        raise LibraryError(f"找不到索引文件 {stem}.csv（需要与 .npy 同名）")
-    return npy_path, csv_path
+    csv_path, _layout = find_index_csv(npy_path)
+    if csv_path is None:
+        raise LibraryError(f"找不到索引文件 {stem}.csv 或 {stem}_index.csv")
+    return npy_path, csv_path.resolve()
 
 
 def read_library_index(csv_path: Path) -> tuple[list[str], list[str]]:
-    """Names and SMILES from a library CSV, skipping the 2,048 vector columns."""
+    """Names and SMILES from a library CSV (either layout), skipping vector columns."""
     names: list[str] = []
     smiles: list[str] = []
     with csv_path.open("r", encoding="utf-8", newline="") as handle:
@@ -132,11 +184,16 @@ def read_library_index(csv_path: Path) -> tuple[list[str], list[str]]:
         header = next(reader, None)
         if header is None:
             raise LibraryError("索引 CSV 为空")
+        cols = [c.strip() for c in header]
+        try:
+            i_name, i_smi = cols.index("name"), cols.index("smiles")
+        except ValueError as exc:
+            raise LibraryError("索引 CSV 缺少 name / smiles 列") from exc
         for row in reader:
             if not row:
                 continue
-            names.append(row[0] if len(row) > 0 else "")
-            smiles.append(row[1] if len(row) > 1 else "")
+            names.append(row[i_name] if len(row) > i_name else "")
+            smiles.append(row[i_smi] if len(row) > i_smi else "")
     return names, smiles
 
 
