@@ -13,10 +13,13 @@ zao-workbench/
 │   ├── wsl_worker.py      # WSL2 Ubuntu 侧 GPU worker（读写 jobs/ 下 JSON）
 │   ├── make_icon.py       # 生成 zao.ico
 │   ├── zao.ico
-│   └── static/            # 零构建前端：index.html / app.js / styles.css
+│   └── static/            # 零构建前端：index.html / app.js / styles.css / theory.js / theme.js
+│       ├── theory.js      # 「原理与公式」页：章节数据、MathML 公式、来源徽章、玻尔兹曼演示
+│       └── theme.js       # 亮 / 暗色主题（在 <head> 同步执行，避免闪烁）
 ├── docs/
 │   ├── API_REFERENCE.md       # 16 个端点与请求模型
 │   ├── DEVELOPMENT.md         # 本文
+│   ├── THEORY.md              # 原理与公式（应用内「原理与公式」页的 Markdown 孪生版）
 │   ├── TROUBLESHOOTING.md     # 按症状排查
 │   ├── guides/                # 中英双语实验实战指南
 │   ├── architecture/          # 离线可用的 2D / 3D 交互式架构图
@@ -27,7 +30,7 @@ zao-workbench/
 │   ├── create_shortcut.ps1 / create_shortcut_mac.sh
 │   ├── doctor.py              # 零依赖环境体检
 │   └── check_docs_links.py    # 零依赖 Markdown 相对链接检查
-├── tests/                     # 零第三方依赖 unittest 套件
+├── tests/                     # 零第三方依赖 unittest 套件（test_theory_panel.py 另需 node，缺失则跳过）
 ├── smoke_test.py              # 需真实依赖的端到端编码自检
 ├── launch_zao_ui.pyw          # Windows 无黑框启动器
 ├── launch_zao_ui_mac.py       # macOS 启动器
@@ -110,6 +113,9 @@ python smoke_test.py
 - 非 Windows 平台隐藏 WSL2 相关控件（依据 `/api/system` 返回），标签使用平台中性措辞。
 - 轮询间隔 0.5–1 s；`status` 为 `done` / `error` 立即停止并渲染结果或错误。
 - 截图与架构图放 `docs/`，架构图 HTML 必须离线双击可用。
+- 「原理与公式」页的全部内容在 `app/static/theory.js` 的 `SECTIONS` 数组里；每个公式用 `eq(标题, 公式, 说明, 徽章)` 声明，徽章必须是 `impl`（与代码一致）/ `std`（标准形式）/ `est`（依架构图整理）之一——**只有能在本仓库源码中逐项核对的才可标 `impl`**。「源码定位」里写的 `文件 · 函数()` 必须真实存在（测试会检查）。改了 `theory.js` 请同步 `docs/THEORY.md`。
+- MathML 注意事项：不要用 `mathvariant` 的 bold / script（MathML Core 不支持，改用 Unicode 数学字母，如 𝐡 𝒞 ℝ）；不留空 token；`msub` / `msup` 恰好两个子元素；一元负号要单独放进 `<mrow>`，否则会按二元运算符加间距。
+- 主题：`theme.js` 只负责设置 `data-theme`；暗色全部靠 `styles.css` 里 `[data-theme="dark"]` 的变量覆盖，新增颜色请用 CSS 变量，不要硬编码。
 
 ---
 
@@ -118,7 +124,7 @@ python smoke_test.py
 | 层 | 位置 | 依赖 | 目的 |
 | --- | --- | --- | --- |
 | 语法编译 | CI `compileall` | 无 | 拦住低级语法错误 |
-| 单元测试 | `tests/` + `unittest` | 仅标准库 | 设备选择、体检逻辑、链接检查、依赖 pin 与 workflow 回归护栏 |
+| 单元测试 | `tests/` + `unittest` | 仅标准库 | 设备选择、体检逻辑、链接检查、依赖 pin 与 workflow 回归护栏；`test_theory_panel.py` 用 `node` 校验原理页 MathML 与源码引用（无 `node` 自动跳过） |
 | 文档检查 | `scripts/check_docs_links.py` | 仅标准库 | 拦住坏掉的相对链接 |
 | 环境体检 | `scripts/doctor.py --json` | 仅标准库 | 报告依赖 / 权重 / 端口状态 |
 | 端到端冒烟 | `smoke_test.py` | torch + zao + RDKit + 权重 | 真实编码出 `(3, 2048)` 有限向量 |
@@ -151,6 +157,7 @@ python smoke_test.py
 - [ ] PR CI（Ubuntu / Windows）全绿，`macos-arm64.yml` 最近一次定时或手动运行全绿；若 `HF_TOKEN` 已配置，确认 `real-smoke` 真实跑出 `(3, 2048)` 而非 skip。
 - [ ] 确认 `outputs/`、`models/`、权重、`.npy`、`.joblib` 未被提交（`git status --ignored` 抽查）。
 - [ ] 打 tag、写 Release Notes，注明对应的 `zao` 版本与权重协议要求。
+- [ ] 同步 `CITATION.cff` 的 `version` / `date-released`；Release Notes 取自 `CHANGELOG.md` 对应小节，用 `gh release create vX.Y.Z --notes-file …` 发布。
 - [ ] 若改动了启动器，Windows `.lnk` 与 macOS `.command` 两条路径各实测一次。
 
 ---
@@ -162,3 +169,4 @@ python smoke_test.py
 - [TROUBLESHOOTING.md](TROUBLESHOOTING.md) — 故障排查
 - [guides/EXPERIMENT_GUIDE.md](guides/EXPERIMENT_GUIDE.md) — 6 条科研实验路线
 - [examples/README.md](../examples/README.md) — 进阶脚本速查
+- [THEORY.md](THEORY.md) — 原理与公式（应用内「原理与公式」页的 Markdown 版）

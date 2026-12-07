@@ -2,7 +2,15 @@
 
 [简体中文](README.md) | **English**
 
+[![CI](https://github.com/FelixJiashengFu/zao-workbench/actions/workflows/ci.yml/badge.svg)](https://github.com/FelixJiashengFu/zao-workbench/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/FelixJiashengFu/zao-workbench?display_name=tag&sort=semver)](https://github.com/FelixJiashengFu/zao-workbench/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)
+![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20WSL2-lightgrey.svg)
+
 📖 **Hands-On Guide**: [ZAO Experiment Guide (From Quickstart to Publication Benchmarks)](docs/guides/EXPERIMENT_GUIDE.en.md)
+
+📐 **Theory & Formulas (new in v0.3)**: a new in-app tab explains, in 17 sections, the math from SMILES to a 2,048-d vector, scaffold splitting, downstream modelling and EGMOF diffusion sampling — rendered offline, every formula labelled by how far it can be trusted → [in-app preview & contents](#in-app-theory--formulas-tab-new-in-v03) · [Markdown edition: THEORY.md](docs/THEORY.md)
 
 A local desktop GUI workbench for **SyntheticGestalt ZAO** (a 4D multi-conformer small-molecule foundation model), launched as a standalone borderless app window. Runs on **Windows** (native engine, with one-click switching to the **WSL2 `nvMolKit` full-GPU engine**) and on **macOS** (CPU, with automatic Apple Silicon MPS acceleration).
 
@@ -15,12 +23,17 @@ A local desktop GUI workbench for **SyntheticGestalt ZAO** (a 4D multi-conformer
    - **WSL2 Full-GPU Engine**: Calls `nvMolKit` inside WSL2 Ubuntu for GPU-accelerated 3D conformer generation and neural inference.
    - **Automatic VRAM Isolation**: Switching to the WSL2 engine automatically unloads any cached Windows GPU model and clears CUDA memory. Live GPU VRAM/temperature and host RAM telemetry are displayed in the top bar alongside **`Unload VRAM`** (`释放显存`) and **`Shutdown`** (`关闭服务`) controls.
 
-2. **Five Workbench Modules**
+2. **Six Workbench Modules**
    - **Encode & Explore**: Load presets, import `.csv`/`.smi`, or paste SMILES; live-render RDKit 2D structures while validating MW (`100–1,000 Da`), atom count (`≤ 100` incl. H), and MMFF94 force-field coverage; export 2,048-d `.npy`/`.csv` embeddings and inspect interactive **Cosine Similarity Heatmaps** & **2D PCA Chemical Space Plots**.
    - **Train & Predict (`ZAORegressor` / `ZAOClassifier`)**: Import training CSVs or load the built-in **24-molecule ESOL aqueous solubility dataset**, run scaffold-grouped CV + Optuna hyperparameter & feature-block search (SVM + LightGBM ensemble), and predict new molecules from saved models.
    - **Scaffold Split (`scaffold_groups`)**: Compare `generic` (carbon skeleton) vs `murcko` scaffolds, run `GroupKFold` or `GroupShuffleSplit`, inspect Top scaffold 2D structures & max cluster share, and export split CSVs.
    - **MOF Inverse Design & Linker Bridge (`EGMOF` / `egmof-rs`)**: Invoke the zero-Python standalone Rust ONNX engine `egmof-rs` in a subprocess (auto-releasing ZAO GPU memory), extract and chemically cap known (248-BB catalog) and novel SELFIES organic linkers, forward them into ZAO for 4D PCA, solubility screening, or scaffold deduplication, and optionally build `.cif` crystals in an isolated EGMOF Python environment; each capped linker is flagged with a `-COOH` cap confidence derived from how its parent MOF's metal nodes connect (see [EGMOF Integration Guide](docs/guides/EGMOF_INTEGRATION.md)).
+   - **Theory & Formulas (new in v0.3)**: a searchable 17-section explainer — conformers & MMFF94, EGNN / GIN, Boltzmann ensemble pooling, PCA & scaffold splitting, SVM + LightGBM, EGMOF's DDPM / DDIM & WMSE, `[Lr]` capping… Every formula carries a *matches the code / standard form / from the architecture diagram* badge, one section embeds an interactive temperature slider for the Boltzmann weights, and `#theory` / `#th-<section>` deep links work.
    - **System & Files**: Monitor dual-engine health, EGMOF engine status, saved models, and `outputs/` artifacts.
+
+3. **Light / Dark Theme & UI Polish**
+   - A top-bar theme toggle follows the system preference by default and remembers your choice in the browser; `?theme=dark` / `?theme=light` overrides it temporarily.
+   - Gradient top bar, card hover shadows and smooth tab transitions; honours `prefers-reduced-motion` and ships print styles.
 
 ---
 
@@ -37,6 +50,74 @@ A local desktop GUI workbench for **SyntheticGestalt ZAO** (a 4D multi-conformer
 
 ### 4. Scaffold Splitting & Leakage Check (`scaffold_groups`)
 ![Scaffold Splitting Tool](docs/screenshots/04-scaffold-split.png)
+
+---
+
+## In-App "Theory & Formulas" Tab (new in v0.3)
+
+The sixth tab of the workbench explains the math behind every step: 50+ formula blocks covering conformer generation, EGNN / GIN, Boltzmann ensemble pooling, PCA, scaffold splitting, SVM + LightGBM, EGMOF diffusion sampling and `[Lr]` capping. **Formulas are rendered offline with the browser's native MathML** (no CDN, no build step), with keyword search, a scroll-following table of contents and `#theory` / `#th-<section>` deep links. The same content is available as Markdown / LaTeX in [`docs/THEORY.md`](docs/THEORY.md) (Chinese text with an English summary).
+
+![Theory tab overview: legend, table of contents and section 0](docs/screenshots/07-theory-overview.png)
+
+### The Pipeline at a Glance
+
+```mermaid
+flowchart LR
+    A["SMILES"] --> B["Domain filter<br/>MW 100–1000 · ≤100 atoms"]
+    B --> C["ETKDGv3 + MMFF94<br/>K = 10 conformers"]
+    C --> D["3D EGNN ⊕ 2D GIN"]
+    D --> E["64-Query pooling<br/>RBF distance-bias Transformer"]
+    E --> F["Boltzmann weighting<br/>T = 1.0"]
+    F --> G["6-layer Transformer<br/>d = 2048"]
+    G --> H(["2,048-d 4D vector"])
+    H --> I["SVM + LightGBM<br/>property prediction"]
+    H --> J["PCA · scaffold hopping<br/>virtual screening"]
+    H --> K["EGMOF linkers<br/>ZAO screening"]
+```
+
+### Every Formula States How Far You Can Trust It
+
+Illustrative sketches that merely *look* like source code are the classic failure mode of scientific docs, so each formula block carries a badge in its top-right corner:
+
+| Badge | Meaning |
+| --- | --- |
+| 🟢 **Matches the code** (与代码一致) | Maps one-to-one onto this repository's source and can be checked under each section's "source location" chips (tests verify that every cited function exists) |
+| 🔵 **Standard form** (标准形式) | The textbook / original-paper form that ZAO or a third-party library implements in spirit; the exact parameterisation is whatever their source says |
+| 🟠 **From the architecture diagram** (依架构图整理) | A sketch derived from the official 2D architecture diagram and docs — **not** a line-by-line transcription of the `zao` source |
+
+### The 17 Sections
+
+| § | Section | Main formulas |
+| --- | --- | --- |
+| 0 | From SMILES to a 2,048-d 4D representation: the four-stage pipeline | Overall mapping, where the 222.7 M parameters live, FP32 weight size |
+| 1 | Chemical-domain constraints & standardisation | Encodability criterion |
+| 2 | Conformer generation & MMFF94 energies | MMFF94 terms, bond stretch (cubic / quartic corrections), buffered electrostatics, heavy-atom RMSD |
+| 3 | 3D branch: E(3)-equivariant GNN (EGNN) | Edge message, equivariant coordinate update, invariant node update, equivariance constraint |
+| 4 | 2D branch: Graph Isomorphism Network (GIN) | GIN aggregation (Xu et al., 2019) |
+| 5 | 64-Query substructure cross-attention & geometric centroids | Attention pooling, centroid distance matrix |
+| 6 | RBF distance-bias attention & single-conformer vector | 16-centre Gaussian RBF expansion, distance-biased attention |
+| 7 | Boltzmann weighting & the 6-layer ensemble Transformer | Softmax energy weights, Post-Norm, GELU, per-layer parameter count (6 × 33,576,960 = 201,461,760), **interactive demo** |
+| 8 | Representation geometry: L2 norm, cosine similarity, PCA | Norm, cosine heatmap, PCA & explained-variance ratio |
+| 9 | Bemis–Murcko scaffold splitting & leakage control | Scaffold definition, grouping constraint, max-cluster share |
+| 10 | Downstream models: SVM + LightGBM soft voting & Optuna | ε-SVR, RBF kernel, second-order objective & split gain, soft voting, TPE |
+| 11 | Metrics | R² / RMSE / MAE, accuracy & weighted F1, ROC-AUC (CLI) |
+| 12 | 4D scaffold-hopping screen | Tanimoto, cos ≥ 0.70 ∧ Tanimoto ≤ 0.35, streaming-memory estimate |
+| 13 | EGMOF conditional diffusion & WMSE screening | DDPM forward process & closed form, DDIM sampling, WMSE |
+| 14 | `[Lr]` attachment-point capping & confidence | Capping rule, PORMAKE attachment geometry, confidence |
+| 15 | VRAM, precision & batch-size trade-offs | Weight memory P × b, BF16 vs FP32 |
+| 16 | Glossary & references | Quick glossary, 12 references |
+
+### Interactive Demo: Boltzmann Weights
+
+Section 7 embeds a temperature slider: watch the weights of 10 conformers and the effective conformer count `N_eff = exp(H)` change with T (the demo energies are made-up numbers; `T = 1.0` is the default stated in the official architecture diagram).
+
+![Interactive Boltzmann temperature demo](docs/screenshots/08-theory-boltzmann-demo.png)
+
+### Dark Theme
+
+The top bar gains a theme toggle: it follows the system `prefers-color-scheme` by default, stores your choice in the browser, and can be overridden with `?theme=dark` / `?theme=light`. The theme only swaps CSS variables and changes no existing behaviour.
+
+![EGNN section in dark theme](docs/screenshots/09-theory-dark.png)
 
 ---
 
@@ -244,6 +325,8 @@ The repository also ships dependency-free unit tests and a lightweight CI workfl
 python -m unittest discover -s tests -v
 ```
 
+The theory tab has its own structural tests ([`tests/test_theory_panel.py`](tests/test_theory_panel.py)): Node (preinstalled on the Ubuntu / Windows runners) loads `theory.js`, parses every MathML block, and checks tag structure, badge kinds, anchors, jump buttons and that every function cited under "source location" really exists. They skip themselves when `node` is not installed instead of failing.
+
 The **real encoding smoke test** (torch + zao + HF weights) lives in the `real-smoke` job of the same arm64 workflow: it installs the dependencies, downloads the ~890 MB `syntheticgestalt/zao` checkpoint and runs `python smoke_test.py --device auto` (MPS on Apple Silicon). It needs the repository secret `HF_TOKEN` from an account that accepted the `SG-TVAR-1.0` licence on Hugging Face. **If the secret is absent the job prints an explicit skip notice instead of failing CI.** The checkpoint is cached after the first download, and manual runs can force `mps` or `cpu` via the `device` input.
 
 ---
@@ -260,6 +343,7 @@ The **real encoding smoke test** (torch + zao + HF weights) lives in the `real-s
 | Run the advanced CLI scripts | [examples/ README](examples/README.md) |
 | See what changed | [Changelog](CHANGELOG.md) |
 | Explore the interactive 2D / 3D architecture | [docs/architecture/](docs/architecture/) |
+| Look up the math behind each step | In-app **Theory & Formulas** tab · [THEORY.md](docs/THEORY.md) (Chinese text, English summary) |
 | Cite this project | [CITATION.cff](CITATION.cff) |
 
 Broken links or docs that disagree with the code are worth reporting via the [issue template](.github/ISSUE_TEMPLATE/bug_report.md); CI validates every relative Markdown link automatically.

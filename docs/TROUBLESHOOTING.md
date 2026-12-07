@@ -39,6 +39,8 @@ curl -s "http://127.0.0.1:8765/api/system?refresh_wsl=true"
 | 前端能开但接口 404 / 静态资源 404 | 从错误的工作目录启动，或把 `index.html` 单独拷走 | 必须在仓库根目录启动；`app/static/` 与 `zao.ico` 由后端挂载，见 [DEVELOPMENT.md](DEVELOPMENT.md) |
 | 接口返回 403「已拒绝非本机请求」 | 用局域网 IP / 自定义域名访问，或请求来自其他网站（`app/local_guard.py` 的 DNS rebinding / CSRF 防护） | 用 `http://127.0.0.1:8765/` 打开；确需远程访问时设置 `ZAO_ALLOWED_HOSTS=<主机名或 IP>` 再启动，详见 [API_REFERENCE.md](API_REFERENCE.md) |
 | EGMOF 生成 / CIF 组装一直不结束 | 子进程卡住（例如 xtb 不收敛） | 点「取消」，或调大/调小面板上的「超时 (s)」；超时后整个子进程树会被强制终止 |
+| 「原理与公式」页的公式显示成纯文字或排版错乱 | 浏览器 / WebView 过旧，不支持 MathML Core（公式离线渲染，不依赖任何 CDN） | 使用 Chrome / Edge 109 及以上（2023-01 起原生支持），Firefox / Safari 也可；先更新系统浏览器 |
+| 暗色主题没生效，或想固定成亮色 | 主题默认跟随系统，选择保存在浏览器 `localStorage`（键 `zao-theme`） | 点顶栏主题开关；或加 `?theme=light` / `?theme=dark` 临时覆盖；清除站点数据可恢复「跟随系统」 |
 | 顶栏显示 NVIDIA / CUDA 信息不对 | 旧版本在非 Windows 平台误报 | 该问题已在 PR #2 修复；升级到 `main` 最新提交，并用 `/api/system` 核对 `apple_mps` 字段 |
 
 ---
