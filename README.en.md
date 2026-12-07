@@ -10,7 +10,7 @@
 
 📖 **Hands-On Guide**: [ZAO Experiment Guide (From Quickstart to Publication Benchmarks)](docs/guides/EXPERIMENT_GUIDE.en.md)
 
-🔭 **New in v0.4**: similarity search / virtual screening, chemical-space clustering with MaxMin diversity picking, a visible job queue with persistent run history, and a dark-glass interface matching [Yejian PDF](https://github.com/FelixJiashengFu/Yejian-PDF) → [screenshots](#v04-search-clustering-queue-and-the-yejian-glass-interface)
+🔭 **v0.4.0 released**: similarity search / virtual screening, chemical-space clustering with MaxMin diversity picking, a visible job queue with persistent run history, and a dark-glass interface matching [Yejian PDF](https://github.com/FelixJiashengFu/Yejian-PDF) → [screenshots](#v04-search-clustering-queue-and-the-yejian-glass-interface)
 
 📐 **Theory & Formulas (new in v0.3)**: a new in-app tab explains, in 17 sections, the math from SMILES to a 2,048-d vector, scaffold splitting, downstream modelling and EGMOF diffusion sampling — rendered offline, every formula labelled by how far it can be trusted → [in-app preview & contents](#in-app-theory--formulas-tab-new-in-v03) · [Markdown edition: THEORY.md](docs/THEORY.md)
 
@@ -27,7 +27,7 @@ A local desktop GUI workbench for **SyntheticGestalt ZAO** (a 4D multi-conformer
 
 2. **Nine Workbench Modules**
    - **Encode & Explore**: Load presets, import `.csv`/`.smi`, or paste SMILES; live-render RDKit 2D structures while validating MW (`100–1,000 Da`), atom count (`≤ 100` incl. H), and MMFF94 force-field coverage; export 2,048-d `.npy`/`.csv` embeddings and inspect interactive **Cosine Similarity Heatmaps** & **2D PCA Chemical Space Plots**.
-   - **Similarity Search & Virtual Screening (new in v0.4)**: every encode output (`outputs/*.npy` + same-name `.csv`) becomes a searchable embedding library. Query with a library member or a brand-new SMILES and get the Top-K cosine neighbours with 2D structures, similarity bars and a CSV export.
+   - **Similarity Search & Virtual Screening (new in v0.4)**: every encode output (`outputs/*.npy` + same-name `.csv`) and every large library streamed by [`stream_encode_library.py`](examples/stream_encode_library.py) (`<prefix>.npy` + `<prefix>_index.csv`) becomes a searchable embedding library. Query with a library member or a brand-new SMILES and get the Top-K cosine neighbours with 2D structures, similarity bars and a CSV export.
    - **Clustering & Diversity Picking (new in v0.4)**: k-means++ on L2-normalised embeddings (best of several restarts), with a representative molecule per cluster, mean in-cluster cosine and a cosine silhouette score; MaxMin greedy picking then selects a mutually distant subset. Exports a CSV with cluster labels.
    - **Train & Predict (`ZAORegressor` / `ZAOClassifier`)**: Import training CSVs or load the built-in **24-molecule ESOL aqueous solubility dataset**, run scaffold-grouped CV + Optuna hyperparameter & feature-block search (SVM + LightGBM ensemble), and predict new molecules from saved models.
    - **Scaffold Split (`scaffold_groups`)**: Compare `generic` (carbon skeleton) vs `murcko` scaffolds, run `GroupKFold` or `GroupShuffleSplit`, inspect Top scaffold 2D structures & max cluster share, and export split CSVs.
@@ -68,6 +68,8 @@ A local desktop GUI workbench for **SyntheticGestalt ZAO** (a 4D multi-conformer
 Pick a library, query with a member (here Aspirin) or a new SMILES, and get neighbours ranked by cosine similarity:
 
 ![Similarity search: query molecule and Top-K hits](docs/screenshots/10-similarity-search.png)
+
+> Checked on `demo_lib_zao`, a 52-molecule library streamed with the real ZAO weights: Caffeine's nearest neighbour is Theophylline, one methyl group away (cosine 0.878); everything else sits around 0.3.
 
 ### Clustering & MaxMin Diversity Picking
 
@@ -214,16 +216,16 @@ Not sure where to start? Read our complete [**Hands-On Experiment Guide (`EXPERI
 - **Non-Bitwise Reproducibility on GPU**: `nvMolKit` GPU conformer generation is not bit-for-bit deterministic across runs. Always embed once and reuse `.npy` files when benchmarking downstream models.
 - **License**: `syntheticgestalt/zao` is released under **SG-TVAR-1.0** (internal technical verification & academic research only; no redistribution or commercial production without a commercial license).
 
-### 2. Desktop Workbench (v1) Scope vs. Full-Power Python Workflows
-> **Important**: The workbench preserves **100% of ZAO's representation accuracy**—it loads the full 223M-parameter FP32 checkpoint and uses the official WSL2 `nvMolKit` GPU conformer pipeline (using `batch_size=16` only bounds VRAM and has zero accuracy loss). For specialized large-scale research workflows, note these 5 v1 UI boundaries:
+### 2. Desktop Workbench (v0.4) Scope vs. Full-Power Python Workflows
+> **Important**: The workbench preserves **100% of ZAO's representation accuracy**—it loads the full 223M-parameter FP32 checkpoint and uses the official WSL2 `nvMolKit` GPU conformer pipeline (using `batch_size=16` only bounds VRAM and has zero accuracy loss). For specialized large-scale research workflows, note these 5 UI boundaries:
 
-| Dimension | Desktop Workbench (v1) | Native Python / `examples/` Recipes |
+| Dimension | Desktop Workbench (v0.4) | Native Python / `examples/` Recipes |
 | :--- | :--- | :--- |
 | **Library Scale** | Browser textarea/upload for **tens to a few thousand** molecules | Constant-memory `ZAOTransformer.stream()` for **100k–1M+ molecules** |
 | **Metrics & Probabilities** | Default `scoring`, class labels only | Custom `scoring="roc_auc"` / `"average_precision"` for imbalanced bioassays + `predict_proba` ranking |
 | **Rigorous Generalization** | Parity Plot shows in-sample fit (check CV scores for generalization) | Unseen-scaffold **Holdout test evaluation** ($R^2$/RMSE/Spearman/ROC-AUC) + `zao=True` vs `zao=False` **ablation** |
 | **Tuning Controls & Cache** | Core hyperparameters only | `timeout`, `random_state`, and disk `cache_dir` for reusing conformers & Mordred descriptors |
-| **Advanced Downstream** | Built-in `SVM + LightGBM` voting | **4D Scaffold-Hopping Virtual Screening**, custom time/assay `groups`, and multimodal feature concatenation |
+| **Advanced Downstream** | Built-in `SVM + LightGBM` voting; since v0.4, cosine similarity search, k-means clustering and MaxMin picking (≤ 200k rows per library, clustering samples 4,000 by default), but no ECFP-contrasted scaffold-hopping screen | **4D Scaffold-Hopping Virtual Screening**, custom time/assay `groups`, and multimodal feature concatenation |
 
 ### 3. Hardware & Precision Configuration
 

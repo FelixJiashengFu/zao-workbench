@@ -8,6 +8,8 @@
 
 ## [Unreleased]
 
+## [0.4.0] — 2026-12-07
+
 ### Added
 
 - **相似性检索与虚拟筛选**（新标签页「相似性检索」）：`outputs/` 中每一对 `<stem>.npy` + `<stem>.csv` 都会被识别为表征库。可用库内分子或新 SMILES 作查询（新分子先经本机引擎编码），按余弦相似度返回 Top-K，支持最低相似度阈值、排除查询自身、2D 结构与 CSV 导出。编码失败（全 NaN）的行永远不会被检索到。新端点：`GET /api/libraries`、`GET /api/libraries/{stem}/molecules`、`POST /api/search`。
@@ -104,5 +106,6 @@
 
 > `v0.3.0` 是本仓库首个发布的 [GitHub Release](https://github.com/FelixJiashengFu/zao-workbench/releases/tag/v0.3.0)；`0.1.0` / `0.2.0` 只是本日志中的历史里程碑，当时未打 tag，其内容已并入 0.3.0 的发布说明。此后按 `vX.Y.Z` 打 tag。
 
-[Unreleased]: https://github.com/FelixJiashengFu/zao-workbench/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/FelixJiashengFu/zao-workbench/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/FelixJiashengFu/zao-workbench/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/FelixJiashengFu/zao-workbench/releases/tag/v0.3.0

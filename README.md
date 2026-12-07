@@ -10,7 +10,7 @@
 
 📖 **新手与科研必读**：[ZAO 实验实战使用指南（从桌面入门到论文级消融实验）](docs/guides/EXPERIMENT_GUIDE.md)
 
-🔭 **v0.4 新增**：相似性检索 / 虚拟筛选、化学空间聚类与 MaxMin 多样性挑选、可见的任务队列与持久化历史，以及与 [页间 PDF](https://github.com/FelixJiashengFu/Yejian-PDF) 同款的深色玻璃界面 → [截图与说明](#v04-检索聚类队列与页间同款玻璃界面)
+🔭 **v0.4.0 已发布**：相似性检索 / 虚拟筛选、化学空间聚类与 MaxMin 多样性挑选、可见的任务队列与持久化历史，以及与 [页间 PDF](https://github.com/FelixJiashengFu/Yejian-PDF) 同款的深色玻璃界面 → [截图与说明](#v04-检索聚类队列与页间同款玻璃界面)
 
 📐 **原理与公式（v0.3 新增）**：应用内新增「原理与公式」页，用 17 节讲清从 SMILES 到 2,048 维向量、骨架划分、下游建模到 EGMOF 扩散采样的数学，公式离线渲染并标注来源可信度 → [应用内预览与目录](#应用内原理与公式页v03-新增) · [Markdown 版 THEORY.md](docs/THEORY.md)
 
@@ -27,7 +27,7 @@
 
 2. **九大功能模块**
    - **分子编码与分析**：支持预设示例、导入 `.csv`/`.smi` 或粘贴 SMILES；实时渲染 RDKit 2D 结构并校验分子量 (`100 ~ 1000 Da`)、含氢原子数 (`≤ 100`) 与 MMFF94 力场参数；编码后输出 2,048 维 `.npy` / `.csv`，并绘制交互式 **余弦相似度热力图** 与 **2D PCA 化学空间投影**。
-   - **相似性检索与虚拟筛选（v0.4 新增）**：每次编码输出（`outputs/*.npy` + 同名 `.csv`）自动成为可检索的表征库；用库内分子或一个全新 SMILES 作查询，按余弦相似度返回 Top-K 近邻，附 2D 结构、相似度条与 CSV 导出。
+   - **相似性检索与虚拟筛选（v0.4 新增）**：每次编码输出（`outputs/*.npy` + 同名 `.csv`）以及 [`stream_encode_library.py`](examples/stream_encode_library.py) 流式编码的大库（`<prefix>.npy` + `<prefix>_index.csv`）都会自动成为可检索的表征库；用库内分子或一个全新 SMILES 作查询，按余弦相似度返回 Top-K 近邻，附 2D 结构、相似度条与 CSV 导出。
    - **化学空间聚类与多样性挑选（v0.4 新增）**：在 L2 归一化后的表征上做 k-means++ 聚类（多次重启取惯性最小），给出每簇代表分子、簇内平均余弦与余弦轮廓系数；再用 MaxMin 贪心挑出两两最远的代表子集，导出带簇标签的 CSV。
    - **性质预测建模 (`ZAORegressor` / `ZAOClassifier`)**：支持导入 CSV 或一键载入内置 **24 分子 ESOL 水溶性示例**，基于骨架交叉验证与 Optuna 自动调参训练融合模型（SVM + LightGBM），并支持加载 `models/` 中已保存的模型预测新分子。
    - **骨架划分工具 (`scaffold_groups`)**：支持 `generic`（碳骨架）与 `murcko`（保留杂原子与键级）对比，执行 `GroupKFold` 或 `GroupShuffleSplit`，展示 Top 骨架 2D 结构与最大簇占比并导出 CSV。
@@ -76,6 +76,8 @@
 选择一个表征库，以库内分子（如 Aspirin）或一个新 SMILES 作查询，返回按余弦相似度排序的近邻：
 
 ![相似性检索：查询分子与 Top-K 命中](docs/screenshots/10-similarity-search.png)
+
+> 用真实 ZAO 权重流式编码的 52 分子库 `demo_lib_zao` 实测：Caffeine 的最近邻是只差一个甲基的 Theophylline（余弦 0.878），其余分子都在 0.3 左右。
 
 ### 化学空间聚类与 MaxMin 多样性挑选
 
@@ -225,15 +227,15 @@ flowchart TB
 - **许可协议约束**：`syntheticgestalt/zao` 采用 **SG-TVAR-1.0** 协议，仅限内部技术评估与学术研究，**不可对外再分发权重/表征或直接用于商业生产**。
 
 ### 2. 当前图形化工作台 (v1) 的功能边界
-> **重要说明**：工作台对 ZAO **核心 4D 表征精度零缩水**——加载的是完整的 2.23 亿参数 FP32 原始权重，且在 WSL2 模式下直接调用官方同款 `nvMolKit` GPU 构象管线（调小 `batch_size=16` 仅控制显存，不影响结果精度）。但在工作流完整度上，v1 界面存在以下 5 项边界：
+> **重要说明**：工作台对 ZAO **核心 4D 表征精度零缩水**——加载的是完整的 2.23 亿参数 FP32 原始权重，且在 WSL2 模式下直接调用官方同款 `nvMolKit` GPU 构象管线（调小 `batch_size=16` 仅控制显存，不影响结果精度）。但在工作流完整度上，当前界面（v0.4）存在以下 5 项边界：
 
-| 维度 | 当前桌面工作台 (v1) | 原生 Python / 进阶脚本能力 |
+| 维度 | 当前桌面工作台 (v0.4) | 原生 Python / 进阶脚本能力 |
 | :--- | :--- | :--- |
 | **输入规模** | 通过浏览器文本框/上传读取，适合 **几十～几千个分子** | 通过 `ZAOTransformer.stream()` 流式编码 **10 万～100 万级分子库**，内存恒定 |
 | **评估指标与概率** | 固定使用模型默认 `scoring`，仅返回类别标签 | 可指定 `scoring="roc_auc"` / `"average_precision"`（不平衡数据集必备），并输出 `predict_proba` 排序概率 |
 | **严谨泛化评估** | 训练页 Parity Plot 展示的是训练集内拟合度（需看 CV 分数判断泛化） | 支持在**未见骨架 Holdout 测试集**上评估 $R^2$ / RMSE / Spearman $r$ / ROC-AUC，并一键对比 `zao=True` vs `zao=False` 消融基线 |
 | **调参控制与缓存** | 固定常用超参，界面未暴露时间预算与特征磁盘缓存 | 支持 `timeout`（限时调参）、`random_state`（可复现）与 `cache_dir`（构象与 Mordred 特征磁盘缓存复用） |
-| **高级下游任务** | 内置 `SVM + LightGBM` 投票；无大库相似性检索界面 | 支持基于 `.npy` 库的 **4D 骨架跃迁虚拟筛选**、自定义时间/Assay 分组 `groups`，以及与外部特征拼接喂给 XGBoost / PyTorch MLP |
+| **高级下游任务** | 内置 `SVM + LightGBM` 投票；v0.4 起提供余弦相似性检索、k-means 聚类与 MaxMin 挑选界面（单库 ≤ 20 万行，聚类默认抽样 4,000），但没有 ECFP 2D 对照的骨架跃迁筛选 | 支持基于 `.npy` 库的 **4D 骨架跃迁虚拟筛选**、自定义时间/Assay 分组 `groups`，以及与外部特征拼接喂给 XGBoost / PyTorch MLP |
 
 ### 3. 硬件与精度配置建议
 
