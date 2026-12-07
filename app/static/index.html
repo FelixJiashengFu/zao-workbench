@@ -6,9 +6,12 @@
   <title>ZAO 分子工作台</title>
   <link rel="icon" type="image/x-icon" href="/favicon.ico" />
   <link rel="stylesheet" href="/static/styles.css" />
+  <link rel="stylesheet" href="/static/glass.css" />
   <script src="/static/theme.js"></script>
 </head>
 <body>
+  <div class="sky" aria-hidden="true"></div>
+  <div class="queue-progress" id="queue-progress" aria-hidden="true"></div>
   <div class="app-shell">
     <!-- Top Bar -->
     <header class="topbar">
@@ -20,7 +23,7 @@
               <circle cx="12" cy="12" r="3"></circle>
             </svg>
           </span>
-          <h1>ZAO 分子工作台</h1>
+          <span class="brand-text"><h1>ZAO 分子工作台</h1><small class="brand-sub">MOLECULAR WORKBENCH</small></span>
           <span class="version-pill" id="zao-version-pill">v0.1.0</span>
         </div>
 
@@ -39,16 +42,23 @@
       </div>
 
       <div class="topbar-right">
+        <button type="button" class="queue-pill capsule" id="btn-queue-pill" title="查看任务队列与历史">
+          <span class="q-dot" aria-hidden="true"></span>
+          <span id="queue-pill-text">队列空闲</span>
+          <span class="q-count" id="queue-pill-count">0</span>
+        </button>
         <div class="telemetry-group">
           <span class="telemetry-pill" id="pill-vram" title="GPU 状态">GPU 检测中…</span>
           <span class="telemetry-pill" id="pill-ram" title="系统可用内存">内存可用: 检测中…</span>
         </div>
-        <button type="button" class="theme-toggle" id="btn-theme-toggle" aria-label="切换亮 / 暗主题" aria-pressed="false" title="切换到暗色主题">
-          <svg class="icon-moon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"></path></svg>
-          <svg class="icon-sun" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg>
-        </button>
-        <button type="button" class="btn btn-secondary btn-sm" id="btn-unload-vram">释放显存</button>
-        <button type="button" class="btn btn-danger-outline btn-sm" id="btn-shutdown">关闭服务</button>
+        <div class="capsule">
+          <button type="button" class="theme-toggle" id="btn-theme-toggle" aria-label="切换亮 / 暗主题" aria-pressed="false" title="切换到暗色主题">
+            <svg class="icon-moon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"></path></svg>
+            <svg class="icon-sun" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg>
+          </button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-unload-vram">释放显存</button>
+          <button type="button" class="btn btn-danger-outline btn-sm" id="btn-shutdown">关闭服务</button>
+        </div>
       </div>
     </header>
 
@@ -56,12 +66,21 @@
       <!-- Left Sidebar -->
       <aside class="sidebar">
         <nav class="nav-list" role="tablist" aria-label="工作台功能模块">
+          <div class="nav-eyebrow" role="presentation">工作流 · Workflow</div>
           <button type="button" class="nav-item active" role="tab" id="tab-btn-encode" aria-selected="true" aria-controls="panel-encode">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
               <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"></path>
               <path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"></path>
             </svg>
             <span>分子编码与分析</span>
+          </button>
+          <button type="button" class="nav-item" role="tab" id="tab-btn-search" aria-selected="false" aria-controls="panel-search">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"></circle><path d="M20 20l-4.8-4.8"></path><circle cx="10.5" cy="10.5" r="2"></circle></svg>
+            <span>相似性检索</span>
+          </button>
+          <button type="button" class="nav-item" role="tab" id="tab-btn-cluster" aria-selected="false" aria-controls="panel-cluster">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="7" cy="8" r="2.5"></circle><circle cx="16.5" cy="6.5" r="2.5"></circle><circle cx="12" cy="17" r="2.5"></circle><path d="M8.8 9.8l2 4.8M14.8 8.4l-1.8 6.2"></path></svg>
+            <span>聚类与挑选</span>
           </button>
           <button type="button" class="nav-item" role="tab" id="tab-btn-train" aria-selected="false" aria-controls="panel-train">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
@@ -78,12 +97,18 @@
             </svg>
             <span>骨架划分工具</span>
           </button>
+          <div class="nav-eyebrow" role="presentation">拓展 · Extensions</div>
           <button type="button" class="nav-item" role="tab" id="tab-btn-egmof" aria-selected="false" aria-controls="panel-egmof">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
               <path d="M12 2l7 4v8l-7 4-7-4V6l7-4z"></path>
               <path d="M12 22v-4M5 14l-3 2M19 14l3 2"></path>
             </svg>
             <span>MOF 逆向生成</span>
+          </button>
+          <div class="nav-eyebrow" role="presentation">记录 · Records</div>
+          <button type="button" class="nav-item" role="tab" id="tab-btn-history" aria-selected="false" aria-controls="panel-history">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="8.5"></circle><path d="M12 7.5V12l3 2"></path></svg>
+            <span>任务与历史</span><span class="nav-badge hidden" id="nav-queue-badge">0</span>
           </button>
           <button type="button" class="nav-item" role="tab" id="tab-btn-theory" aria-selected="false" aria-controls="panel-theory">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
@@ -120,6 +145,7 @@
         <section id="panel-encode" class="tab-panel active" role="tabpanel" aria-labelledby="tab-btn-encode">
           <div class="panel-header">
             <div>
+              <div class="eyebrow">Encode · 4D Conformers</div>
               <h2>分子 4D 构象编码与空间分析</h2>
               <p class="subtitle">输入 SMILES，生成 10 构象聚合的 2,048 维 ZAO 表征向量，并输出余弦相似度与 2D PCA 分布。</p>
             </div>
@@ -249,6 +275,7 @@
         <section id="panel-train" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-train">
           <div class="panel-header">
             <div>
+              <div class="eyebrow">Predict · Modeling</div>
               <h2>分子性质预测建模 (ZAORegressor / ZAOClassifier)</h2>
               <p class="subtitle">基于骨架交叉验证与 Optuna 自动调参，融合 SVM + LightGBM 训练回归或分类模型，并支持加载已保存模型预测新分子。</p>
             </div>
@@ -373,6 +400,7 @@
         <section id="panel-scaffold" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-scaffold">
           <div class="panel-header">
             <div>
+              <div class="eyebrow">Scaffold · Split</div>
               <h2>分子骨架划分与防泄漏检查</h2>
               <p class="subtitle">基于 Bemis-Murcko 骨架将同类核心母核约束在同一划分中，避免随机划分导致的测试集信息泄漏。</p>
             </div>
@@ -433,6 +461,7 @@
         <section id="panel-egmof" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-egmof">
           <div class="panel-header">
             <div>
+              <div class="eyebrow">Inverse Design · EGMOF</div>
               <h2>MOF 条件逆向生成与有机配体 ZAO 联用 (EGMOF)</h2>
               <p class="subtitle">通过独立 <code>egmof-rs</code> 引擎生成高吸附 MOF 序列，自动拆解并封端其中的已知/全新 SELFIES 有机配体，一键送入 ZAO 做 4D 化学空间与溶解度筛选。</p>
             </div>
@@ -658,10 +687,226 @@
           </div>
         </section>
 
+        <!-- TAB: Similarity search / virtual screening -->
+        <section id="panel-search" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-search">
+          <div class="panel-header">
+            <div>
+              <div class="eyebrow">Search · Virtual Screening</div>
+              <h2>相似性检索与虚拟筛选</h2>
+              <p class="subtitle">在已编码的 ZAO 表征库里按余弦相似度检索近邻：既可以拿库内某个分子当查询，也可以输入一个全新的 SMILES（会先编码它）。每一次编码输出（<code>outputs/*.npy</code> + 同名 <code>.csv</code>）都会自动成为可检索的库。</p>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-refresh-libraries">刷新库列表</button>
+          </div>
+
+          <div class="card">
+            <div class="control-grid">
+              <div class="control-stack span-2">
+                <label for="search-library">表征库</label>
+                <select id="search-library" class="input-select"><option value="">正在读取 outputs/ …</option></select>
+                <span class="lib-meta" id="search-library-meta"></span>
+              </div>
+              <div class="control-stack span-2">
+                <label>查询方式</label>
+                <div class="segmented" role="group" aria-label="查询方式">
+                  <button type="button" class="active" id="search-mode-lib" data-mode="library">库内分子</button>
+                  <button type="button" id="search-mode-new" data-mode="new">新分子 SMILES</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="control-grid" style="margin-top: 14px;">
+              <div class="control-stack span-2" id="search-query-lib-wrap">
+                <label for="search-query-index">查询分子</label>
+                <select id="search-query-index" class="input-select"></select>
+              </div>
+              <div class="control-stack span-2 hidden" id="search-query-new-wrap">
+                <label for="search-query-smiles">查询 SMILES（使用本机引擎编码，约数秒）</label>
+                <input id="search-query-smiles" type="text" class="input-text" placeholder="例如 CC(=O)Nc1ccc(O)cc1" spellcheck="false" />
+              </div>
+              <div class="control-stack">
+                <label for="search-topk">返回 Top-K</label>
+                <input id="search-topk" type="number" min="1" max="200" value="12" class="input-text" />
+              </div>
+              <div class="control-stack">
+                <label for="search-min-score">最低相似度 <span class="range-val" id="search-min-score-val">不限</span></label>
+                <input id="search-min-score" type="range" min="-0.05" max="1" step="0.05" value="-0.05" class="slider" />
+              </div>
+            </div>
+
+            <div class="control-row" style="margin-top: 16px;">
+              <label class="switch-row" for="search-exclude-self" style="flex: 1; min-width: 260px;">
+                <span class="switch-text"><span>排除查询分子自身</span><small>库内查询时，不把自己算作第 1 名</small></span>
+                <input type="checkbox" id="search-exclude-self" checked />
+                <span class="switch" aria-hidden="true"></span>
+              </label>
+              <button type="button" class="btn btn-primary" id="btn-run-search">开始检索</button>
+            </div>
+          </div>
+
+          <div id="search-progress-card" class="card hidden">
+            <div class="card-header-row">
+              <h3>检索日志</h3>
+              <span class="badge badge-running" id="search-status-badge">运行中</span>
+            </div>
+            <pre id="search-log-box" class="log-box"></pre>
+          </div>
+
+          <div id="search-results" class="hidden">
+            <div class="card">
+              <div class="card-header-row">
+                <h3>查询与命中</h3>
+                <div class="control-row">
+                  <span class="muted-text" id="search-result-meta"></span>
+                  <a id="dl-search-csv" class="btn btn-secondary btn-sm hidden" download>下载 .csv</a>
+                </div>
+              </div>
+              <div class="query-strip" id="search-query-strip"></div>
+              <div class="hit-grid" id="search-hit-grid" style="margin-top: 16px;"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB: Chemical-space clustering & diversity picking -->
+        <section id="panel-cluster" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-cluster">
+          <div class="panel-header">
+            <div>
+              <div class="eyebrow">Chemical Space · Clustering</div>
+              <h2>化学空间聚类与多样性挑选</h2>
+              <p class="subtitle">对一个表征库做 k-means++ 聚类（L2 归一化后的余弦几何），给出每簇代表分子与轮廓系数；再用 MaxMin 贪心挑出一组彼此最远的分子，适合做实验前的代表性子集。</p>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="control-grid">
+              <div class="control-stack span-2">
+                <label for="cluster-library">表征库</label>
+                <select id="cluster-library" class="input-select"><option value="">正在读取 outputs/ …</option></select>
+                <span class="lib-meta" id="cluster-library-meta"></span>
+              </div>
+              <div class="control-stack">
+                <label for="cluster-k">簇数 k</label>
+                <input id="cluster-k" type="number" min="2" max="50" value="6" class="input-text" />
+              </div>
+              <div class="control-stack">
+                <label for="cluster-pick">MaxMin 挑选数</label>
+                <input id="cluster-pick" type="number" min="1" max="500" value="12" class="input-text" />
+              </div>
+              <div class="control-stack">
+                <label for="cluster-seed">随机种子</label>
+                <input id="cluster-seed" type="number" min="0" max="10000" value="0" class="input-text" />
+              </div>
+              <div class="control-stack">
+                <label for="cluster-max">最多参与分子</label>
+                <input id="cluster-max" type="number" min="10" max="50000" value="4000" class="input-text" />
+              </div>
+            </div>
+            <div class="control-row" style="margin-top: 16px; justify-content: flex-end;">
+              <span class="muted-text">k-means 重启 4 次取惯性最小者；超出上限时按种子随机抽样。</span>
+              <button type="button" class="btn btn-primary" id="btn-run-cluster">开始聚类</button>
+            </div>
+          </div>
+
+          <div id="cluster-progress-card" class="card hidden">
+            <div class="card-header-row">
+              <h3>聚类日志</h3>
+              <span class="badge badge-running" id="cluster-status-badge">运行中</span>
+            </div>
+            <pre id="cluster-log-box" class="log-box"></pre>
+          </div>
+
+          <div id="cluster-results" class="hidden">
+            <div class="metrics-strip">
+              <div class="metric-box"><span class="metric-label">参与分子</span><strong id="res-cl-n">-</strong></div>
+              <div class="metric-box"><span class="metric-label">非空簇</span><strong id="res-cl-k">-</strong></div>
+              <div class="metric-box"><span class="metric-label">轮廓系数</span><strong id="res-cl-sil" class="accent">-</strong></div>
+              <div class="metric-box"><span class="metric-label">挑选集最小距离</span><strong id="res-cl-spread">-</strong></div>
+              <div class="metric-actions">
+                <a id="dl-cluster-csv" class="btn btn-primary btn-sm hidden" download>下载分簇 .csv</a>
+              </div>
+            </div>
+
+            <div class="two-col-grid">
+              <div class="card">
+                <div class="card-header-row">
+                  <h3>PCA 投影 · 按簇着色</h3>
+                  <span class="muted-text" id="cluster-hover-info">悬停散点查看分子；点击图例聚焦单簇</span>
+                </div>
+                <div id="cluster-svg-wrap" class="viz-wrap"></div>
+                <div class="cluster-legend" id="cluster-legend"></div>
+              </div>
+              <div class="card">
+                <div class="card-header-row">
+                  <h3>簇概览</h3>
+                  <span class="muted-text">代表分子 = 离簇中心最近者</span>
+                </div>
+                <div class="cluster-list" id="cluster-list"></div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header-row">
+                <h3>MaxMin 多样性挑选</h3>
+                <span class="muted-text" id="cluster-pick-meta"></span>
+              </div>
+              <div class="hit-grid" id="cluster-pick-grid"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB: Queue & run history -->
+        <section id="panel-history" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-history">
+          <div class="panel-header">
+            <div>
+              <div class="eyebrow">Queue · History</div>
+              <h2>任务队列与历史记录</h2>
+              <p class="subtitle">编码、训练、预测、EGMOF 等占用模型的任务按提交顺序依次执行；检索库内分子与聚类只用现成向量，不必排队。每次运行结束都会写入 <code>jobs/history/</code>，重启后依然可查。</p>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-refresh-history">刷新</button>
+          </div>
+
+          <div class="card">
+            <div class="card-header-row">
+              <h3>当前队列</h3>
+              <span class="muted-text" id="queue-meta">空闲</span>
+            </div>
+            <div class="queue-board">
+              <div class="queue-now" id="queue-now">
+                <span class="eyebrow">Now running</span>
+                <span class="qn-title">空闲</span>
+                <span class="muted-text">提交任务后会在这里显示</span>
+              </div>
+              <div class="queue-list" id="queue-list">
+                <div class="empty-state">没有排队中的任务</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="metrics-strip" id="history-stats"></div>
+
+          <div class="card">
+            <div class="card-header-row">
+              <div class="chip-row" id="history-kind-chips" role="group" aria-label="按任务类型筛选"></div>
+              <div class="control-row">
+                <select id="history-status" class="input-select input-sm" aria-label="按状态筛选">
+                  <option value="">全部状态</option>
+                  <option value="done">成功</option>
+                  <option value="error">失败</option>
+                  <option value="cancelled">已取消</option>
+                </select>
+                <button type="button" class="btn btn-danger-outline btn-sm" id="btn-clear-history">清空历史</button>
+              </div>
+            </div>
+            <div class="history-list" id="history-list" style="margin-top: 12px;">
+              <div class="empty-state">加载中…</div>
+            </div>
+          </div>
+        </section>
+
         <!-- TAB 5: Theory & Formulas (offline MathML, rendered by theory.js) -->
         <section id="panel-theory" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-theory">
           <div class="panel-header">
             <div>
+              <div class="eyebrow">Theory · Formulas</div>
               <h2>原理与公式</h2>
               <p class="subtitle">从构象生成、EGNN / GIN、玻尔兹曼系综聚合，到 PCA、骨架划分、SVM + LightGBM 与 EGMOF 扩散采样——工作台每一步背后的数学。公式全部离线渲染，无需联网。</p>
             </div>
@@ -690,6 +935,7 @@
         <section id="panel-system" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-system">
           <div class="panel-header">
             <div>
+              <div class="eyebrow">System · Files</div>
               <h2>环境与文件管理</h2>
               <p class="subtitle">查看 GPU 状态、系统内存、本地模型与输出文件。</p>
             </div>

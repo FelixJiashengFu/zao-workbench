@@ -33,6 +33,22 @@
       .replace(/"/g, "&quot;");
   }
 
+  // Theme-aware colour ramp for heatmaps: interpolates --heat-lo → --heat-hi.
+  function hexToRgb(hex) {
+    const h = String(hex).trim().replace("#", "");
+    const full = h.length === 3 ? h.split("").map((c) => c + c).join("") : h.padEnd(6, "0");
+    return [0, 2, 4].map((i) => parseInt(full.slice(i, i + 2), 16) || 0);
+  }
+
+  function heatColor(t) {
+    const css = getComputedStyle(document.documentElement);
+    const lo = hexToRgb(css.getPropertyValue("--heat-lo") || "#eef2f6");
+    const hi = hexToRgb(css.getPropertyValue("--heat-hi") || "#0f766e");
+    const k = Math.max(0, Math.min(1, t));
+    const mix = lo.map((v, i) => Math.round(v + (hi[i] - v) * k));
+    return `rgb(${mix[0]},${mix[1]},${mix[2]})`;
+  }
+
   function parseSmilesLines(text) {
     const smiles = [];
     const names = [];
@@ -441,6 +457,7 @@
     $("dl-enc-npy").href = `/api/download/outputs/${encodeURIComponent(res.output_npy_name)}`;
     $("dl-enc-csv").href = `/api/download/outputs/${encodeURIComponent(res.output_csv_name)}`;
 
+    state.lastEncodeResult = res;
     renderCosineHeatmap(res.cosine);
     renderPcaPlot(res.pca);
 
@@ -479,15 +496,12 @@
     let labels = "";
     for (let i = 0; i < n; i++) {
       const shortName = names[i].length > 10 ? names[i].slice(0, 9) + "…" : names[i];
-      labels += `<text x="${padLeft - 6}" y="${padTop + i * cell + cell * 0.68}" text-anchor="end" font-size="10.5" fill="#475569">${escapeHtml(shortName)}</text>`;
-      labels += `<text x="${padLeft + i * cell + cell / 2}" y="${padTop + n * cell + 12}" text-anchor="end" transform="rotate(-40 ${padLeft + i * cell + cell / 2} ${padTop + n * cell + 12})" font-size="10.5" fill="#475569">${escapeHtml(shortName)}</text>`;
+      labels += `<text x="${padLeft - 6}" y="${padTop + i * cell + cell * 0.68}" text-anchor="end" font-size="10.5" class="chart-label">${escapeHtml(shortName)}</text>`;
+      labels += `<text x="${padLeft + i * cell + cell / 2}" y="${padTop + n * cell + 12}" text-anchor="end" transform="rotate(-40 ${padLeft + i * cell + cell / 2} ${padTop + n * cell + 12})" font-size="10.5" class="chart-label">${escapeHtml(shortName)}</text>`;
       for (let j = 0; j < n; j++) {
         const val = mat[i][j];
         const t = Math.max(0, Math.min(1, (val + 0.1) / 1.1));
-        const r = Math.round(240 - t * 225);
-        const g = Math.round(249 - t * 131);
-        const b = Math.round(248 - t * 138);
-        rects += `<rect x="${padLeft + j * cell}" y="${padTop + i * cell}" width="${cell - 1}" height="${cell - 1}" rx="2" fill="rgb(${r},${g},${b})" data-i="${i}" data-j="${j}" data-v="${val.toFixed(4)}"></rect>`;
+        rects += `<rect x="${padLeft + j * cell}" y="${padTop + i * cell}" width="${cell - 1}" height="${cell - 1}" rx="3" fill="${heatColor(t)}" data-i="${i}" data-j="${j}" data-v="${val.toFixed(4)}"></rect>`;
       }
     }
 
@@ -537,20 +551,20 @@
       const cx = cxNum.toFixed(1);
       const cy = cyNum.toFixed(1);
       const shortName = p.name.length > 12 ? p.name.slice(0, 11) + "…" : p.name;
-      circles += `<circle cx="${cx}" cy="${cy}" r="6" fill="#0f766e" fill-opacity="0.85" stroke="#ffffff" stroke-width="1.5" data-name="${escapeHtml(p.name)}" data-smi="${escapeHtml(p.smiles)}" data-norm="${p.norm?.toFixed(2) ?? '-'}"></circle>`;
+      circles += `<circle cx="${cx}" cy="${cy}" r="6" class="chart-dot" stroke-width="1.5" data-name="${escapeHtml(p.name)}" data-smi="${escapeHtml(p.smiles)}" data-norm="${p.norm?.toFixed(2) ?? '-'}"></circle>`;
       if (pts.length <= 25) {
         const flipLeft = cxNum > w - pad - 72;
         const tx = (flipLeft ? cxNum - 9 : cxNum + 9).toFixed(1);
         const anchor = flipLeft ? "end" : "start";
-        circles += `<text x="${tx}" y="${(cyNum + 3.5).toFixed(1)}" text-anchor="${anchor}" font-size="10.5" fill="#334155">${escapeHtml(shortName)}</text>`;
+        circles += `<text x="${tx}" y="${(cyNum + 3.5).toFixed(1)}" text-anchor="${anchor}" font-size="10.5" class="chart-label strong">${escapeHtml(shortName)}</text>`;
       }
     });
 
     wrap.innerHTML = `
       <svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
-        <rect x="${pad}" y="${pad}" width="${w - pad * 2}" height="${h - pad * 2}" fill="#ffffff" stroke="#cbd5e1"></rect>
-        <text x="${w / 2}" y="${h - 10}" text-anchor="middle" font-size="11.5" fill="#475569">PC1 (${r0}%)</text>
-        <text x="14" y="${h / 2}" text-anchor="middle" transform="rotate(-90 14 ${h / 2})" font-size="11.5" fill="#475569">PC2 (${r1}%)</text>
+        <rect x="${pad}" y="${pad}" width="${w - pad * 2}" height="${h - pad * 2}" rx="10" class="chart-frame"></rect>
+        <text x="${w / 2}" y="${h - 10}" text-anchor="middle" font-size="11.5" class="chart-label">PC1 (${r0}%)</text>
+        <text x="14" y="${h / 2}" text-anchor="middle" transform="rotate(-90 14 ${h / 2})" font-size="11.5" class="chart-label">PC2 (${r1}%)</text>
         ${circles}
       </svg>`;
 
@@ -721,16 +735,16 @@
       const dots = pts
         .map(
           (p) =>
-            `<circle cx="${mx(p.actual).toFixed(1)}" cy="${my(p.predicted).toFixed(1)}" r="4.5" fill="#0f766e" fill-opacity="0.8"><title>实测=${p.actual.toFixed(2)}, 预测=${p.predicted.toFixed(2)}</title></circle>`
+            `<circle cx="${mx(p.actual).toFixed(1)}" cy="${my(p.predicted).toFixed(1)}" r="4.5" class="chart-dot soft"><title>实测=${p.actual.toFixed(2)}, 预测=${p.predicted.toFixed(2)}</title></circle>`
         )
         .join("");
 
       wrap.innerHTML = `
         <svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
-          <rect x="${pad}" y="${pad}" width="${w - pad * 2}" height="${h - pad * 2}" fill="#ffffff" stroke="#cbd5e1"></rect>
-          <line x1="${pad}" y1="${h - pad}" x2="${w - pad}" y2="${pad}" stroke="#94a3b8" stroke-dasharray="4 4"></line>
-          <text x="${w / 2}" y="${h - 10}" text-anchor="middle" font-size="11" fill="#475569">实测值 (Actual)</text>
-          <text x="14" y="${h / 2}" text-anchor="middle" transform="rotate(-90 14 ${h / 2})" font-size="11" fill="#475569">预测值 (Predicted)</text>
+          <rect x="${pad}" y="${pad}" width="${w - pad * 2}" height="${h - pad * 2}" rx="10" class="chart-frame"></rect>
+          <line x1="${pad}" y1="${h - pad}" x2="${w - pad}" y2="${pad}" class="chart-guide" stroke-dasharray="4 4"></line>
+          <text x="${w / 2}" y="${h - 10}" text-anchor="middle" font-size="11" class="chart-label">实测值 (Actual)</text>
+          <text x="14" y="${h / 2}" text-anchor="middle" transform="rotate(-90 14 ${h / 2})" font-size="11" class="chart-label">预测值 (Predicted)</text>
           ${dots}
         </svg>`;
     } else {
@@ -1370,6 +1384,595 @@
   $("btn-send-zao-scaffold").addEventListener("click", () => sendLinkersToZao("scaffold"));
 
   // ---------------------------------------------------------------------------
+  // Shared: embedding libraries
+  // ---------------------------------------------------------------------------
+
+  const CAT_SLOTS = 8; // validated categorical slots (--cat-0 … --cat-7); beyond that → "其他"
+
+  function catVar(id) {
+    return id < CAT_SLOTS ? `var(--cat-${id})` : "var(--cat-other)";
+  }
+
+  function fmtScore(v) {
+    return v === null || v === undefined ? "-" : Number(v).toFixed(3);
+  }
+
+  function libLabel(lib) {
+    const n = lib.n_molecules ?? "?";
+    return lib.usable ? `${lib.stem}  ·  ${n} 个分子` : `${lib.stem}  ·  不可用：${lib.reason}`;
+  }
+
+  async function loadLibraries(selectedStem) {
+    let data;
+    try {
+      data = await apiJson("/api/libraries");
+    } catch (err) {
+      showToast(`读取表征库失败：${err.message}`, "error");
+      return;
+    }
+    state.libraries = data.libraries || [];
+    for (const selId of ["search-library", "cluster-library"]) {
+      const sel = $(selId);
+      const keep = selectedStem || sel.value;
+      if (!state.libraries.length) {
+        sel.innerHTML = `<option value="">outputs/ 中还没有编码结果，请先在「分子编码与分析」运行一次</option>`;
+        continue;
+      }
+      sel.innerHTML = state.libraries
+        .map((lib) => `<option value="${escapeHtml(lib.stem)}" ${lib.usable ? "" : "disabled"}>${escapeHtml(libLabel(lib))}</option>`)
+        .join("");
+      const firstUsable = state.libraries.find((l) => l.usable);
+      const target = state.libraries.find((l) => l.stem === keep && l.usable) || firstUsable;
+      if (target) sel.value = target.stem;
+    }
+    updateLibraryMeta("search");
+    updateLibraryMeta("cluster");
+    await loadLibraryMolecules();
+  }
+
+  function updateLibraryMeta(prefix) {
+    const stem = $(`${prefix}-library`).value;
+    const lib = (state.libraries || []).find((l) => l.stem === stem);
+    $(`${prefix}-library-meta`).textContent = lib
+      ? `${lib.n_molecules} 分子 · ${lib.dim} 维 · ${lib.size_kb} KB · ${lib.mtime}`
+      : "";
+  }
+
+  async function loadLibraryMolecules() {
+    const stem = $("search-library").value;
+    const sel = $("search-query-index");
+    if (!stem) {
+      sel.innerHTML = "";
+      return;
+    }
+    try {
+      const data = await apiJson(`/api/libraries/${encodeURIComponent(stem)}/molecules`);
+      sel.innerHTML = data.molecules
+        .map(
+          (m) =>
+            `<option value="${m.index}" ${m.ok ? "" : "disabled"}>#${m.index + 1}  ${escapeHtml(m.name)}${m.ok ? "" : "（编码失败）"}</option>`
+        )
+        .join("");
+    } catch (err) {
+      sel.innerHTML = `<option value="">${escapeHtml(err.message)}</option>`;
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Tab: Similarity search
+  // ---------------------------------------------------------------------------
+
+  state.searchMode = "library";
+
+  function setSearchMode(mode) {
+    state.searchMode = mode;
+    $("search-mode-lib").classList.toggle("active", mode === "library");
+    $("search-mode-new").classList.toggle("active", mode === "new");
+    $("search-query-lib-wrap").classList.toggle("hidden", mode !== "library");
+    $("search-query-new-wrap").classList.toggle("hidden", mode !== "new");
+    $("search-exclude-self").closest(".switch-row").classList.toggle("hidden", mode !== "library");
+  }
+
+  $("search-mode-lib").addEventListener("click", () => setSearchMode("library"));
+  $("search-mode-new").addEventListener("click", () => setSearchMode("new"));
+  $("search-library").addEventListener("change", () => {
+    updateLibraryMeta("search");
+    loadLibraryMolecules();
+  });
+  $("cluster-library").addEventListener("change", () => updateLibraryMeta("cluster"));
+  $("btn-refresh-libraries").addEventListener("click", () => loadLibraries());
+
+  $("search-min-score").addEventListener("input", (e) => {
+    const v = Number(e.target.value);
+    $("search-min-score-val").textContent = v < 0 ? "不限" : `≥ ${v.toFixed(2)}`;
+  });
+
+  function hitCard(h, opts = {}) {
+    const pct = Math.max(0, Math.min(1, Number(h.score))) * 100;
+    const plate = h.svg ? h.svg : `<span class="muted-text">${escapeHtml(h.smiles ? "（未渲染）" : "无结构")}</span>`;
+    const bar = opts.hideScore
+      ? `<div class="muted-text" style="font-size:12px;">${opts.extra || ""}</div>`
+      : `<div class="sim-bar"><div class="track"><div class="fill" style="width:${pct.toFixed(1)}%"></div></div><span class="val">${fmtScore(h.score)}</span></div>`;
+    return `
+      <div class="mol-card hit-card" title="${escapeHtml(h.smiles)}">
+        <span class="hit-rank">#${h.rank}</span>
+        <div class="paper-plate">${plate}</div>
+        <div class="hit-name">${escapeHtml(h.name)}</div>
+        <div class="hit-smiles">${escapeHtml(h.smiles)}</div>
+        ${bar}
+      </div>`;
+  }
+
+  function renderSearchResults(res) {
+    $("search-results").classList.remove("hidden");
+    $("search-query-strip").innerHTML = `
+      <div class="paper-plate">${res.query_svg || ""}</div>
+      <div>
+        <div class="eyebrow">${res.query_is_new ? "新分子查询" : "库内查询"}</div>
+        <div class="q-title">${escapeHtml(res.query_label)}</div>
+        <div class="muted-text" style="margin-top:4px;">在 ${escapeHtml(res.library)} 的 ${res.library_size} 个可用分子中检索，返回 ${res.returned} 条</div>
+      </div>`;
+    $("search-result-meta").textContent = res.top_score !== null ? `最高余弦相似度 ${fmtScore(res.top_score)}` : "";
+    $("search-hit-grid").innerHTML = res.hits.length
+      ? res.hits.map((h) => hitCard(h)).join("")
+      : `<div class="empty-state">没有满足条件的命中，试试降低最低相似度。</div>`;
+    const dl = $("dl-search-csv");
+    if (res.output_csv_name) {
+      dl.href = `/api/download/outputs/${encodeURIComponent(res.output_csv_name)}`;
+      dl.classList.remove("hidden");
+    } else {
+      dl.classList.add("hidden");
+    }
+  }
+
+  $("btn-run-search").addEventListener("click", async () => {
+    const library = $("search-library").value;
+    if (!library) {
+      showToast("请先选择一个表征库（需要先编码过一批分子）", "error");
+      return;
+    }
+    const payload = {
+      library,
+      top_k: Number($("search-topk").value) || 12,
+      min_score: Math.max(-1, Number($("search-min-score").value)),
+      exclude_self: $("search-exclude-self").checked,
+    };
+    if (state.searchMode === "new") {
+      const smi = $("search-query-smiles").value.trim();
+      if (!smi) {
+        showToast("请输入查询 SMILES", "error");
+        return;
+      }
+      payload.query_smiles = smi;
+    } else {
+      payload.query_index = Number($("search-query-index").value);
+    }
+    if (payload.min_score < 0) payload.min_score = -1;
+
+    const btn = $("btn-run-search");
+    btn.disabled = true;
+    $("search-progress-card").classList.remove("hidden");
+    $("search-status-badge").className = "badge badge-running";
+    $("search-status-badge").textContent = "运行中";
+    $("search-log-box").textContent = "";
+    try {
+      const { job_id } = await apiJson("/api/search", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      refreshQueue();
+      pollJob(
+        job_id,
+        $("search-log-box"),
+        (res) => {
+          btn.disabled = false;
+          $("search-status-badge").className = "badge badge-ok";
+          $("search-status-badge").textContent = "完成";
+          renderSearchResults(res);
+          refreshQueue();
+        },
+        (msg) => {
+          btn.disabled = false;
+          $("search-status-badge").className = "badge badge-err";
+          $("search-status-badge").textContent = "失败";
+          showToast(msg, "error");
+          refreshQueue();
+        }
+      );
+    } catch (err) {
+      btn.disabled = false;
+      $("search-progress-card").classList.add("hidden");
+      showToast(err.message, "error");
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Tab: Clustering & diversity picking
+  // ---------------------------------------------------------------------------
+
+  const tip = document.createElement("div");
+  tip.className = "chart-tip hidden";
+  document.body.appendChild(tip);
+
+  function showTip(evt, htmlText) {
+    tip.innerHTML = htmlText;
+    tip.classList.remove("hidden");
+    const pad = 14;
+    const rect = tip.getBoundingClientRect();
+    let x = evt.clientX + pad;
+    let y = evt.clientY + pad;
+    if (x + rect.width > window.innerWidth - 8) x = evt.clientX - rect.width - pad;
+    if (y + rect.height > window.innerHeight - 8) y = evt.clientY - rect.height - pad;
+    tip.style.left = `${x}px`;
+    tip.style.top = `${y}px`;
+  }
+
+  function hideTip() {
+    tip.classList.add("hidden");
+  }
+
+  function clusterName(id) {
+    return id < CAT_SLOTS ? `簇 ${id + 1}` : `簇 ${id + 1}（其他）`;
+  }
+
+  function renderClusterScatter(res) {
+    const wrap = $("cluster-svg-wrap");
+    const pts = res.pca.points || [];
+    const w = 460;
+    const h = 320;
+    const pad = 36;
+    const xs = pts.map((p) => p.x);
+    const ys = pts.map((p) => p.y);
+    const minX = Math.min(...xs);
+    const minY = Math.min(...ys);
+    const spanX = Math.max(Math.max(...xs) - minX, 1e-6);
+    const spanY = Math.max(Math.max(...ys) - minY, 1e-6);
+    const mx = (x) => pad + ((x - minX + spanX * 0.06) / (spanX * 1.12)) * (w - pad * 2);
+    const my = (y) => h - pad - ((y - minY + spanY * 0.06) / (spanY * 1.12)) * (h - pad * 2);
+    const r = pts.length > 800 ? 3.2 : pts.length > 200 ? 4.2 : 5.5;
+    const r0 = ((res.pca.explained_ratio?.[0] || 0) * 100).toFixed(1);
+    const r1 = ((res.pca.explained_ratio?.[1] || 0) * 100).toFixed(1);
+
+    // Draw "其他" first so the eight named slots sit on top.
+    const isOther = (i) => (pts[i].c >= CAT_SLOTS ? 0 : 1);
+    const order = pts.map((p, i) => i).sort((a, b) => isOther(a) - isOther(b));
+    const dots = order
+      .map((i) => {
+        const p = pts[i];
+        return `<circle cx="${mx(p.x).toFixed(1)}" cy="${my(p.y).toFixed(1)}" r="${r}" fill="${catVar(p.c)}" stroke="var(--chart-dot-ring)" stroke-width="1.5" data-c="${p.c}" data-i="${i}"></circle>`;
+      })
+      .join("");
+
+    wrap.innerHTML = `
+      <svg class="scatter-svg" width="100%" viewBox="0 0 ${w} ${h}" role="img" aria-label="按簇着色的 PCA 散点图">
+        <rect x="${pad}" y="${pad / 2}" width="${w - pad * 2}" height="${h - pad * 1.5}" rx="10" class="chart-frame"></rect>
+        <text x="${w / 2}" y="${h - 8}" text-anchor="middle" font-size="11" class="chart-label">PC1 (${r0}%)</text>
+        <text x="12" y="${h / 2}" text-anchor="middle" transform="rotate(-90 12 ${h / 2})" font-size="11" class="chart-label">PC2 (${r1}%)</text>
+        ${dots}
+      </svg>`;
+
+    const svg = wrap.querySelector("svg");
+    svg.querySelectorAll("circle").forEach((c) => {
+      // Hit target larger than the mark.
+      c.addEventListener("mousemove", (e) => {
+        const p = pts[Number(c.dataset.i)];
+        showTip(e, `<b>${escapeHtml(p.name)}</b><br><small>${clusterName(p.c)}</small>`);
+        $("cluster-hover-info").textContent = `${p.name} · ${clusterName(p.c)}`;
+      });
+      c.addEventListener("mouseleave", hideTip);
+    });
+
+    // Legend: one entry per non-empty cluster, in cluster-id order (colour follows the entity).
+    const ids = [...new Set(res.clusters.map((c) => c.id))].sort((a, b) => a - b);
+    const sizes = Object.fromEntries(res.clusters.map((c) => [c.id, c.size]));
+    const named = ids.filter((id) => id < CAT_SLOTS);
+    const otherIds = ids.filter((id) => id >= CAT_SLOTS);
+    let legend = named
+      .map((id) => `<button type="button" data-c="${id}"><span class="swatch" style="background:${catVar(id)}"></span>簇 ${id + 1} <small class="muted-text">${sizes[id]}</small></button>`)
+      .join("");
+    if (otherIds.length) {
+      const n = otherIds.reduce((s, id) => s + sizes[id], 0);
+      legend += `<button type="button" data-c="other"><span class="swatch" style="background:var(--cat-other)"></span>其他 ${otherIds.length} 簇 <small class="muted-text">${n}</small></button>`;
+    }
+    $("cluster-legend").innerHTML = legend;
+    let focused = null;
+    $("cluster-legend").querySelectorAll("button").forEach((b) => {
+      b.addEventListener("click", () => {
+        const key = b.dataset.c;
+        focused = focused === key ? null : key;
+        $("cluster-legend").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x.dataset.c === focused));
+        svg.classList.toggle("focus", focused !== null);
+        svg.querySelectorAll("circle").forEach((c) => {
+          const cid = Number(c.dataset.c);
+          const match = focused === "other" ? cid >= CAT_SLOTS : String(cid) === focused;
+          c.classList.toggle("on", focused !== null && match);
+        });
+        document.querySelectorAll(".cluster-row").forEach((row) => {
+          const cid = Number(row.dataset.c);
+          const match = focused === "other" ? cid >= CAT_SLOTS : String(cid) === focused;
+          row.classList.toggle("hl", focused !== null && match);
+        });
+      });
+    });
+  }
+
+  function renderClusterResults(res) {
+    $("cluster-results").classList.remove("hidden");
+    $("res-cl-n").textContent = res.n_molecules < res.library_size ? `${res.n_molecules} / ${res.library_size}` : res.n_molecules;
+    $("res-cl-k").textContent = res.clusters.length;
+    $("res-cl-sil").textContent = res.silhouette === null ? "n/a" : res.silhouette.toFixed(3);
+    $("res-cl-sil").title = res.silhouette === null ? "分子数超过 1500 或簇数不足时不计算（O(n²)）" : "余弦距离下的平均轮廓系数，越接近 1 越分明";
+    $("res-cl-spread").textContent = res.pick_spread?.min_distance === null ? "-" : res.pick_spread.min_distance.toFixed(3);
+
+    renderClusterScatter(res);
+
+    $("cluster-list").innerHTML = res.clusters
+      .map((c) => {
+        const rep = c.representative;
+        return `
+          <div class="cluster-row" data-c="${c.id}">
+            <div class="paper-plate">${rep?.svg || ""}</div>
+            <div style="min-width:0;">
+              <div class="c-head"><span class="swatch" style="background:${catVar(c.id)}"></span>${clusterName(c.id)}<span class="muted-text" style="font-weight:400;">· ${c.size} 个 (${(c.share * 100).toFixed(1)}%)</span></div>
+              <div class="c-sub" title="${escapeHtml(rep?.smiles || "")}">代表：${escapeHtml(rep?.name || "-")} · 簇内平均余弦 ${fmtScore(c.mean_similarity)}</div>
+              <div class="share-bar"><span style="width:${(c.share * 100).toFixed(1)}%;background:${catVar(c.id)}"></span></div>
+            </div>
+          </div>`;
+      })
+      .join("");
+
+    $("cluster-pick-meta").textContent = `${res.n_picked} 个 · 两两余弦距离最小 ${fmtScore(res.pick_spread?.min_distance)}，平均 ${fmtScore(res.pick_spread?.mean_distance)}`;
+    $("cluster-pick-grid").innerHTML = res.picked
+      .map((p) => hitCard(p, { hideScore: true, extra: `<span class="swatch" style="display:inline-block;vertical-align:-1px;background:${catVar(p.cluster)}"></span> ${clusterName(p.cluster)}` }))
+      .join("");
+
+    const dl = $("dl-cluster-csv");
+    if (res.output_csv_name) {
+      dl.href = `/api/download/outputs/${encodeURIComponent(res.output_csv_name)}`;
+      dl.classList.remove("hidden");
+    } else {
+      dl.classList.add("hidden");
+    }
+  }
+
+  $("btn-run-cluster").addEventListener("click", async () => {
+    const library = $("cluster-library").value;
+    if (!library) {
+      showToast("请先选择一个表征库", "error");
+      return;
+    }
+    const btn = $("btn-run-cluster");
+    btn.disabled = true;
+    $("cluster-progress-card").classList.remove("hidden");
+    $("cluster-status-badge").className = "badge badge-running";
+    $("cluster-status-badge").textContent = "运行中";
+    $("cluster-log-box").textContent = "";
+    try {
+      const { job_id } = await apiJson("/api/cluster", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          library,
+          k: Number($("cluster-k").value) || 6,
+          pick_count: Number($("cluster-pick").value) || 12,
+          seed: Number($("cluster-seed").value) || 0,
+          max_molecules: Number($("cluster-max").value) || 4000,
+        }),
+      });
+      pollJob(
+        job_id,
+        $("cluster-log-box"),
+        (res) => {
+          btn.disabled = false;
+          $("cluster-status-badge").className = "badge badge-ok";
+          $("cluster-status-badge").textContent = "完成";
+          renderClusterResults(res);
+        },
+        (msg) => {
+          btn.disabled = false;
+          $("cluster-status-badge").className = "badge badge-err";
+          $("cluster-status-badge").textContent = "失败";
+          showToast(msg, "error");
+        }
+      );
+    } catch (err) {
+      btn.disabled = false;
+      $("cluster-progress-card").classList.add("hidden");
+      showToast(err.message, "error");
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Tab: Queue & history
+  // ---------------------------------------------------------------------------
+
+  const KIND_LABELS = {
+    encode: "分子编码",
+    train: "模型训练",
+    predict: "性质预测",
+    search: "相似性检索",
+    cluster: "聚类与挑选",
+    egmof_generate: "MOF 生成",
+    egmof_cif: "CIF 构建",
+  };
+  const STATUS_BADGE = {
+    done: ["badge-ok", "成功"],
+    error: ["badge-err", "失败"],
+    cancelled: ["badge-warn", "已取消"],
+  };
+  state.historyKind = "";
+
+  function fmtDuration(sec) {
+    if (sec === null || sec === undefined) return "-";
+    if (sec < 60) return `${sec.toFixed(1)} s`;
+    const m = Math.floor(sec / 60);
+    const s = Math.round(sec % 60);
+    return m < 60 ? `${m}m ${s}s` : `${Math.floor(m / 60)}h ${m % 60}m`;
+  }
+
+  async function refreshQueue() {
+    let snap;
+    try {
+      snap = await apiJson("/api/queue");
+    } catch {
+      return;
+    }
+    const busy = Boolean(snap.running);
+    const waiting = snap.queued.length;
+    const pill = $("btn-queue-pill");
+    pill.classList.toggle("busy", busy);
+    $("queue-pill-text").textContent = busy ? snap.running.label : "队列空闲";
+    $("queue-pill-count").textContent = waiting ? `+${waiting}` : busy ? "1" : "0";
+    $("queue-progress").classList.toggle("active", busy);
+    const badge = $("nav-queue-badge");
+    badge.textContent = String(snap.total);
+    badge.classList.toggle("hidden", snap.total === 0);
+
+    $("queue-meta").textContent = busy ? `运行中 1 · 等待 ${waiting}` : "空闲";
+    const now = $("queue-now");
+    now.classList.toggle("busy", busy);
+    now.innerHTML = busy
+      ? `<span class="eyebrow">Now running · ${escapeHtml(KIND_LABELS[snap.running.kind] || snap.running.kind)}</span>
+         <span class="qn-title">${escapeHtml(snap.running.label)}</span>
+         <span class="qn-time">${fmtDuration(snap.running.running_sec)}</span>
+         <span class="muted-text">任务 ${escapeHtml(snap.running.job_id)}</span>`
+      : `<span class="eyebrow">Now running</span><span class="qn-title">空闲</span><span class="muted-text">提交编码、训练、预测或 EGMOF 任务后会在这里显示</span>`;
+    $("queue-list").innerHTML = waiting
+      ? snap.queued
+          .map(
+            (q) => `<div class="queue-item"><span class="qi-pos">#${q.position}</span><span>${escapeHtml(q.label)} <span class="muted-text">· ${escapeHtml(KIND_LABELS[q.kind] || q.kind)}</span></span><span class="muted-text" style="font-family:var(--font-mono);font-size:12px;">已等 ${fmtDuration(q.waiting_sec)}</span></div>`
+          )
+          .join("")
+      : `<div class="empty-state">没有排队中的任务</div>`;
+
+    // A job just left the queue → the history probably has a new row.
+    if (state.lastQueueTotal !== undefined && snap.total < state.lastQueueTotal && $("panel-history").classList.contains("active")) {
+      loadHistory();
+    }
+    state.lastQueueTotal = snap.total;
+  }
+
+  function historyItem(rec) {
+    const [cls, label] = STATUS_BADGE[rec.status] || ["badge-muted", rec.status];
+    const summary = Object.entries(rec.summary || {})
+      .map(([k, v]) => `<span><b>${escapeHtml(k)}</b>${escapeHtml(v)}</span>`)
+      .join("");
+    const params = Object.entries(rec.params || {})
+      .map(([k, v]) => `<dt>${escapeHtml(k)}</dt><dd>${escapeHtml(typeof v === "object" ? JSON.stringify(v) : v)}</dd>`)
+      .join("");
+    const files = (rec.outputs || [])
+      .map((o) => `<a class="btn btn-secondary btn-sm" href="/api/download/${encodeURIComponent(o.folder)}/${encodeURIComponent(o.name)}" download>${escapeHtml(o.name)}</a>`)
+      .join("");
+    return `
+      <details class="history-item" data-id="${escapeHtml(rec.job_id)}">
+        <summary>
+          <span class="h-time">${escapeHtml(rec.finished_text || "")}</span>
+          <span class="h-kind">${escapeHtml(rec.kind_label || rec.kind)}</span>
+          <span><span class="badge ${cls}">${escapeHtml(label)}</span></span>
+          <span class="h-summary">${summary || '<span class="muted-text">—</span>'}</span>
+          <span class="h-dur">${fmtDuration(rec.duration_sec)}</span>
+        </summary>
+        <div class="history-body">
+          <div>
+            <div class="eyebrow" style="margin-top:12px;">Parameters</div>
+            <dl class="kv-list">${params || "<dt>—</dt><dd></dd>"}<dt>引擎</dt><dd>${escapeHtml(rec.engine || "-")}</dd><dt>任务 ID</dt><dd>${escapeHtml(rec.job_id)}</dd></dl>
+          </div>
+          <div>
+            <div class="eyebrow" style="margin-top:12px;">Outputs</div>
+            <div class="file-links">${files || '<span class="muted-text">无输出文件</span>'}</div>
+            <div class="control-row" style="margin-top:14px;">
+              <button type="button" class="btn btn-danger-outline btn-sm" data-del="${escapeHtml(rec.job_id)}">删除这条记录</button>
+            </div>
+          </div>
+          ${rec.error ? `<div class="history-err">${escapeHtml(rec.error)}</div>` : ""}
+        </div>
+      </details>`;
+  }
+
+  async function loadHistory() {
+    const params = new URLSearchParams({ limit: "100" });
+    if (state.historyKind) params.set("kind", state.historyKind);
+    if ($("history-status").value) params.set("status", $("history-status").value);
+    let data;
+    try {
+      data = await apiJson(`/api/history?${params}`);
+    } catch (err) {
+      $("history-list").innerHTML = `<div class="empty-state">${escapeHtml(err.message)}</div>`;
+      return;
+    }
+    const st = data.stats;
+    $("history-stats").innerHTML = `
+      <div class="metric-box"><span class="metric-label">历史运行</span><strong>${st.total}</strong></div>
+      <div class="metric-box"><span class="metric-label">成功</span><strong>${st.by_status.done || 0}</strong></div>
+      <div class="metric-box"><span class="metric-label">失败 / 取消</span><strong>${(st.by_status.error || 0) + (st.by_status.cancelled || 0)}</strong></div>
+      <div class="metric-box"><span class="metric-label">累计计算时长</span><strong class="accent">${fmtDuration(st.total_runtime_sec)}</strong></div>`;
+
+    const kinds = [["", "全部", st.total]].concat(
+      Object.keys(KIND_LABELS)
+        .filter((k) => st.by_kind[k])
+        .map((k) => [k, KIND_LABELS[k], st.by_kind[k]])
+    );
+    $("history-kind-chips").innerHTML = kinds
+      .map(([k, label, n]) => `<button type="button" class="chip ${state.historyKind === k ? "active" : ""}" data-kind="${k}">${label}<small>${n}</small></button>`)
+      .join("");
+    $("history-kind-chips").querySelectorAll(".chip").forEach((b) =>
+      b.addEventListener("click", () => {
+        state.historyKind = b.dataset.kind;
+        loadHistory();
+      })
+    );
+
+    $("history-list").innerHTML = data.records.length
+      ? data.records.map(historyItem).join("")
+      : `<div class="empty-state">还没有历史记录。运行一次编码、检索或聚类后会出现在这里。</div>`;
+    $("history-list").querySelectorAll("[data-del]").forEach((b) =>
+      b.addEventListener("click", async (e) => {
+        e.preventDefault();
+        try {
+          await apiJson(`/api/history/${encodeURIComponent(b.dataset.del)}`, { method: "DELETE" });
+          loadHistory();
+        } catch (err) {
+          showToast(err.message, "error");
+        }
+      })
+    );
+  }
+
+  $("history-status").addEventListener("change", loadHistory);
+  $("btn-refresh-history").addEventListener("click", () => {
+    refreshQueue();
+    loadHistory();
+  });
+  $("btn-clear-history").addEventListener("click", async () => {
+    if (!confirm("确定清空全部历史记录吗？（只删除记录，不会删除 outputs/ 与 models/ 中的文件）")) return;
+    try {
+      const r = await apiJson("/api/history/clear", { method: "POST" });
+      showToast(`已清空 ${r.removed} 条历史记录`, "success");
+      loadHistory();
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  });
+  $("btn-queue-pill").addEventListener("click", () => {
+    activateTab("tab-btn-history");
+    loadHistory();
+  });
+
+  // Lazy-load data the first time (and every time) a new tab is opened.
+  $("tab-btn-search").addEventListener("click", () => loadLibraries());
+  $("tab-btn-cluster").addEventListener("click", () => loadLibraries());
+  $("tab-btn-history").addEventListener("click", () => {
+    refreshQueue();
+    loadHistory();
+  });
+
+  // Re-paint theme-dependent chart colours when the theme toggle flips.
+  new MutationObserver(() => {
+    if (state.lastEncodeResult) renderCosineHeatmap(state.lastEncodeResult.cosine);
+  }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+
+  // ---------------------------------------------------------------------------
   // Init
   // ---------------------------------------------------------------------------
 
@@ -1382,6 +1985,8 @@
     await refreshSystem(false);
     await refreshEgmofStatus();
     state.systemTimer = setInterval(() => refreshSystem(false), 5000);
+    refreshQueue();
+    state.queueTimer = setInterval(refreshQueue, 2000);
   }
 
   init();

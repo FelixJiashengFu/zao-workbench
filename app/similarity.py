@@ -1,0 +1,408 @@
+"""Embedding-library search, clustering and diversity picking for ZAO 工作台.
+
+Every ``/api/encode`` run leaves a ``<prefix>_<stamp>.npy`` matrix next to a
+``<prefix>_<stamp>.csv`` index in ``outputs/``. This module treats such a pair
+as a reusable **embedding library** and implements the three things the
+workbench does with one: nearest-neighbour retrieval (virtual screening),
+k-means clustering of the chemical space, and MaxMin diversity picking.
+
+Like ``app/egmof_bridge.py``, module scope stays on the standard library so the
+doctor and the bare-Python CI lane can import it without numpy installed; the
+numeric helpers import numpy lazily on first use.
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+import math
+import re
+import time
+from pathlib import Path
+from typing import Any
+
+# A library larger than this is rejected rather than silently truncated: the
+# cosine/k-means passes are O(n·d) per iteration and the browser would choke on
+# the response long before the server does.
+MAX_LIBRARY_ROWS = 200_000
+# Full pairwise silhouette is O(n²); above this it is reported as unavailable.
+SILHOUETTE_MAX_ROWS = 1_500
+EMBEDDING_COLUMN_RE = re.compile(r"^zao\d+$")
+
+
+class LibraryError(RuntimeError):
+    """Raised when a library pair is missing, malformed or too large."""
+
+
+# ---------------------------------------------------------------------------
+# Discovery & loading (standard library only)
+# ---------------------------------------------------------------------------
+
+
+def _count_csv_rows(csv_path: Path) -> int:
+    """Data rows in a library CSV, counted without parsing the 2,048 columns."""
+    with csv_path.open("rb") as handle:
+        total = sum(buf.count(b"\n") for buf in iter(lambda: handle.read(1 << 20), b""))
+        handle.seek(0, 2)
+        size = handle.tell()
+    if size == 0:
+        return 0
+    with csv_path.open("rb") as handle:
+        handle.seek(max(size - 1, 0))
+        if handle.read(1) not in (b"\n", b""):
+            total += 1  # last line has no trailing newline
+    return max(total - 1, 0)  # minus the header
+
+
+def read_library_header(csv_path: Path) -> list[str]:
+    with csv_path.open("r", encoding="utf-8", newline="") as handle:
+        for row in csv.reader(handle):
+            return [cell.strip() for cell in row]
+    return []
+
+
+def header_dim(header: list[str]) -> int:
+    """Embedding width implied by a CSV header (``name,smiles,zao0,zao1,...``)."""
+    return sum(1 for cell in header if EMBEDDING_COLUMN_RE.match(cell))
+
+
+def describe_library(npy_path: Path) -> dict[str, Any]:
+    """Metadata for one ``.npy`` matrix and its sibling ``.csv`` index."""
+    csv_path = npy_path.with_suffix(".csv")
+    stat = npy_path.stat()
+    info: dict[str, Any] = {
+        "stem": npy_path.stem,
+        "npy_name": npy_path.name,
+        "csv_name": csv_path.name if csv_path.exists() else None,
+        "size_kb": round(stat.st_size / 1024, 1),
+        "mtime": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(stat.st_mtime)),
+        "mtime_epoch": stat.st_mtime,
+        "n_molecules": None,
+        "dim": None,
+        "usable": False,
+        "reason": "缺少同名 .csv 索引（名称与 SMILES），无法回溯分子",
+    }
+    if not csv_path.exists():
+        return info
+
+    header = read_library_header(csv_path)
+    dim = header_dim(header)
+    rows = _count_csv_rows(csv_path)
+    info.update({"n_molecules": rows, "dim": dim or None})
+    if len(header) < 2 or header[0] != "name" or header[1] != "smiles":
+        info["reason"] = "CSV 表头不是 name,smiles,zao0…，可能不是编码输出"
+    elif dim == 0:
+        info["reason"] = "CSV 中没有 zao* 向量列"
+    elif rows == 0:
+        info["reason"] = "CSV 中没有数据行"
+    else:
+        info.update({"usable": True, "reason": "可用"})
+    return info
+
+
+def discover_libraries(outputs_dir: Path, limit: int = 60) -> list[dict[str, Any]]:
+    """All usable-looking embedding libraries in ``outputs/``, newest first."""
+    if not outputs_dir.is_dir():
+        return []
+    pairs = sorted(outputs_dir.glob("*.npy"), key=lambda p: p.stat().st_mtime, reverse=True)
+    return [describe_library(p) for p in pairs[:limit]]
+
+
+def resolve_library(outputs_dir: Path, stem: str) -> tuple[Path, Path]:
+    """Validate ``stem`` and return its ``(npy_path, csv_path)`` inside ``outputs/``."""
+    if not stem or "/" in stem or "\\" in stem or ".." in stem:
+        raise LibraryError("库名称不合法")
+    npy_path = (outputs_dir / f"{stem}.npy").resolve()
+    csv_path = (outputs_dir / f"{stem}.csv").resolve()
+    if outputs_dir.resolve() not in npy_path.parents:
+        raise LibraryError("库名称不合法")
+    if not npy_path.is_file():
+        raise LibraryError(f"找不到向量文件 {stem}.npy")
+    if not csv_path.is_file():
+        raise LibraryError(f"找不到索引文件 {stem}.csv（需要与 .npy 同名）")
+    return npy_path, csv_path
+
+
+def read_library_index(csv_path: Path) -> tuple[list[str], list[str]]:
+    """Names and SMILES from a library CSV, skipping the 2,048 vector columns."""
+    names: list[str] = []
+    smiles: list[str] = []
+    with csv_path.open("r", encoding="utf-8", newline="") as handle:
+        reader = csv.reader(handle)
+        header = next(reader, None)
+        if header is None:
+            raise LibraryError("索引 CSV 为空")
+        for row in reader:
+            if not row:
+                continue
+            names.append(row[0] if len(row) > 0 else "")
+            smiles.append(row[1] if len(row) > 1 else "")
+    return names, smiles
+
+
+# ---------------------------------------------------------------------------
+# Numeric helpers (numpy imported lazily)
+# ---------------------------------------------------------------------------
+
+
+def load_matrix(npy_path: Path):
+    """Load an embedding matrix as float32, rejecting anything not 2-D."""
+    import numpy as np
+
+    mat = np.load(npy_path, allow_pickle=False)
+    if mat.ndim != 2:
+        raise LibraryError(f"{npy_path.name} 不是二维矩阵（shape={mat.shape}）")
+    if mat.shape[0] > MAX_LIBRARY_ROWS:
+        raise LibraryError(f"库过大（{mat.shape[0]} 行 > {MAX_LIBRARY_ROWS} 行上限）")
+    return np.ascontiguousarray(mat, dtype=np.float32)
+
+
+def valid_row_mask(mat):
+    """Rows that actually carry an embedding (failed molecules are all-NaN)."""
+    import numpy as np
+
+    return ~np.isnan(mat).any(axis=1)
+
+
+def normalize_rows(mat):
+    """L2-normalise each row; zero rows stay zero instead of becoming NaN."""
+    import numpy as np
+
+    norms = np.linalg.norm(mat, axis=1, keepdims=True)
+    return mat / np.where(norms > 1e-12, norms, 1.0)
+
+
+def cosine_scores(query, unit_mat):
+    """Cosine similarity of one vector against an already row-normalised matrix."""
+    import numpy as np
+
+    q = np.asarray(query, dtype=np.float32).reshape(-1)
+    norm = float(np.linalg.norm(q))
+    if norm <= 1e-12:
+        raise LibraryError("查询向量为零向量，无法计算余弦相似度")
+    return np.clip(unit_mat @ (q / norm), -1.0, 1.0)
+
+
+def top_k_indices(scores, k: int, exclude: set[int] | None = None) -> list[int]:
+    """Indices of the ``k`` highest scores, descending, skipping ``exclude``."""
+    import numpy as np
+
+    exclude = exclude or set()
+    k = max(int(k), 0)
+    if k == 0:
+        return []
+    order = np.argsort(-np.asarray(scores, dtype=np.float32), kind="stable")
+    picked: list[int] = []
+    for idx in order:
+        i = int(idx)
+        if i in exclude:
+            continue
+        picked.append(i)
+        if len(picked) >= k:
+            break
+    return picked
+
+
+def pca_2d(mat) -> tuple[list[list[float]], list[float]]:
+    """Two leading principal components plus their explained-variance ratios."""
+    import numpy as np
+
+    n = int(mat.shape[0])
+    if n == 0:
+        return [], [0.0, 0.0]
+    if n == 1:
+        return [[0.0, 0.0]], [1.0, 0.0]
+    centered = mat - mat.mean(axis=0, keepdims=True)
+    _, s, vt = np.linalg.svd(centered, full_matrices=False)
+    coords = centered @ vt[:2].T
+    if coords.shape[1] < 2:
+        coords = np.hstack([coords, np.zeros((n, 2 - coords.shape[1]), dtype=np.float32)])
+    var = s ** 2
+    total = float(var.sum()) or 1.0
+    ratio = [float(var[i] / total) if i < len(var) else 0.0 for i in range(2)]
+    return coords.tolist(), ratio
+
+
+# ---------------------------------------------------------------------------
+# k-means (k-means++ seeding, Lloyd iterations) on L2-normalised rows
+# ---------------------------------------------------------------------------
+
+
+def _kmeans_plus_plus(mat, k: int, rng):
+    import numpy as np
+
+    n = mat.shape[0]
+    centers = np.empty((k, mat.shape[1]), dtype=np.float32)
+    centers[0] = mat[rng.integers(n)]
+    closest = np.sum((mat - centers[0]) ** 2, axis=1)
+    for j in range(1, k):
+        total = float(closest.sum())
+        if total <= 1e-12:
+            centers[j] = mat[rng.integers(n)]
+        else:
+            centers[j] = mat[int(rng.choice(n, p=closest / total))]
+        closest = np.minimum(closest, np.sum((mat - centers[j]) ** 2, axis=1))
+    return centers
+
+
+def _lloyd(mat, centers, max_iter: int):
+    import numpy as np
+
+    labels = np.zeros(mat.shape[0], dtype=np.int32)
+    sq_norms = np.sum(mat ** 2, axis=1, keepdims=True)
+    for _ in range(max_iter):
+        # ||x-c||² = ||x||² - 2x·c + ||c||²; the ||x||² term never changes the argmin.
+        dist = sq_norms - 2.0 * (mat @ centers.T) + np.sum(centers ** 2, axis=1)[None, :]
+        new_labels = np.argmin(dist, axis=1).astype(np.int32)
+        if np.array_equal(new_labels, labels):
+            labels = new_labels
+            break
+        labels = new_labels
+        for j in range(centers.shape[0]):
+            members = mat[labels == j]
+            if members.shape[0]:
+                centers[j] = members.mean(axis=0)
+    dist = sq_norms - 2.0 * (mat @ centers.T) + np.sum(centers ** 2, axis=1)[None, :]
+    inertia = float(np.maximum(np.min(dist, axis=1), 0.0).sum())
+    return labels, centers, inertia
+
+
+def kmeans(mat, k: int, seed: int = 0, n_init: int = 4, max_iter: int = 80):
+    """Spherical-ish k-means: Lloyd on L2-normalised rows, best of ``n_init`` seeds.
+
+    Returns ``(labels, centers, inertia)``. ``k`` is clamped to the row count.
+    """
+    import numpy as np
+
+    n = int(mat.shape[0])
+    if n == 0:
+        raise LibraryError("没有可用于聚类的分子")
+    k = max(1, min(int(k), n))
+    best: tuple[Any, Any, float] | None = None
+    for attempt in range(max(1, int(n_init))):
+        rng = np.random.default_rng(seed + attempt)
+        centers = _kmeans_plus_plus(mat, k, rng)
+        labels, centers, inertia = _lloyd(mat, centers, max_iter)
+        if best is None or inertia < best[2]:
+            best = (labels, centers, inertia)
+    return best  # type: ignore[return-value]
+
+
+def silhouette_cosine(mat, labels) -> float | None:
+    """Mean silhouette over cosine distance, or ``None`` when it is not defined."""
+    import numpy as np
+
+    n = int(mat.shape[0])
+    uniq = np.unique(labels)
+    if n > SILHOUETTE_MAX_ROWS or uniq.size < 2 or n <= uniq.size:
+        return None
+    dist = np.clip(1.0 - (mat @ mat.T), 0.0, 2.0)
+    np.fill_diagonal(dist, 0.0)
+    scores = np.zeros(n, dtype=np.float64)
+    for i in range(n):
+        own = labels == labels[i]
+        own_count = int(own.sum()) - 1
+        if own_count <= 0:
+            scores[i] = 0.0
+            continue
+        a = float(dist[i][own].sum()) / own_count
+        b = min(
+            float(dist[i][labels == c].mean())
+            for c in uniq
+            if c != labels[i] and int((labels == c).sum()) > 0
+        )
+        denom = max(a, b)
+        scores[i] = 0.0 if denom <= 1e-12 else (b - a) / denom
+    return float(scores.mean())
+
+
+def cluster_representatives(mat, labels, centers) -> dict[int, int]:
+    """For each cluster, the row index closest to its centroid."""
+    import numpy as np
+
+    reps: dict[int, int] = {}
+    for j in range(centers.shape[0]):
+        members = np.flatnonzero(labels == j)
+        if members.size == 0:
+            continue
+        d = np.sum((mat[members] - centers[j]) ** 2, axis=1)
+        reps[j] = int(members[int(np.argmin(d))])
+    return reps
+
+
+# ---------------------------------------------------------------------------
+# MaxMin diversity picking
+# ---------------------------------------------------------------------------
+
+
+def maxmin_pick(mat, n_pick: int, seed_index: int | None = None) -> list[int]:
+    """Greedy MaxMin selection on cosine distance (Kennard-Stone / RDKit style).
+
+    Each step adds the molecule whose nearest already-picked neighbour is the
+    furthest away, so the result spans the space instead of clustering in it.
+    ``mat`` must be L2-normalised. Picking starts from ``seed_index`` when given,
+    otherwise from the molecule furthest from the centroid (deterministic).
+    """
+    import numpy as np
+
+    n = int(mat.shape[0])
+    n_pick = max(1, min(int(n_pick), n))
+    if n == 0:
+        raise LibraryError("没有可用于挑选的分子")
+
+    if seed_index is None:
+        centroid = mat.mean(axis=0)
+        first = int(np.argmax(np.sum((mat - centroid) ** 2, axis=1)))
+    else:
+        first = int(seed_index) % n
+
+    picked = [first]
+    nearest = np.clip(1.0 - (mat @ mat[first]), 0.0, 2.0)
+    nearest[first] = -1.0
+    while len(picked) < n_pick:
+        nxt = int(np.argmax(nearest))
+        if nearest[nxt] < 0:
+            break
+        picked.append(nxt)
+        nearest = np.minimum(nearest, np.clip(1.0 - (mat @ mat[nxt]), 0.0, 2.0))
+        nearest[nxt] = -1.0
+    return picked
+
+
+def pick_spread(mat, picked: list[int]) -> dict[str, float]:
+    """Min / mean pairwise cosine distance inside a picked set (higher = more diverse)."""
+    import numpy as np
+
+    if len(picked) < 2:
+        return {"min_distance": 0.0, "mean_distance": 0.0}
+    sub = mat[np.asarray(picked, dtype=np.int64)]
+    dist = np.clip(1.0 - (sub @ sub.T), 0.0, 2.0)
+    iu = np.triu_indices(len(picked), k=1)
+    vals = dist[iu]
+    return {"min_distance": float(vals.min()), "mean_distance": float(vals.mean())}
+
+
+# ---------------------------------------------------------------------------
+# Shared formatting
+# ---------------------------------------------------------------------------
+
+
+def round_or_none(value: Any, digits: int = 4) -> float | None:
+    if value is None:
+        return None
+    try:
+        num = float(value)
+    except (TypeError, ValueError):
+        return None
+    return None if math.isnan(num) or math.isinf(num) else round(num, digits)
+
+
+def write_rows_csv(path: Path, header: list[str], rows: list[list[Any]]) -> None:
+    with path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(header)
+        writer.writerows(rows)
+
+
+def dump_json(path: Path, payload: dict[str, Any]) -> None:
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")

@@ -10,14 +10,18 @@
 zao-workbench/
 ├── app/
 │   ├── server.py          # FastAPI 后端：路由、任务调度、RDKit 校验、训练/预测
+│   ├── similarity.py      # 表征库发现、余弦检索、k-means++、MaxMin（模块级仅标准库，numpy 懒加载）
+│   ├── jobqueue.py        # FifoJobLock：先进先出的单任务锁，供 /api/queue 内省
+│   ├── history.py         # jobs/history/ 下的运行历史读写（仅标准库）
 │   ├── wsl_worker.py      # WSL2 Ubuntu 侧 GPU worker（读写 jobs/ 下 JSON）
 │   ├── make_icon.py       # 生成 zao.ico
 │   ├── zao.ico
-│   └── static/            # 零构建前端：index.html / app.js / styles.css / theory.js / theme.js
+│   └── static/            # 零构建前端：index.html / app.js / styles.css / glass.css / theory.js / theme.js
+│       ├── glass.css      # 页间同款玻璃界面：两套主题的设计变量与组件样式（在 styles.css 之后加载）
 │       ├── theory.js      # 「原理与公式」页：章节数据、MathML 公式、来源徽章、玻尔兹曼演示
 │       └── theme.js       # 亮 / 暗色主题（在 <head> 同步执行，避免闪烁）
 ├── docs/
-│   ├── API_REFERENCE.md       # 16 个端点与请求模型
+│   ├── API_REFERENCE.md       # 33 个端点与请求模型
 │   ├── DEVELOPMENT.md         # 本文
 │   ├── THEORY.md              # 原理与公式（应用内「原理与公式」页的 Markdown 孪生版）
 │   ├── TROUBLESHOOTING.md     # 按症状排查
@@ -127,6 +131,7 @@ python smoke_test.py
 | 单元测试 | `tests/` + `unittest` | 仅标准库 | 设备选择、体检逻辑、链接检查、依赖 pin 与 workflow 回归护栏；`test_theory_panel.py` 用 `node` 校验原理页 MathML 与源码引用（无 `node` 自动跳过） |
 | 文档检查 | `scripts/check_docs_links.py` | 仅标准库 | 拦住坏掉的相对链接 |
 | 环境体检 | `scripts/doctor.py --json` | 仅标准库 | 报告依赖 / 权重 / 端口状态 |
+| API 集成 | `tests/test_library_api.py` | fastapi + httpx + rdkit + numpy（缺失自动跳过） | 用 torch / zao 替身跑真实路由：建库、检索、聚类、历史、队列 |
 | 端到端冒烟 | `smoke_test.py` | torch + zao + RDKit + 权重 | 真实编码出 `(3, 2048)` 有限向量 |
 
 前四层在两条流水线上跑，第五层挂在 arm64 工作流的可选 job 里：

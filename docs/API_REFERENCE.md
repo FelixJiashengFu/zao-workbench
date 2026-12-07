@@ -27,6 +27,15 @@
 | `POST` | `/api/open-folder` | 在系统文件管理器打开目录 | `{ok, path}` |
 | `POST` | `/api/unload` | 卸载本机模型并清理显存 | `{ok, was_loaded, gpu}` |
 | `POST` | `/api/shutdown` | 关闭后端服务进程 | `{ok: true}` |
+| `GET` | `/api/libraries` | 列出 `outputs/` 中的表征库（`.npy` + 同名 `.csv`），含分子数、维度与是否可用 | `{libraries, usable_count, outputs_dir}` |
+| `GET` | `/api/libraries/{stem}/molecules` | 某个库的全部分子名称 / SMILES，标记编码失败的行 | `{library, molecules}` |
+| `POST` | `/api/search` | 余弦相似度检索（库内分子或新 SMILES 作查询） | `{job_id}` |
+| `POST` | `/api/cluster` | k-means++ 聚类 + MaxMin 多样性挑选 | `{job_id}` |
+| `GET` | `/api/queue` | 当前占用模型的任务与排队情况 | `{running, queued, total}` |
+| `GET` | `/api/history` | 运行历史（`?limit=&kind=&status=`）与统计 | `{records, stats}` |
+| `GET` | `/api/history/{job_id}` | 单条历史记录 | 记录对象；不存在时 404 |
+| `DELETE` | `/api/history/{job_id}` | 删除一条历史记录（不删除输出文件） | `{ok}` |
+| `POST` | `/api/history/clear` | 清空历史记录（不删除输出文件） | `{ok, removed}` |
 | `GET` | `/api/egmof/status` | 探测 `egmof-rs`、ONNX 模型目录与隔离 CIF 环境 | 环境对象 |
 | `POST` | `/api/egmof/config` | 校验并保存 EGMOF 路径到 `egmof_config.json` | 环境对象；路径不存在 / 不可执行时 400 |
 | `GET` | `/api/egmof/demo` | 12 条 H₂ 储氢示例 MOF | `{mofs}` |
@@ -125,6 +134,36 @@
 `EgmofBuildCifRequest` — `/api/egmof/build-cif`：`mof_names`（最多 500 条，每条不超过 4096 个字符）、`opt_engine`（`mmff` / `uff` / `xtb`）、`timeout_sec`（同上）。
 
 输出文件名形如 `egmof_mofs_<时间戳>_<job_id>.csv`，同一秒内的多个请求不会互相覆盖。
+
+### `SearchRequest` — `/api/search`
+
+| 字段 | 类型 | 默认 | 约束 / 说明 |
+| --- | --- | --- | --- |
+| `library` | `str` | 必填 | 表征库名（`.npy` 的文件名去掉扩展名）；含 `/`、`\`、`..` 时 400 |
+| `query_smiles` | `str \| None` | `None` | 新分子查询：先用本机引擎编码（进入任务队列） |
+| `query_index` | `int \| None` | `None` | 库内查询：库 CSV 中的行号（0 起）；与 `query_smiles` 至少给一个 |
+| `top_k` | `int` | `20` | `1–200` |
+| `min_score` | `float` | `-1.0` | `-1–1`，低于此余弦相似度的命中被截断 |
+| `exclude_self` | `bool` | `True` | 库内查询时排除查询分子自身 |
+| `render_svg` | `bool` | `True` | 是否为每条命中渲染 2D 结构 |
+| `num_conformers` / `batch_size` / `n_jobs` | `int` | `10` / `16` / `4` | 仅在编码新查询分子时使用 |
+| `save_csv` | `bool` | `True` | 写出 `outputs/search_<库>_<时间>.csv` |
+
+结果：`{library, library_size, query_label, query_svg, query_is_new, returned, top_score, hits: [{rank, index, name, smiles, score, svg}], output_csv_name}`。
+
+### `ClusterRequest` — `/api/cluster`
+
+| 字段 | 类型 | 默认 | 约束 / 说明 |
+| --- | --- | --- | --- |
+| `library` | `str` | 必填 | 同上 |
+| `k` | `int` | `6` | `2–50`；可用分子少于 `k` 时 400 |
+| `seed` | `int` | `0` | `0–10000`，k-means++ 播种与抽样 |
+| `n_init` | `int` | `4` | `1–20`，重启次数，取惯性最小者 |
+| `pick_count` | `int` | `12` | `1–500`，MaxMin 挑选数 |
+| `max_molecules` | `int` | `4000` | `10–50000`，超过则按种子随机抽样 |
+| `render_svg` / `save_csv` | `bool` | `True` | 同上；挑选集只为前 24 个渲染结构 |
+
+结果：`{n_molecules, library_size, k, inertia, silhouette, clusters: [{id, size, share, mean_similarity, representative}], picked: [{…, cluster}], n_picked, pick_spread: {min_distance, mean_distance}, pca: {points: [{x, y, c, name}], explained_ratio}, output_csv_name}`。`silhouette` 在分子数 > 1,500 或簇数不足时为 `null`。
 
 ### `OpenFolderRequest` — `/api/open-folder`
 
