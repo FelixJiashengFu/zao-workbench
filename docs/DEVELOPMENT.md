@@ -16,9 +16,11 @@ zao-workbench/
 │   ├── wsl_worker.py      # WSL2 Ubuntu 侧 GPU worker（读写 jobs/ 下 JSON）
 │   ├── make_icon.py       # 生成 zao.ico
 │   ├── zao.ico
-│   └── static/            # 零构建前端：index.html / app.js / styles.css / glass.css / theory.js / theme.js
+│   └── static/            # 零构建前端：index.html / app.js / styles.css / glass.css / i18n.js / theory.js / theory_en.js / theme.js
 │       ├── glass.css      # 页间同款玻璃界面：两套主题的设计变量与组件样式（在 styles.css 之后加载）
+│       ├── i18n.js        # 离线中英双语词典、DOM 翻译与动态文案切换（zao-lang / ?lang=zh|en）
 │       ├── theory.js      # 「原理与公式」页：章节数据、MathML 公式、来源徽章、玻尔兹曼演示
+│       ├── theory_en.js   # 「原理与公式」英文版 17 节数据与 MathML 公式
 │       └── theme.js       # 亮 / 暗色主题（在 <head> 同步执行，避免闪烁）
 ├── docs/
 │   ├── API_REFERENCE.md       # 33 个端点与请求模型
@@ -34,7 +36,7 @@ zao-workbench/
 │   ├── create_shortcut.ps1 / create_shortcut_mac.sh
 │   ├── doctor.py              # 零依赖环境体检
 │   └── check_docs_links.py    # 零依赖 Markdown 相对链接检查
-├── tests/                     # 零第三方依赖 unittest 套件（test_theory_panel.py 另需 node，缺失则跳过）
+├── tests/                     # 零第三方依赖 unittest 套件（test_theory_panel.py 与 test_i18n.py 另需 node，缺失则跳过）
 ├── smoke_test.py              # 需真实依赖的端到端编码自检
 ├── launch_zao_ui.pyw          # Windows 无黑框启动器
 ├── launch_zao_ui_mac.py       # macOS 启动器

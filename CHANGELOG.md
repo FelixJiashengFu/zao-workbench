@@ -8,6 +8,19 @@
 
 ## [Unreleased]
 
+## [0.5.0] — 2026-12-07
+
+### Added
+
+- **离线中英双语界面切换（`中 / EN`）**：顶栏胶囊新增语言切换按钮，支持零刷新实时切换全站 9 个功能面板、图表、弹窗、任务队列、历史记录与后端动态文案；语言偏好持久化到 `localStorage`（键 `zao-lang`），支持 `?lang=zh` / `?lang=en` 临时覆盖；完全离线零外链（`app/static/i18n.js`）。
+- **英文版「原理与公式」（17 节全量）**：新增 `app/static/theory_en.js`，与中文版 17 节结构、原生 MathML 公式、来源可信度徽章、锚点、跳转按钮和玻尔兹曼温度交互演示完全对齐，随语言开关实时切换。
+- **测试**：新增 `tests/test_i18n.py`（10 个用例，校验脚本加载顺序、无外链资源、中英键与占位符一致、英文词典与英文原理页无残留汉字、MathML 结构完整）以及 macOS ExFAT `._*` 过滤与 `HF_HUB_CACHE` 探测单测。
+
+### Fixed
+
+- **macOS ExFAT 外接盘 AppleDouble (`._*`) 兼容**：`app/history.py`、`app/similarity.py`、`app/server.py` 跳过 macOS 在 ExFAT 卷上生成的 `._*` 元数据文件，并捕获 `UnicodeDecodeError`，避免 `/api/history`、表征库发现与文件列表报错。
+- **自定义 Hugging Face 缓存路径探测**：`app/server.py` 的 `check_hf_weights_cached()` 与 `scripts/doctor.py` 现依次尊重 `HF_HUB_CACHE` 与 `HF_HOME` 环境变量（适配权重存放在外接硬盘的场景），未设置时保持回退到 `~/.cache/huggingface/hub`。
+
 ## [0.4.0] — 2026-12-07
 
 ### Added
@@ -106,6 +119,7 @@
 
 > `v0.3.0` 是本仓库首个发布的 [GitHub Release](https://github.com/FelixJiashengFu/zao-workbench/releases/tag/v0.3.0)；`0.1.0` / `0.2.0` 只是本日志中的历史里程碑，当时未打 tag，其内容已并入 0.3.0 的发布说明。此后按 `vX.Y.Z` 打 tag。
 
-[Unreleased]: https://github.com/FelixJiashengFu/zao-workbench/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/FelixJiashengFu/zao-workbench/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/FelixJiashengFu/zao-workbench/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/FelixJiashengFu/zao-workbench/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/FelixJiashengFu/zao-workbench/releases/tag/v0.3.0

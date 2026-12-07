@@ -10,6 +10,8 @@
 
 📖 **Hands-On Guide**: [ZAO Experiment Guide (From Quickstart to Publication Benchmarks)](docs/guides/EXPERIMENT_GUIDE.en.md)
 
+🌐 **v0.5.0 released**: offline Chinese / English (`中 / EN`) UI toggle in the top bar covering all 9 workbench modules and all 17 Theory & Formulas sections (`?lang=zh|en`), plus macOS ExFAT AppleDouble (`._*`) filtering and `HF_HUB_CACHE` / `HF_HOME` external-cache detection → [Changelog](CHANGELOG.md)
+
 🔭 **v0.4.0 released**: similarity search / virtual screening, chemical-space clustering with MaxMin diversity picking, a visible job queue with persistent run history, and a dark-glass interface matching [Yejian PDF](https://github.com/FelixJiashengFu/Yejian-PDF) → [screenshots](#v04-search-clustering-queue-and-the-yejian-glass-interface)
 
 📐 **Theory & Formulas (new in v0.3)**: a new in-app tab explains, in 17 sections, the math from SMILES to a 2,048-d vector, scaffold splitting, downstream modelling and EGMOF diffusion sampling — rendered offline, every formula labelled by how far it can be trusted → [in-app preview & contents](#in-app-theory--formulas-tab-new-in-v03) · [Markdown edition: THEORY.md](docs/THEORY.md)
@@ -36,9 +38,10 @@ A local desktop GUI workbench for **SyntheticGestalt ZAO** (a 4D multi-conformer
    - **Queue & History (new in v0.4)**: model-bound tasks (encode / train / predict / EGMOF) run first-in-first-out; a top-bar capsule and a bottom progress line show what is running and waiting. Every finished run is written to `jobs/history/`, survives restarts, and can be filtered by kind and status with its parameters and downloadable outputs.
    - **System & Files**: Monitor dual-engine health, EGMOF engine status, saved models, and `outputs/` artifacts.
 
-3. **Yejian-style Glass Interface (redesigned in v0.4) with Light / Dark Themes**
+3. **Yejian-style Glass Interface (redesigned in v0.4), Light / Dark Themes & Bilingual UI (new in v0.5)**
    - Night is a deep-navy starfield and day is pale blue-grey paper; the top bar and sidebar are floating frosted capsules with coral as the single accent. Molecules sit on warm paper plates so they stay legible at night.
    - The theme toggle follows the system preference by default and remembers your choice; `?theme=dark` / `?theme=light` overrides it temporarily. Heatmap and scatter colours follow the theme.
+   - **Offline Chinese / English Switcher (`中 / EN`)**: Toggle between Simplified Chinese and English directly from the top-bar capsule across all 9 modules, live charts, queue/history, and all 17 Theory & Formulas sections; saved to `localStorage` (`zao-lang`) and overridable via `?lang=zh` / `?lang=en` with zero external assets.
    - Honours `prefers-reduced-motion`, falls back to opaque panels where `backdrop-filter` is unsupported, and ships print styles.
 
 ---
