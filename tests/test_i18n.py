@@ -1,0 +1,203 @@
+"""Guards for offline Chinese / English (i18n) UI switching."""
+
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import subprocess
+import unittest
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+STATIC = ROOT / "app" / "static"
+INDEX_HTML = STATIC / "index.html"
+I18N_JS = STATIC / "i18n.js"
+THEME_JS = STATIC / "theme.js"
+APP_JS = STATIC / "app.js"
+THEORY_JS = STATIC / "theory.js"
+THEORY_EN_JS = STATIC / "theory_en.js"
+
+MATHML_NS = "{http://www.w3.org/1998/Math/MathML}"
+FIXED_ARITY = {
+    "msub": 2,
+    "msup": 2,
+    "msubsup": 3,
+    "mfrac": 2,
+    "mover": 2,
+    "munder": 2,
+    "munderover": 3,
+    "mroot": 2,
+}
+TOKENS = {"mi", "mn", "mo", "mtext"}
+ALLOWED = {
+    "math", "mrow", "mi", "mn", "mo", "mtext", "mspace", "msub", "msup", "msubsup",
+    "mfrac", "msqrt", "mroot", "mover", "munder", "munderover", "mtable", "mtr", "mtd",
+}
+
+
+def _node_eval(js_expr: str):
+    node = shutil.which("node")
+    if node is None:
+        raise unittest.SkipTest("node is not installed")
+    proc = subprocess.run(
+        [node, "-e", js_expr],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=30,
+        check=False,
+    )
+    if proc.returncode != 0:
+        raise AssertionError(f"node evaluation failed:\n{proc.stderr}")
+    return json.loads(proc.stdout)
+
+
+def _load_dicts() -> dict[str, dict[str, str]]:
+    return _node_eval(f"console.log(JSON.stringify(require({json.dumps(str(I18N_JS))}).DICTS))")
+
+
+def _load_theory_pair() -> tuple[list[dict], list[dict]]:
+    zh = _node_eval(f"console.log(JSON.stringify(require({json.dumps(str(THEORY_JS))}).SECTIONS))")
+    en = _node_eval(f"console.log(JSON.stringify(require({json.dumps(str(THEORY_EN_JS))}).SECTIONS_EN))")
+    return zh, en
+
+
+def _placeholders(text: str) -> set[str]:
+    return set(re.findall(r"\{([A-Za-z0-9_]+)\}", text))
+
+
+def _local(tag: str) -> str:
+    return tag[len(MATHML_NS):] if tag.startswith(MATHML_NS) else tag
+
+
+class I18nStaticWiringTests(unittest.TestCase):
+    def setUp(self):
+        self.index = INDEX_HTML.read_text(encoding="utf-8")
+
+    def test_lang_toggle_button_and_script_order(self):
+        self.assertIn('id="btn-lang-toggle"', self.index)
+        i18n_pos = self.index.index('src="/static/i18n.js"')
+        theme_pos = self.index.index('src="/static/theme.js"')
+        app_pos = self.index.index('src="/static/app.js"')
+        theory_en_pos = self.index.index('src="/static/theory_en.js"')
+        theory_pos = self.index.index('src="/static/theory.js"')
+        self.assertLess(i18n_pos, theme_pos)
+        self.assertLess(theme_pos, app_pos)
+        self.assertLess(app_pos, theory_en_pos)
+        self.assertLess(theory_en_pos, theory_pos)
+
+    def test_no_external_resources_in_i18n_assets(self):
+        for path in (I18N_JS, THEORY_EN_JS):
+            text = path.read_text(encoding="utf-8")
+            self.assertNotRegex(text, r'(?:src|href)=["\']https?://(?!huggingface\.co)', f"{path.name}: external asset")
+            self.assertNotIn("@import url(http", text, f"{path.name}: remote @import")
+            self.assertNotRegex(text, r"cdn\.|googleapis|jsdelivr|unpkg|katex|mathjax", f"{path.name}: CDN reference")
+
+
+class I18nDictionaryTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.dicts = _load_dicts()
+        cls.index = INDEX_HTML.read_text(encoding="utf-8")
+
+    def test_zh_and_en_have_identical_keys_and_placeholders(self):
+        zh = self.dicts["zh"]
+        en = self.dicts["en"]
+        self.assertEqual(set(zh.keys()), set(en.keys()))
+        for key in zh:
+            self.assertTrue(isinstance(zh[key], str) and zh[key].strip(), f"zh.{key} empty")
+            self.assertTrue(isinstance(en[key], str) and en[key].strip(), f"en.{key} empty")
+            self.assertEqual(
+                _placeholders(zh[key]),
+                _placeholders(en[key]),
+                f"placeholder mismatch for key {key}: zh={zh[key]!r} en={en[key]!r}",
+            )
+
+    def test_en_dict_has_no_stray_cjk(self):
+        en = self.dicts["en"]
+        for key, val in en.items():
+            self.assertNotRegex(val, r"[\u4e00-\u9fff]", f"en.{key} contains unexpected CJK: {val!r}")
+
+    def test_all_html_data_i18n_keys_exist(self):
+        keys = re.findall(r'data-i18n(?:-(?:html|placeholder|title|aria-label))?="([^"]+)"', self.index)
+        self.assertGreater(len(keys), 100)
+        for key in keys:
+            self.assertIn(key, self.dicts["zh"], f"index.html key {key!r} missing in zh")
+            self.assertIn(key, self.dicts["en"], f"index.html key {key!r} missing in en")
+
+    def test_all_js_lookup_keys_exist(self):
+        app_keys = re.findall(r'\bt\(\s*["\']([a-z0-9_]+\.[a-z0-9_.]+)["\']', APP_JS.read_text(encoding="utf-8"))
+        theme_keys = re.findall(r'\btr\(\s*["\']([a-z0-9_]+\.[a-z0-9_.]+)["\']', THEME_JS.read_text(encoding="utf-8"))
+        theory_keys = re.findall(r'\btrTheory\(\s*["\']([a-z0-9_]+\.[a-z0-9_.]+)["\']', THEORY_JS.read_text(encoding="utf-8"))
+        all_keys = app_keys + theme_keys + theory_keys
+        self.assertGreater(len(all_keys), 80)
+        for key in all_keys:
+            self.assertIn(key, self.dicts["zh"], f"JS key {key!r} missing in zh")
+            self.assertIn(key, self.dicts["en"], f"JS key {key!r} missing in en")
+
+
+class TheoryEnglishTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.zh_sections, cls.en_sections = _load_theory_pair()
+        cls.index = INDEX_HTML.read_text(encoding="utf-8")
+
+    def test_matches_chinese_section_ids_and_numbers(self):
+        self.assertEqual([s["id"] for s in self.en_sections], [s["id"] for s in self.zh_sections])
+        self.assertEqual([s["no"] for s in self.en_sections], [s["no"] for s in self.zh_sections])
+
+    def test_every_english_section_has_required_fields_and_no_cjk(self):
+        for s in self.en_sections:
+            for key in ("id", "no", "tag", "title", "keywords", "html"):
+                val = s.get(key, "")
+                self.assertTrue(val, f"en section {s.get('id')} missing {key}")
+                self.assertNotRegex(val, r"[\u4e00-\u9fff]", f"en section {s['id']}.{key} contains CJK")
+
+    def test_anchors_jumps_badges_and_sources(self):
+        ids = {s["id"] for s in self.en_sections}
+        blob = "".join(s["html"] for s in self.en_sections)
+        for kind in ("impl", "std", "est"):
+            self.assertIn(f"kind-{kind}", blob)
+        cited = 0
+        for s in self.en_sections:
+            for target in re.findall(r'href="#th-([a-z0-9-]+)"', s["html"]):
+                self.assertIn(target, ids, f"en {s['id']} links to missing section {target}")
+            for target in re.findall(r'data-jump="([^"]+)"', s["html"]):
+                self.assertIn(f'id="{target}"', self.index, f"en {s['id']} jumps to missing tab {target}")
+            for kind in re.findall(r"kind-badge kind-([a-z]+)", s["html"]):
+                self.assertIn(kind, {"impl", "std", "est"})
+            if s["id"] != "references":
+                self.assertIn("src-bar", s["html"], f"en {s['id']} missing src-bar")
+            for rel, name in re.findall(r"(app/[a-z_]+\.py) · ([A-Za-z_][A-Za-z0-9_]*)\(\)", s["html"]):
+                cited += 1
+                source = (ROOT / rel).read_text(encoding="utf-8")
+                self.assertRegex(source, rf"def {name}\(", f"en {s['id']}: {rel} has no function {name}()")
+        self.assertGreaterEqual(cited, 8)
+
+    def test_english_mathml_is_wellformed_and_valid(self):
+        total = 0
+        for s in self.en_sections:
+            for block in re.findall(r"<math\b.*?</math>", s["html"], flags=re.S):
+                total += 1
+                self.assertRegex(block[:60], r'display="(block|inline)"')
+                root = ET.fromstring(block)
+                for el in root.iter():
+                    tag = _local(el.tag)
+                    self.assertIn(tag, ALLOWED, f"en {s['id']}: unsupported <{tag}>")
+                    if tag in FIXED_ARITY:
+                        self.assertEqual(len(el), FIXED_ARITY[tag], f"en {s['id']}: <{tag}> wrong arity")
+                    if tag in TOKENS:
+                        self.assertTrue((el.text or "").strip() or len(el), f"en {s['id']}: empty <{tag}>")
+                    if tag == "msqrt":
+                        self.assertGreaterEqual(len(el), 1)
+                    for attr in el.attrib:
+                        self.assertIn(attr, {"display", "mathvariant", "width", "xmlns"})
+                    if el.attrib.get("mathvariant") not in (None, "normal"):
+                        self.fail(f"en {s['id']}: unsupported mathvariant")
+        self.assertGreater(total, 60)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -20,12 +20,19 @@
     return typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches;
   }
 
+  const tr = (key, fallback) =>
+    window.ZAO_I18N && typeof window.ZAO_I18N.t === "function" ? window.ZAO_I18N.t(key) : fallback;
+
   function apply(theme) {
     root.setAttribute("data-theme", theme);
     const btn = document.getElementById("btn-theme-toggle");
     if (btn) {
       btn.setAttribute("aria-pressed", theme === "dark" ? "true" : "false");
-      btn.title = theme === "dark" ? "切换到亮色主题" : "切换到暗色主题";
+      btn.setAttribute("aria-label", tr("theme.aria", "切换亮 / 暗主题"));
+      btn.title =
+        theme === "dark"
+          ? tr("theme.to_light", "切换到亮色主题")
+          : tr("theme.to_dark", "切换到暗色主题");
     }
   }
 
@@ -46,5 +53,9 @@
         /* 隐私模式下忽略 */
       }
     });
+  });
+
+  window.addEventListener("zao-lang-change", () => {
+    apply(root.getAttribute("data-theme") || "light");
   });
 })();

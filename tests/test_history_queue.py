@@ -162,6 +162,17 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual([r["job_id"] for r in history.list_records(self.jobs)], ["good"])
         self.assertIsNone(history.load_record(self.jobs, "bad"))
 
+    def test_appledouble_files_are_ignored(self):
+        self._save("good")
+        appledouble = history.history_dir(self.jobs) / "._good.json"
+        appledouble.write_bytes(b"\x00\x05\x16\x07\xff\xfe")
+        self.assertEqual([r["job_id"] for r in history.list_records(self.jobs)], ["good"])
+        self.assertEqual(history.prune_records(self.jobs, keep=1), 0)
+        self.assertTrue(appledouble.is_file())
+        self.assertEqual(history.clear_records(self.jobs), 1)
+        self.assertEqual(history.list_records(self.jobs), [])
+        self.assertTrue(appledouble.is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

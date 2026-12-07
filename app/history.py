@@ -91,13 +91,18 @@ def save_record(jobs_dir: Path, record: dict[str, Any]) -> Path:
     return path
 
 
+def _history_files(hist: Path) -> list[Path]:
+    """Return history JSON files, skipping macOS ExFAT AppleDouble (``._*``) files."""
+    return [p for p in hist.glob("*.json") if not p.name.startswith("._")]
+
+
 def load_record(jobs_dir: Path, job_id: str) -> dict[str, Any] | None:
     path = _record_path(history_dir(jobs_dir), job_id)
     if not path.is_file():
         return None
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
+    except (json.JSONDecodeError, UnicodeDecodeError, OSError):
         return None
     return data if isinstance(data, dict) else None
 
@@ -110,12 +115,12 @@ def list_records(
 ) -> list[dict[str, Any]]:
     """Records newest first, optionally filtered by kind and/or status."""
     hist = history_dir(jobs_dir)
-    files = sorted(hist.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+    files = sorted(_history_files(hist), key=lambda p: p.stat().st_mtime, reverse=True)
     out: list[dict[str, Any]] = []
     for path in files:
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
+        except (json.JSONDecodeError, UnicodeDecodeError, OSError):
             continue
         if not isinstance(data, dict):
             continue
@@ -140,7 +145,7 @@ def delete_record(jobs_dir: Path, job_id: str) -> bool:
 def clear_records(jobs_dir: Path) -> int:
     hist = history_dir(jobs_dir)
     removed = 0
-    for path in hist.glob("*.json"):
+    for path in _history_files(hist):
         try:
             path.unlink()
             removed += 1
@@ -152,7 +157,7 @@ def clear_records(jobs_dir: Path) -> int:
 def prune_records(jobs_dir: Path, keep: int = DEFAULT_KEEP) -> int:
     """Drop the oldest records beyond ``keep``. Returns how many were removed."""
     hist = history_dir(jobs_dir)
-    files = sorted(hist.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+    files = sorted(_history_files(hist), key=lambda p: p.stat().st_mtime, reverse=True)
     removed = 0
     for path in files[max(int(keep), 0):]:
         try:

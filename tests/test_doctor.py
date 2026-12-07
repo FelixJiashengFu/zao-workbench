@@ -67,6 +67,24 @@ class PathTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertFalse(doctor.check_weights(Path(tmp) / "nope"))
 
+    def test_resolve_hf_hub_dir_respects_env_vars(self):
+        fake_home = Path("/tmp/fake-home")
+        self.assertEqual(
+            doctor.resolve_hf_hub_dir(
+                home=fake_home,
+                env={"HF_HUB_CACHE": "/tmp/custom-hub", "HF_HOME": "/tmp/custom-home"},
+            ),
+            Path("/tmp/custom-hub/models--syntheticgestalt--zao"),
+        )
+        self.assertEqual(
+            doctor.resolve_hf_hub_dir(home=fake_home, env={"HF_HOME": "/tmp/custom-home"}),
+            Path("/tmp/custom-home/hub/models--syntheticgestalt--zao"),
+        )
+        self.assertEqual(
+            doctor.resolve_hf_hub_dir(home=fake_home, env={}),
+            fake_home / ".cache" / "huggingface" / "hub" / "models--syntheticgestalt--zao",
+        )
+
 
 class PortAndEngineTests(unittest.TestCase):
     def test_port_probe_is_injected(self):

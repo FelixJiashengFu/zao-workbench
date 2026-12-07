@@ -156,7 +156,11 @@ def discover_libraries(outputs_dir: Path, limit: int = 60) -> list[dict[str, Any
     """All usable-looking embedding libraries in ``outputs/``, newest first."""
     if not outputs_dir.is_dir():
         return []
-    pairs = sorted(outputs_dir.glob("*.npy"), key=lambda p: p.stat().st_mtime, reverse=True)
+    pairs = sorted(
+        (p for p in outputs_dir.glob("*.npy") if not p.name.startswith("._")),
+        key=lambda p: p.stat().st_mtime,
+        reverse=True,
+    )
     return [describe_library(p) for p in pairs[:limit]]
 
 

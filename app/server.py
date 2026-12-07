@@ -331,10 +331,18 @@ def check_wsl_status(force: bool = False) -> dict[str, Any]:
 
 
 def check_hf_weights_cached() -> bool:
-    hub_dir = Path.home() / ".cache" / "huggingface" / "hub" / "models--syntheticgestalt--zao"
+    hub_env = os.environ.get("HF_HUB_CACHE", "").strip()
+    home_env = os.environ.get("HF_HOME", "").strip()
+    if hub_env:
+        hub_root = Path(hub_env).expanduser()
+    elif home_env:
+        hub_root = Path(home_env).expanduser() / "hub"
+    else:
+        hub_root = Path.home() / ".cache" / "huggingface" / "hub"
+    hub_dir = hub_root / "models--syntheticgestalt--zao"
     if not hub_dir.exists():
         return False
-    return any(hub_dir.rglob("model.safetensors"))
+    return any(p.name == "model.safetensors" for p in hub_dir.rglob("model.safetensors"))
 
 
 def unload_windows_model() -> bool:
@@ -474,7 +482,7 @@ def compute_cosine_matrix(valid_emb: np.ndarray) -> list[list[float]]:
 def list_recent_files(folder: Path, limit: int = 25) -> list[dict[str, Any]]:
     items = []
     for p in sorted(folder.iterdir(), key=lambda x: x.stat().st_mtime, reverse=True):
-        if p.is_file() and not p.name.endswith(".meta.json"):
+        if p.is_file() and not p.name.startswith("._") and not p.name.endswith(".meta.json"):
             st = p.stat()
             items.append(
                 {
@@ -490,7 +498,11 @@ def list_recent_files(folder: Path, limit: int = 25) -> list[dict[str, Any]]:
 
 def list_saved_models() -> list[dict[str, Any]]:
     models = []
-    for p in sorted(MODELS_DIR.glob("*.joblib"), key=lambda x: x.stat().st_mtime, reverse=True):
+    for p in sorted(
+        (m for m in MODELS_DIR.glob("*.joblib") if not m.name.startswith("._")),
+        key=lambda x: x.stat().st_mtime,
+        reverse=True,
+    ):
         meta_path = p.with_suffix(".meta.json")
         meta = {}
         if meta_path.exists():

@@ -11,10 +11,30 @@
     egmofMofs: [],
     egmofExtracted: null,
     egmofMofCsvName: null,
+    lastSystem: null,
+    lastSystemOk: null,
+    lastInspect: null,
+    lastEncodeCsvInfo: null,
+    lastEncodeStatus: null,
+    lastTrainDatasetInfo: null,
+    lastTrainStatus: null,
+    lastTrainResult: null,
+    lastPredictResult: null,
+    lastScaffoldResult: null,
+    lastEgmofMetrics: null,
+    lastEgmofGenStatus: null,
+    lastLibraryMolecules: null,
+    lastSearchStatus: null,
+    lastSearchResult: null,
+    lastClusterStatus: null,
+    lastClusterResult: null,
+    lastQueue: null,
+    lastHistory: null,
   };
 
   const $ = (id) => document.getElementById(id);
-  const APPLE_MPS_LABEL = "Apple GPU (MPS) 可用";
+  const t = (key, vars) => (window.ZAO_I18N ? window.ZAO_I18N.t(key, vars) : key);
+  const tx = (str) => (window.ZAO_I18N ? window.ZAO_I18N.translateBackendText(str) : str);
 
   function showToast(msg, type = "success") {
     const el = $("global-toast");
@@ -114,7 +134,7 @@
   }
 
   function engineLabel(engine) {
-    return engine === "windows" ? "本机引擎" : engine;
+    return engine === "windows" ? t("engine.local") : engine;
   }
 
   $("eng-btn-windows").addEventListener("click", () => setEngine("windows"));
@@ -124,24 +144,30 @@
   // System Telemetry & Files
   // ---------------------------------------------------------------------------
 
+  function renderSystemTelemetry(data) {
+    $("zao-version-pill").textContent = `v${data.windows.zao}`;
+
+    if (data.gpu?.apple_mps === true) {
+      $("pill-vram").textContent = t("gpu.mps");
+    } else if (data.gpu?.available) {
+      const usedGb = (data.gpu.vram_used_mib / 1024).toFixed(1);
+      const totalGb = (data.gpu.vram_total_mib / 1024).toFixed(1);
+      $("pill-vram").textContent = `${data.gpu.name} · ${usedGb} / ${totalGb} GB (${data.gpu.temp_c}°C)`;
+    } else {
+      $("pill-vram").textContent = t("gpu.none");
+    }
+
+    if (data.ram) {
+      $("pill-ram").textContent = t("ram.pill", { avail: data.ram.avail_gb, total: data.ram.total_gb });
+    }
+  }
+
   async function refreshSystem(refreshWsl = false) {
     try {
       const data = await apiJson(`/api/system?refresh_wsl=${refreshWsl ? "true" : "false"}`);
-      $("zao-version-pill").textContent = `v${data.windows.zao}`;
-
-      if (data.gpu?.apple_mps === true) {
-        $("pill-vram").textContent = APPLE_MPS_LABEL;
-      } else if (data.gpu?.available) {
-        const usedGb = (data.gpu.vram_used_mib / 1024).toFixed(1);
-        const totalGb = (data.gpu.vram_total_mib / 1024).toFixed(1);
-        $("pill-vram").textContent = `${data.gpu.name} · ${usedGb} / ${totalGb} GB (${data.gpu.temp_c}°C)`;
-      } else {
-        $("pill-vram").textContent = "GPU: 未检测到";
-      }
-
-      if (data.ram) {
-        $("pill-ram").textContent = `内存可用: ${data.ram.avail_gb} / ${data.ram.total_gb} GB`;
-      }
+      state.lastSystem = data;
+      state.lastSystemOk = true;
+      renderSystemTelemetry(data);
 
       const wslOk = Boolean(data.wsl2 && data.wsl2.available);
       $("dot-wsl2").className = `dot ${wslOk ? "ok" : "warn"}`;
@@ -153,31 +179,32 @@
       renderSystemTab(data);
       renderModelsDropdown(data.models || []);
     } catch (err) {
-      $("pill-vram").textContent = "服务未连接";
+      state.lastSystemOk = false;
+      $("pill-vram").textContent = t("gpu.disconnected");
     }
   }
 
   function renderSystemTab(data) {
-    let gpuStr = "未检测到";
+    let gpuStr = t("system.gpu_none");
     if (data.gpu?.apple_mps === true) {
-      gpuStr = APPLE_MPS_LABEL;
+      gpuStr = t("gpu.mps");
     } else if (data.gpu?.available) {
-      gpuStr = `${data.gpu.name} · ${data.gpu.vram_used_mib}/${data.gpu.vram_total_mib} MiB · 驱动 ${data.gpu.driver}`;
+      gpuStr = `${data.gpu.name} · ${data.gpu.vram_used_mib}/${data.gpu.vram_total_mib} MiB · ${t("system.driver")} ${data.gpu.driver}`;
     }
     const wslStr = data.wsl2?.available
-      ? `可用 (nvMolKit ${data.wsl2.nvmolkit}, ZAO ${data.wsl2.zao})`
-      : `不可用 (${data.wsl2?.error || "未检测到环境"})`;
+      ? t("system.wsl_ok", { nv: data.wsl2.nvmolkit, zao: data.wsl2.zao })
+      : t("system.wsl_no", { err: data.wsl2?.error ? tx(data.wsl2.error) : t("system.wsl_not_found") });
     const egStr = data.egmof?.binary_found
-      ? `已就绪 (${data.egmof.models_ready ? "ONNX 模型齐全" : "缺少 ONNX 模型"})`
-      : "未检测到 egmof-rs（可使用导入/示例提取模式）";
+      ? t("system.egmof_ok", { models: data.egmof.models_ready ? t("system.egmof_models_ok") : t("system.egmof_models_no") })
+      : t("system.egmof_no");
 
     $("system-cards-body").innerHTML = `
-      <div class="sys-kv"><span>GPU 状态</span><span>${escapeHtml(gpuStr)}</span></div>
-      <div class="sys-kv"><span>主机系统内存</span><span>可用 ${data.ram.avail_gb} GB / 共 ${data.ram.total_gb} GB (${data.ram.used_percent}%)</span></div>
-      <div class="sys-kv"><span>本机引擎</span><span>torch ${escapeHtml(data.windows.torch)} · CUDA=${data.windows.cuda_available} · 模型已驻留=${data.windows.model_loaded ? "是" : "否"}</span></div>
-      <div class="sys-kv"><span>WSL2 全 GPU 引擎</span><span>${escapeHtml(wslStr)}</span></div>
-      <div class="sys-kv"><span>EGMOF Rust 引擎</span><span>${escapeHtml(egStr)}</span></div>
-      <div class="sys-kv"><span>HF 权重本地缓存</span><span>${data.windows.weights_cached ? "已缓存 (model.safetensors)" : "首次编码时自动下载"}</span></div>
+      <div class="sys-kv"><span>${escapeHtml(t("system.kv_gpu"))}</span><span>${escapeHtml(gpuStr)}</span></div>
+      <div class="sys-kv"><span>${escapeHtml(t("system.kv_ram"))}</span><span>${escapeHtml(t("system.ram_val", { avail: data.ram.avail_gb, total: data.ram.total_gb, pct: data.ram.used_percent }))}</span></div>
+      <div class="sys-kv"><span>${escapeHtml(t("system.kv_local"))}</span><span>${escapeHtml(t("system.local_val", { torch: data.windows.torch, cuda: data.windows.cuda_available, loaded: data.windows.model_loaded ? t("system.yes") : t("system.no") }))}</span></div>
+      <div class="sys-kv"><span>${escapeHtml(t("system.kv_wsl"))}</span><span>${escapeHtml(wslStr)}</span></div>
+      <div class="sys-kv"><span>${escapeHtml(t("system.kv_egmof"))}</span><span>${escapeHtml(egStr)}</span></div>
+      <div class="sys-kv"><span>${escapeHtml(t("system.kv_hf"))}</span><span>${escapeHtml(data.windows.weights_cached ? t("system.hf_cached") : t("system.hf_uncached"))}</span></div>
     `;
 
     const models = data.models || [];
@@ -192,11 +219,11 @@
               <td>${escapeHtml(m.task_type)}</td>
               <td><code>${escapeHtml(engineLabel(m.engine))}</code></td>
               <td class="mono-cell">${escapeHtml(metricTxt)}</td>
-              <td><a class="btn btn-secondary btn-sm" href="/api/download/models/${encodeURIComponent(m.filename)}" download>下载</a></td>
+              <td><a class="btn btn-secondary btn-sm" href="/api/download/models/${encodeURIComponent(m.filename)}" download>${escapeHtml(t("common.download"))}</a></td>
             </tr>`;
           })
           .join("")
-      : `<tr><td colspan="5" class="muted-text">暂无已保存的模型</td></tr>`;
+      : `<tr><td colspan="5" class="muted-text">${escapeHtml(t("system.no_models"))}</td></tr>`;
 
     const outputs = data.outputs || [];
     $("sys-outputs-tbody").innerHTML = outputs.length
@@ -206,18 +233,18 @@
               <td class="mono-cell">${escapeHtml(f.name)}</td>
               <td>${f.size_kb} KB</td>
               <td>${escapeHtml(f.mtime)}</td>
-              <td><a class="btn btn-secondary btn-sm" href="/api/download/outputs/${encodeURIComponent(f.name)}" download>下载</a></td>
+              <td><a class="btn btn-secondary btn-sm" href="/api/download/outputs/${encodeURIComponent(f.name)}" download>${escapeHtml(t("common.download"))}</a></td>
             </tr>`
           )
           .join("")
-      : `<tr><td colspan="4" class="muted-text">暂无输出文件</td></tr>`;
+      : `<tr><td colspan="4" class="muted-text">${escapeHtml(t("system.no_outputs"))}</td></tr>`;
   }
 
   function renderModelsDropdown(models) {
     const sel = $("pred-model-select");
     const prev = sel.value;
     if (!models.length) {
-      sel.innerHTML = `<option value="">暂无已保存模型，请先在左侧训练</option>`;
+      sel.innerHTML = `<option value="">${escapeHtml(t("predict.no_models"))}</option>`;
       return;
     }
     sel.innerHTML = models
@@ -234,7 +261,7 @@
   $("btn-unload-vram").addEventListener("click", async () => {
     try {
       const res = await apiJson("/api/unload", { method: "POST" });
-      showToast(res.was_loaded ? "已卸载本机模型" : "当前无驻留模型");
+      showToast(res.was_loaded ? t("toast.unloaded") : t("toast.no_model_loaded"));
       refreshSystem();
     } catch (err) {
       showToast(err.message, "error");
@@ -242,15 +269,16 @@
   });
 
   $("btn-shutdown").addEventListener("click", async () => {
-    if (!confirm("确定要关闭 ZAO 分子工作台后台服务吗？")) return;
+    if (!confirm(t("confirm.shutdown"))) return;
     try {
       await apiJson("/api/shutdown", { method: "POST" });
       clearInterval(state.systemTimer);
+      clearInterval(state.queueTimer);
       document.body.innerHTML = `
-        <div style="display:flex;align-items:center;justify-content:center;height:100vh;background:#f6f8fa;font-family:'Segoe UI',sans-serif;">
-          <div style="background:#fff;border:1px solid #dde3ea;border-radius:8px;padding:28px 36px;text-align:center;max-width:420px;">
-            <h2 style="margin:0 0 8px;color:#111827;">服务已安全关闭</h2>
-            <p style="margin:0;color:#556275;">再次使用时可双击桌面「ZAO 分子工作台」快捷方式启动。</p>
+        <div style="display:flex;align-items:center;justify-content:center;height:100vh;background:var(--bg-canvas,#f6f8fa);font-family:var(--font-sans,'Segoe UI',sans-serif);">
+          <div style="background:var(--bg-surface,#fff);border:1px solid var(--border-default,#dde3ea);border-radius:12px;padding:28px 36px;text-align:center;max-width:420px;">
+            <h2 style="margin:0 0 8px;color:var(--text-primary,#111827);">${escapeHtml(t("shutdown.title"))}</h2>
+            <p style="margin:0;color:var(--text-secondary,#556275);">${escapeHtml(t("shutdown.desc"))}</p>
           </div>
         </div>`;
     } catch (err) {
@@ -283,11 +311,11 @@
         } else if (job.status === "error") {
           clearInterval(timer);
           refreshSystem();
-          onError(job.error || "任务执行失败");
+          onError(job.error || t("common.job_failed"));
         } else if (job.status === "cancelled") {
           clearInterval(timer);
           refreshSystem();
-          onError(job.error || "任务已取消", { cancelled: true });
+          onError(job.error || t("common.job_cancelled"), { cancelled: true });
         }
       } catch (err) {
         clearInterval(timer);
@@ -300,11 +328,39 @@
   // Tab 1: Encode & Explore
   // ---------------------------------------------------------------------------
 
+  function renderInspectResult(res) {
+    state.lastInspect = res;
+    const okCount = res.items.filter((x) => x.eligible).length;
+    $("inspect-summary").textContent = t("encode.inspect_summary", {
+      inspected: res.inspected,
+      total: res.total_received,
+      ok: okCount,
+    });
+    $("inspect-grid").innerHTML = res.items
+      .map((item) => {
+        const badgeCls = item.eligible ? "badge-ok" : "badge-err";
+        const svgHtml = item.svg || `<span class="muted-text">${escapeHtml(t("common.cannot_draw"))}</span>`;
+        const meta =
+          item.mw !== null
+            ? t("encode.inspect_meta", { mw: item.mw, atoms: item.atoms_with_h })
+            : t("encode.invalid_smiles");
+        return `
+          <div class="mol-card">
+            <div class="mol-svg-box">${svgHtml}</div>
+            <div class="mol-title" title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</div>
+            <div class="mol-meta">${escapeHtml(meta)}</div>
+            <div><span class="badge ${badgeCls}">${escapeHtml(tx(item.reason))}</span></div>
+          </div>`;
+      })
+      .join("");
+  }
+
   async function runInspect() {
     const { smiles, names } = parseSmilesLines($("encode-smiles-input").value);
     if (!smiles.length) {
-      $("inspect-summary").textContent = "等待输入 SMILES…";
-      $("inspect-grid").innerHTML = `<div class="empty-state">在上方输入 SMILES 或点击「载入示例」，将自动渲染 2D 结构并校验分子量 (100~1000 Da)、原子数 (≤100) 与 MMFF94 力场兼容性。</div>`;
+      state.lastInspect = null;
+      $("inspect-summary").textContent = t("encode.inspect_waiting");
+      $("inspect-grid").innerHTML = `<div class="empty-state">${escapeHtml(t("encode.inspect_empty"))}</div>`;
       return;
     }
     try {
@@ -313,24 +369,9 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ smiles, names }),
       });
-      const okCount = res.items.filter((x) => x.eligible).length;
-      $("inspect-summary").textContent = `预览前 ${res.inspected} / 共 ${res.total_received} 个分子 · ${okCount} 个通过 ZAO 校验`;
-      $("inspect-grid").innerHTML = res.items
-        .map((item) => {
-          const badgeCls = item.eligible ? "badge-ok" : "badge-err";
-          const svgHtml = item.svg || `<span class="muted-text">无法绘制</span>`;
-          const meta = item.mw !== null ? `MW ${item.mw} · ${item.atoms_with_h} 原子` : "无效 SMILES";
-          return `
-            <div class="mol-card">
-              <div class="mol-svg-box">${svgHtml}</div>
-              <div class="mol-title" title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</div>
-              <div class="mol-meta">${escapeHtml(meta)}</div>
-              <div><span class="badge ${badgeCls}">${escapeHtml(item.reason)}</span></div>
-            </div>`;
-        })
-        .join("");
+      renderInspectResult(res);
     } catch (err) {
-      $("inspect-summary").textContent = `校验出错: ${err.message}`;
+      $("inspect-summary").textContent = t("encode.inspect_err", { msg: err.message });
     }
   }
 
@@ -357,10 +398,11 @@
     try {
       const data = await apiJson("/api/parse-csv", { method: "POST", body: fd });
       state.encodeCsvData = data;
-      $("encode-csv-info").textContent = `已读取 ${file.name} (${data.row_count} 行)`;
+      state.lastEncodeCsvInfo = { fileName: file.name, rowCount: data.row_count };
+      $("encode-csv-info").textContent = t("encode.csv_loaded", { name: file.name, rows: data.row_count });
       $("encode-csv-smiles-col").innerHTML = data.columns.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
       $("encode-csv-smiles-col").value = data.smiles_col;
-      const nameOpts = [`<option value="">(自动编号)</option>`].concat(
+      const nameOpts = [`<option value="">${escapeHtml(t("encode.auto_number"))}</option>`].concat(
         data.columns.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`)
       );
       $("encode-csv-name-col").innerHTML = nameOpts.join("");
@@ -388,23 +430,24 @@
       .filter(Boolean);
     $("encode-smiles-input").value = lines.join("\n");
     runInspect();
-    showToast(`已导入 ${lines.length} 个分子`);
+    showToast(t("encode.toast_imported", { n: lines.length }));
   });
 
   $("btn-run-encode").addEventListener("click", async () => {
     const { smiles, names } = parseSmilesLines($("encode-smiles-input").value);
     if (!smiles.length) {
-      showToast("请先输入至少一个 SMILES", "error");
+      showToast(t("encode.toast_no_smiles"), "error");
       return;
     }
 
     const btn = $("btn-run-encode");
     btn.disabled = true;
+    state.lastEncodeStatus = "running";
     $("encode-progress-card").classList.remove("hidden");
     $("encode-results").classList.add("hidden");
     $("encode-status-badge").className = "badge badge-running";
-    $("encode-status-badge").textContent = "运行中";
-    $("encode-log-box").textContent = "正在提交编码任务…";
+    $("encode-status-badge").textContent = t("common.running");
+    $("encode-log-box").textContent = t("encode.submitting");
 
     try {
       const { job_id } = await apiJson("/api/encode", {
@@ -427,22 +470,25 @@
         $("encode-log-box"),
         (res) => {
           btn.disabled = false;
+          state.lastEncodeStatus = "done";
           $("encode-status-badge").className = "badge badge-ok";
-          $("encode-status-badge").textContent = "已完成";
+          $("encode-status-badge").textContent = t("common.done");
           renderEncodeResults(res);
-          showToast(`编码完成：成功 ${res.valid_count}/${res.total_count} 个分子`);
+          showToast(t("encode.toast_done", { valid: res.valid_count, total: res.total_count }));
         },
         (errMsg) => {
           btn.disabled = false;
+          state.lastEncodeStatus = "error";
           $("encode-status-badge").className = "badge badge-err";
-          $("encode-status-badge").textContent = "失败";
+          $("encode-status-badge").textContent = t("common.failed");
           showToast(errMsg, "error");
         }
       );
     } catch (err) {
       btn.disabled = false;
+      state.lastEncodeStatus = "error";
       $("encode-status-badge").className = "badge badge-err";
-      $("encode-status-badge").textContent = "失败";
+      $("encode-status-badge").textContent = t("common.failed");
       showToast(err.message, "error");
     }
   });
@@ -463,7 +509,7 @@
 
     $("encode-result-tbody").innerHTML = res.rows
       .map((r) => {
-        const st = r.ok ? `<span class="badge badge-ok">成功</span>` : `<span class="badge badge-err">NaN</span>`;
+        const st = r.ok ? `<span class="badge badge-ok">${escapeHtml(t("common.success"))}</span>` : `<span class="badge badge-err">NaN</span>`;
         const prev = r.preview.length ? r.preview.join(", ") : "-";
         return `<tr>
           <td>${r.index + 1}</td>
@@ -483,7 +529,7 @@
     const mat = cosine?.matrix || [];
     const n = names.length;
     if (!n) {
-      wrap.innerHTML = `<div class="muted-text">有效分子不足，无法绘制相似度矩阵</div>`;
+      wrap.innerHTML = `<div class="muted-text">${escapeHtml(t("encode.heatmap_empty"))}</div>`;
       return;
     }
     const padLeft = 82;
@@ -519,7 +565,7 @@
     const wrap = $("pca-svg-wrap");
     const pts = pca?.points || [];
     if (!pts.length) {
-      wrap.innerHTML = `<div class="muted-text">有效分子不足，无法绘制 PCA</div>`;
+      wrap.innerHTML = `<div class="muted-text">${escapeHtml(t("encode.pca_empty"))}</div>`;
       return;
     }
     const w = 440;
@@ -591,8 +637,9 @@
     $("tr-model-name").value = "esol_solubility_model";
     $("tr-cv").value = "5";
     $("train-csv-mapper").classList.add("hidden");
-    $("train-dataset-status").textContent = `已载入 ESOL 水溶性示例：${rows.length} 个分子 (目标: logS)`;
-    showToast("已载入 24 个分子的 ESOL 水溶性示例数据集");
+    state.lastTrainDatasetInfo = { mode: "esol", count: rows.length };
+    $("train-dataset-status").textContent = t("train.esol_loaded", { n: rows.length });
+    showToast(t("train.esol_toast"));
   });
 
   $("train-file-input").addEventListener("change", async (e) => {
@@ -610,7 +657,8 @@
         $("train-target-col").value = data.target_candidates[0];
       }
       $("train-csv-mapper").classList.remove("hidden");
-      $("train-dataset-status").textContent = `已读取 ${file.name} (${data.row_count} 行)，请选择列`;
+      state.lastTrainDatasetInfo = { mode: "csv_loaded", fileName: file.name, rowCount: data.row_count };
+      $("train-dataset-status").textContent = t("train.csv_loaded", { name: file.name, rows: data.row_count });
     } catch (err) {
       showToast(err.message, "error");
     } finally {
@@ -640,22 +688,24 @@
       }
     });
     state.trainDataset = { smiles, y, names: smiles.map((_, i) => `Row_${i + 1}`) };
-    $("train-dataset-status").textContent = `已就绪：${smiles.length} 条有效样本 (${sCol} → ${tCol})`;
-    showToast(`训练数据已就绪：${smiles.length} 条`);
+    state.lastTrainDatasetInfo = { mode: "ready", count: smiles.length, sCol, tCol };
+    $("train-dataset-status").textContent = t("train.data_ready", { n: smiles.length, sCol, tCol });
+    showToast(t("train.data_ready_toast", { n: smiles.length }));
   });
 
   $("btn-run-train").addEventListener("click", async () => {
     if (!state.trainDataset || !state.trainDataset.smiles.length) {
-      showToast("请先载入 ESOL 示例或导入训练 CSV", "error");
+      showToast(t("train.toast_need_data"), "error");
       return;
     }
     const btn = $("btn-run-train");
     btn.disabled = true;
+    state.lastTrainStatus = "running";
     $("train-progress-wrap").classList.remove("hidden");
     $("train-results").classList.add("hidden");
     $("train-status-badge").className = "badge badge-running";
-    $("train-status-badge").textContent = "训练中";
-    $("train-log-box").textContent = "正在启动骨架交叉验证与 Optuna 调参…";
+    $("train-status-badge").textContent = t("train.status_training");
+    $("train-log-box").textContent = t("train.log_start");
 
     try {
       const { job_id } = await apiJson("/api/train", {
@@ -683,30 +733,34 @@
         $("train-log-box"),
         (res) => {
           btn.disabled = false;
+          state.lastTrainStatus = "done";
           $("train-status-badge").className = "badge badge-ok";
-          $("train-status-badge").textContent = "训练完成";
+          $("train-status-badge").textContent = t("train.status_done");
           renderTrainResults(res);
-          showToast(`模型 ${res.model_name} 训练并保存成功`);
+          showToast(t("train.toast_saved", { name: res.model_name }));
         },
         (errMsg) => {
           btn.disabled = false;
+          state.lastTrainStatus = "error";
           $("train-status-badge").className = "badge badge-err";
-          $("train-status-badge").textContent = "失败";
+          $("train-status-badge").textContent = t("common.failed");
           showToast(errMsg, "error");
         }
       );
     } catch (err) {
       btn.disabled = false;
+      state.lastTrainStatus = "error";
       $("train-status-badge").className = "badge badge-err";
-      $("train-status-badge").textContent = "失败";
+      $("train-status-badge").textContent = t("common.failed");
       showToast(err.message, "error");
     }
   });
 
   function renderTrainResults(res) {
+    state.lastTrainResult = res;
     $("train-results").classList.remove("hidden");
     const metricItems = [
-      `<div class="metric-box"><span class="metric-label">耗时</span><strong>${res.elapsed_sec}s</strong></div>`,
+      `<div class="metric-box"><span class="metric-label">${escapeHtml(t("train.metric_elapsed"))}</span><strong>${res.elapsed_sec}s</strong></div>`,
       `<div class="metric-box"><span class="metric-label">CV (SVM / LGB)</span><strong>${res.cv_scores?.kernel ?? "-"} / ${res.cv_scores?.trees ?? "-"}</strong></div>`,
     ];
     Object.entries(res.metrics || {}).forEach(([k, v]) => {
@@ -714,8 +768,11 @@
     });
     $("train-metrics-strip").innerHTML = metricItems.join("");
 
-    const blockLines = Object.entries(res.blocks || {}).map(
-      ([learner, list]) => `<strong>${escapeHtml(learner)}</strong> 选定特征块: ${list.map((b) => `<code>${escapeHtml(b)}</code>`).join(" ")}`
+    const blockLines = Object.entries(res.blocks || {}).map(([learner, list]) =>
+      t("train.blocks_selected", {
+        learner: escapeHtml(learner),
+        blocks: list.map((b) => `<code>${escapeHtml(b)}</code>`).join(" "),
+      })
     );
     $("train-blocks-wrap").innerHTML = blockLines.join("<br>");
 
@@ -735,7 +792,7 @@
       const dots = pts
         .map(
           (p) =>
-            `<circle cx="${mx(p.actual).toFixed(1)}" cy="${my(p.predicted).toFixed(1)}" r="4.5" class="chart-dot soft"><title>实测=${p.actual.toFixed(2)}, 预测=${p.predicted.toFixed(2)}</title></circle>`
+            `<circle cx="${mx(p.actual).toFixed(1)}" cy="${my(p.predicted).toFixed(1)}" r="4.5" class="chart-dot soft"><title>${escapeHtml(t("train.parity_tip", { actual: p.actual.toFixed(2), pred: p.predicted.toFixed(2) }))}</title></circle>`
         )
         .join("");
 
@@ -743,31 +800,48 @@
         <svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
           <rect x="${pad}" y="${pad}" width="${w - pad * 2}" height="${h - pad * 2}" rx="10" class="chart-frame"></rect>
           <line x1="${pad}" y1="${h - pad}" x2="${w - pad}" y2="${pad}" class="chart-guide" stroke-dasharray="4 4"></line>
-          <text x="${w / 2}" y="${h - 10}" text-anchor="middle" font-size="11" class="chart-label">实测值 (Actual)</text>
-          <text x="14" y="${h / 2}" text-anchor="middle" transform="rotate(-90 14 ${h / 2})" font-size="11" class="chart-label">预测值 (Predicted)</text>
+          <text x="${w / 2}" y="${h - 10}" text-anchor="middle" font-size="11" class="chart-label">${escapeHtml(t("train.parity_x"))}</text>
+          <text x="14" y="${h / 2}" text-anchor="middle" transform="rotate(-90 14 ${h / 2})" font-size="11" class="chart-label">${escapeHtml(t("train.parity_y"))}</text>
           ${dots}
         </svg>`;
     } else {
-      wrap.innerHTML = `<div class="muted-text">分类模型训练完成，可在右侧面板直接预测新分子。</div>`;
+      wrap.innerHTML = `<div class="muted-text">${escapeHtml(t("train.clf_done"))}</div>`;
     }
+  }
+
+  function renderPredictResults(res) {
+    state.lastPredictResult = res;
+    $("pred-results").classList.remove("hidden");
+    $("dl-pred-csv").href = `/api/download/outputs/${encodeURIComponent(res.output_csv_name)}`;
+    $("dl-pred-csv").classList.remove("hidden");
+    $("pred-result-tbody").innerHTML = res.rows
+      .map(
+        (r) => `<tr>
+          <td>${r.index + 1}</td>
+          <td>${escapeHtml(r.name)}</td>
+          <td class="mono-cell">${escapeHtml(r.smiles)}</td>
+          <td class="mono-cell"><strong>${r.prediction === null ? "NaN" : escapeHtml(r.prediction)}</strong></td>
+        </tr>`
+      )
+      .join("");
   }
 
   $("btn-run-predict").addEventListener("click", async () => {
     const modelName = $("pred-model-select").value;
     if (!modelName) {
-      showToast("请先选择或训练一个模型", "error");
+      showToast(t("predict.toast_need_model"), "error");
       return;
     }
     const { smiles, names } = parseSmilesLines($("pred-smiles-input").value);
     if (!smiles.length) {
-      showToast("请输入待预测的 SMILES", "error");
+      showToast(t("predict.toast_need_smiles"), "error");
       return;
     }
     const btn = $("btn-run-predict");
     btn.disabled = true;
     $("pred-progress-wrap").classList.remove("hidden");
     $("pred-results").classList.add("hidden");
-    $("pred-log-box").textContent = "正在加载模型并计算预测结果…";
+    $("pred-log-box").textContent = t("predict.log_loading");
 
     try {
       const { job_id } = await apiJson("/api/predict", {
@@ -781,20 +855,8 @@
         $("pred-log-box"),
         (res) => {
           btn.disabled = false;
-          $("pred-results").classList.remove("hidden");
-          $("dl-pred-csv").href = `/api/download/outputs/${encodeURIComponent(res.output_csv_name)}`;
-          $("dl-pred-csv").classList.remove("hidden");
-          $("pred-result-tbody").innerHTML = res.rows
-            .map(
-              (r) => `<tr>
-                <td>${r.index + 1}</td>
-                <td>${escapeHtml(r.name)}</td>
-                <td class="mono-cell">${escapeHtml(r.smiles)}</td>
-                <td class="mono-cell"><strong>${r.prediction === null ? "NaN" : escapeHtml(r.prediction)}</strong></td>
-              </tr>`
-            )
-            .join("");
-          showToast(`预测完成，耗时 ${res.elapsed_sec}s`);
+          renderPredictResults(res);
+          showToast(t("predict.toast_done", { sec: res.elapsed_sec }));
         },
         (errMsg) => {
           btn.disabled = false;
@@ -811,9 +873,14 @@
   // Tab 3: Scaffold Split
   // ---------------------------------------------------------------------------
 
+  function updateScaffoldParamLabel() {
+    const isKfold = $("scaf-mode").value === "kfold";
+    $("scaf-param-label").textContent = isKfold ? t("scaffold.param_folds") : t("scaffold.param_ratio");
+  }
+
   $("scaf-mode").addEventListener("change", () => {
     const isKfold = $("scaf-mode").value === "kfold";
-    $("scaf-param-label").textContent = isKfold ? "折数" : "测试集比例";
+    updateScaffoldParamLabel();
     if (isKfold) {
       $("scaf-param").min = "2";
       $("scaf-param").max = "20";
@@ -832,13 +899,45 @@
     $("scaffold-smiles-input").value = state.presets.scaffold_preset
       .map((x) => `${x.name},${x.smiles}`)
       .join("\n");
-    showToast("已载入 12 个骨架对照分子");
+    showToast(t("scaffold.preset_toast"));
   });
+
+  function renderScaffoldResults(res) {
+    state.lastScaffoldResult = res;
+    $("scaffold-results").classList.remove("hidden");
+    $("scaf-stat-total").textContent = String(res.total_molecules);
+    $("scaf-stat-unique").textContent = String(res.unique_scaffolds);
+    $("scaf-stat-max").textContent = t("scaffold.max_val", { cnt: res.max_cluster_count, pct: res.max_cluster_pct });
+    $("dl-scaf-csv").href = `/api/download/outputs/${encodeURIComponent(res.output_csv_name)}`;
+
+    $("scaffold-svg-grid").innerHTML = res.top_scaffolds
+      .map(
+        (s) => `
+        <div class="mol-card">
+          <div class="mol-svg-box">${s.svg || `<span class="muted-text">${escapeHtml(t("scaffold.acyclic"))}</span>`}</div>
+          <div class="mol-title" title="${escapeHtml(tx(s.label))}">${escapeHtml(tx(s.label))}</div>
+          <div class="mol-meta">${escapeHtml(t("scaffold.mol_count", { cnt: s.count }))}</div>
+        </div>`
+      )
+      .join("");
+
+    $("scaffold-result-tbody").innerHTML = res.rows
+      .map(
+        (r) => `<tr>
+          <td>${r.index + 1}</td>
+          <td>${escapeHtml(r.name)}</td>
+          <td class="mono-cell">${escapeHtml(r.smiles)}</td>
+          <td class="mono-cell">${escapeHtml(tx(r.scaffold))}</td>
+          <td><span class="badge badge-ok">${escapeHtml(r.split)}</span></td>
+        </tr>`
+      )
+      .join("");
+  }
 
   $("btn-run-scaffold").addEventListener("click", async () => {
     const { smiles, names } = parseSmilesLines($("scaffold-smiles-input").value);
     if (!smiles.length) {
-      showToast("请先输入 SMILES 列表", "error");
+      showToast(t("scaffold.toast_no_smiles"), "error");
       return;
     }
     const mode = $("scaf-mode").value;
@@ -856,34 +955,7 @@
           test_size: mode === "shuffle" ? paramVal : 0.2,
         }),
       });
-      $("scaffold-results").classList.remove("hidden");
-      $("scaf-stat-total").textContent = String(res.total_molecules);
-      $("scaf-stat-unique").textContent = String(res.unique_scaffolds);
-      $("scaf-stat-max").textContent = `${res.max_cluster_count} 个 (${res.max_cluster_pct}%)`;
-      $("dl-scaf-csv").href = `/api/download/outputs/${encodeURIComponent(res.output_csv_name)}`;
-
-      $("scaffold-svg-grid").innerHTML = res.top_scaffolds
-        .map(
-          (s) => `
-          <div class="mol-card">
-            <div class="mol-svg-box">${s.svg || `<span class="muted-text">无环结构</span>`}</div>
-            <div class="mol-title" title="${escapeHtml(s.label)}">${escapeHtml(s.label)}</div>
-            <div class="mol-meta">包含分子数: ${s.count}</div>
-          </div>`
-        )
-        .join("");
-
-      $("scaffold-result-tbody").innerHTML = res.rows
-        .map(
-          (r) => `<tr>
-            <td>${r.index + 1}</td>
-            <td>${escapeHtml(r.name)}</td>
-            <td class="mono-cell">${escapeHtml(r.smiles)}</td>
-            <td class="mono-cell">${escapeHtml(r.scaffold)}</td>
-            <td><span class="badge badge-ok">${escapeHtml(r.split)}</span></td>
-          </tr>`
-        )
-        .join("");
+      renderScaffoldResults(res);
       refreshSystem();
     } catch (err) {
       showToast(err.message, "error");
@@ -928,20 +1000,20 @@
 
   function renderEgmofStatus(status) {
     state.egmofStatus = status;
-    $("egmof-catalog-pill").textContent = `内置 ${status.catalog_organic_count ?? 0} 个 EGMOF 有机单元目录`;
+    $("egmof-catalog-pill").textContent = t("egmof.catalog_pill", { count: status.catalog_organic_count ?? 0 });
 
     $("egmof-pill-bin").textContent = status.binary_found
-      ? `egmof-rs: 已就绪 (${status.binary_version || "CLI"})`
-      : "egmof-rs: 未检测到";
+      ? t("egmof.bin_ready", { ver: status.binary_version || "CLI" })
+      : t("egmof.bin_missing");
     $("egmof-pill-models").textContent = status.models_ready
-      ? `ONNX 模型: 就绪${status.has_rf_model ? " (+RF)" : ""}`
-      : `ONNX 模型: 缺失 (${(status.missing_model_files || []).length} 项)`;
+      ? t("egmof.models_ready", { rf: status.has_rf_model ? " (+RF)" : "" })
+      : t("egmof.models_missing", { n: (status.missing_model_files || []).length });
     $("egmof-pill-selfies").textContent = status.selfies_installed
-      ? "SELFIES 解码: 已安装"
-      : "SELFIES 解码: 未安装";
+      ? t("egmof.selfies_ok")
+      : t("egmof.selfies_no");
     $("egmof-pill-cif").textContent = status.cif_builder_ready
-      ? "CIF 组装环境: 已就绪"
-      : "CIF 组装环境: 可选未配置";
+      ? t("egmof.cif_ok")
+      : t("egmof.cif_no");
 
     const cfg = status.config || {};
     $("cfg-egmof-bin").value = cfg.egmof_rs_bin || status.binary_path || "";
@@ -957,14 +1029,10 @@
 
     $("btn-run-egmof-gen").disabled = !(status.binary_found && status.models_ready);
     $("btn-run-egmof-gen").title =
-      status.binary_found && status.models_ready
-        ? "调用 egmof-rs 子进程进行条件生成"
-        : "需先配置 egmof-rs 可执行文件与 ONNX models 目录（仍可使用右侧示例或导入 CSV 提取配体）";
+      status.binary_found && status.models_ready ? t("egmof.gen_title_ok") : t("egmof.gen_title_no");
 
     $("btn-egmof-build-cif").disabled = !status.cif_builder_ready;
-    $("btn-egmof-build-cif").title = status.cif_builder_ready
-      ? "在隔离 EGMOF Python 环境中调用 PORMAKE 生成 .cif"
-      : "需先在上方配置独立的 EGMOF 仓库与 Python 环境";
+    $("btn-egmof-build-cif").title = status.cif_builder_ready ? t("egmof.cif_title_ok") : t("egmof.cif_title_no");
   }
 
   async function refreshEgmofStatus() {
@@ -978,7 +1046,7 @@
 
   $("btn-egmof-refresh").addEventListener("click", async () => {
     await refreshEgmofStatus();
-    showToast("已刷新 EGMOF 引擎状态");
+    showToast(t("egmof.toast_refreshed"));
   });
 
   $("btn-save-egmof-config").addEventListener("click", async () => {
@@ -994,7 +1062,7 @@
         }),
       });
       renderEgmofStatus(status);
-      showToast("EGMOF 路径配置已保存并重新检测");
+      showToast(t("egmof.toast_saved"));
     } catch (err) {
       showToast(err.message, "error");
     }
@@ -1002,6 +1070,7 @@
 
   function renderEgmofMofs(mofs, metrics = null, mofCsvName = null) {
     state.egmofMofs = mofs || [];
+    state.lastEgmofMetrics = metrics;
     state.egmofMofCsvName = mofCsvName;
     if (!state.egmofMofs.length) {
       $("egmof-mof-results").classList.add("hidden");
@@ -1010,16 +1079,16 @@
     $("egmof-mof-results").classList.remove("hidden");
 
     const metricBoxes = [
-      `<div class="metric-box"><span class="metric-label">候选 MOF 数</span><strong>${state.egmofMofs.length}</strong></div>`,
+      `<div class="metric-box"><span class="metric-label">${escapeHtml(t("egmof.metric_mofs"))}</span><strong>${state.egmofMofs.length}</strong></div>`,
     ];
     if (metrics && metrics.total_gen_sec !== undefined) {
-      metricBoxes.push(`<div class="metric-box"><span class="metric-label">生成总耗时</span><strong>${metrics.total_gen_sec}s</strong></div>`);
+      metricBoxes.push(`<div class="metric-box"><span class="metric-label">${escapeHtml(t("egmof.metric_gen_sec"))}</span><strong>${metrics.total_gen_sec}s</strong></div>`);
     }
     if (metrics && metrics.passed !== undefined) {
-      metricBoxes.push(`<div class="metric-box"><span class="metric-label">通过 WMSE</span><strong>${metrics.passed} / ${metrics.total}</strong></div>`);
+      metricBoxes.push(`<div class="metric-box"><span class="metric-label">${escapeHtml(t("egmof.metric_wmse"))}</span><strong>${metrics.passed} / ${metrics.total}</strong></div>`);
     }
     if (metrics && metrics.pred_mean !== undefined) {
-      metricBoxes.push(`<div class="metric-box"><span class="metric-label">预测均值</span><strong>${metrics.pred_mean} ± ${metrics.pred_std}</strong></div>`);
+      metricBoxes.push(`<div class="metric-box"><span class="metric-label">${escapeHtml(t("egmof.metric_pred_mean"))}</span><strong>${metrics.pred_mean} ± ${metrics.pred_std}</strong></div>`);
     }
     $("egmof-mof-metrics").innerHTML = metricBoxes.join("");
 
@@ -1062,7 +1131,7 @@
 
     if (!linkers.length) {
       if ((data.errors || []).length) {
-        showToast(`配体提取遇到 ${data.errors.length} 个错误: ${data.errors[0].error}`, "error");
+        showToast(t("egmof.toast_extract_err", { n: data.errors.length, err: tx(data.errors[0].error) }), "error");
       }
       return;
     }
@@ -1082,11 +1151,11 @@
     // Carboxylate caps are only exact for carboxylate metal nodes (see egmof_bridge.assess_cap_confidence).
     const capConfidenceBadge = (item) => {
       if (item.cap_confidence === "high") {
-        return `<span class="badge badge-ok" title="至少一个母体 MOF 使用纯羧酸根金属节点">封端可信</span>`;
+        return `<span class="badge badge-ok" title="${escapeHtml(t("egmof.cap_high_title"))}">${escapeHtml(t("egmof.cap_high"))}</span>`;
       }
       if (item.cap_confidence === "low" || item.cap_confidence === "unknown") {
-        const label = item.cap_confidence === "low" ? "封端近似" : "节点未知";
-        return `<span class="badge badge-warn" title="${escapeHtml(item.cap_note || "")}">${label}</span>`;
+        const label = item.cap_confidence === "low" ? t("egmof.cap_low") : t("egmof.cap_unknown");
+        return `<span class="badge badge-warn" title="${escapeHtml(tx(item.cap_note || ""))}">${escapeHtml(label)}</span>`;
       }
       return "";
     };
@@ -1094,13 +1163,13 @@
     $("egmof-linker-grid").innerHTML = linkers
       .map((item) => {
         const insp = item.inspection || {};
-        const svgHtml = insp.svg || `<span class="muted-text">无法绘制</span>`;
+        const svgHtml = insp.svg || `<span class="muted-text">${escapeHtml(t("common.cannot_draw"))}</span>`;
         const srcBadge = item.is_novel
-          ? `<span class="badge badge-info">全新 SELFIES</span>`
-          : `<span class="badge badge-running">已知单元</span>`;
+          ? `<span class="badge badge-info">${escapeHtml(t("egmof.badge_novel"))}</span>`
+          : `<span class="badge badge-running">${escapeHtml(t("egmof.badge_known"))}</span>`;
         const zaoBadge = insp.eligible
-          ? `<span class="badge badge-ok">ZAO 可编码</span>`
-          : `<span class="badge badge-warn">${escapeHtml(insp.reason || "未校验")}</span>`;
+          ? `<span class="badge badge-ok">${escapeHtml(t("egmof.badge_zao_ok"))}</span>`
+          : `<span class="badge badge-warn">${escapeHtml(tx(insp.reason || "") || t("egmof.badge_unverified"))}</span>`;
         const metaParts = [`CN=${item.cn}`, `${item.caps_applied || ""}`];
         if (insp.mw !== null && insp.mw !== undefined) metaParts.push(`MW ${insp.mw}`);
         const wmseTxt = item.best_wmse !== null && item.best_wmse !== undefined ? `WMSE ${item.best_wmse.toFixed(3)}` : "";
@@ -1118,13 +1187,20 @@
     $("egmof-linker-tbody").innerHTML = linkers
       .map((item) => {
         const insp = item.inspection || {};
-        const srcLabel = item.is_novel ? `<span class="badge badge-info">全新 SELFIES</span>` : `<span class="badge badge-running">已知单元</span>`;
+        const srcLabel = item.is_novel
+          ? `<span class="badge badge-info">${escapeHtml(t("egmof.badge_novel"))}</span>`
+          : `<span class="badge badge-running">${escapeHtml(t("egmof.badge_known"))}</span>`;
         const zaoLabel = insp.eligible
-          ? `<span class="badge badge-ok">通过 (${insp.mw ?? "-"} Da)</span>`
-          : `<span class="badge badge-warn">${escapeHtml(insp.reason || "未通过")}</span>`;
+          ? `<span class="badge badge-ok">${escapeHtml(t("egmof.badge_pass_mw", { mw: insp.mw ?? "-" }))}</span>`
+          : `<span class="badge badge-warn">${escapeHtml(tx(insp.reason || "") || t("egmof.badge_fail"))}</span>`;
         const topSrc = (item.source_mofs || [])[0];
         const provTxt = topSrc
-          ? `${item.mof_count} 个 MOF (例: ${topSrc.filename}${topSrc.wmse !== null ? `, WMSE=${topSrc.wmse.toFixed(3)}` : ""}${topSrc.pred_value !== null ? `, pred=${topSrc.pred_value.toFixed(2)}` : ""})`
+          ? t("egmof.prov_fmt", {
+              cnt: item.mof_count,
+              fn: topSrc.filename,
+              wmse: topSrc.wmse !== null ? `, WMSE=${topSrc.wmse.toFixed(3)}` : "",
+              pred: topSrc.pred_value !== null ? `, pred=${topSrc.pred_value.toFixed(2)}` : "",
+            })
           : "-";
         return `<tr>
           <td>${item.index + 1}</td>
@@ -1143,7 +1219,7 @@
   async function runExtractLinkers(metrics = null, mofCsvName = null) {
     const mofs = parseMofTextarea($("egmof-mof-input").value);
     if (!mofs.length) {
-      showToast("请先载入示例 MOF、导入 CSV 或输入 MOF 序列", "error");
+      showToast(t("egmof.toast_need_mofs"), "error");
       return;
     }
     try {
@@ -1160,7 +1236,10 @@
       renderEgmofExtraction(data, metrics, mofCsvName);
       refreshSystem();
       showToast(
-        `提取完成：${data.summary.unique_linkers} 个独特有机配体（${data.summary.zao_eligible_count} 个通过 ZAO 校验）`
+        t("egmof.toast_extracted", {
+          unique: data.summary.unique_linkers,
+          eligible: data.summary.zao_eligible_count,
+        })
       );
     } catch (err) {
       showToast(err.message, "error");
@@ -1241,10 +1320,11 @@
   $("btn-run-egmof-gen").addEventListener("click", async () => {
     const btn = $("btn-run-egmof-gen");
     btn.disabled = true;
+    state.lastEgmofGenStatus = "running";
     $("egmof-gen-progress-wrap").classList.remove("hidden");
     $("egmof-gen-status-badge").className = "badge badge-running";
-    $("egmof-gen-status-badge").textContent = "运行中";
-    $("egmof-gen-log-box").textContent = "正在准备启动 egmof-rs…";
+    $("egmof-gen-status-badge").textContent = t("common.running");
+    $("egmof-gen-log-box").textContent = t("egmof.gen_log_prep");
     $("dl-egmof-cif-zip").classList.add("hidden");
 
     try {
@@ -1273,25 +1353,33 @@
         (res) => {
           setEgmofCancelVisible("gen", null);
           btn.disabled = false;
+          state.lastEgmofGenStatus = "done";
           $("egmof-gen-status-badge").className = "badge badge-ok";
-          $("egmof-gen-status-badge").textContent = "已完成";
+          $("egmof-gen-status-badge").textContent = t("common.done");
           $("egmof-mof-input").value = formatMofTextarea(res.raw_mofs || []);
           renderEgmofExtraction(res, res.metrics || null, res.mof_csv_name || null);
-          showToast(`egmof-rs 生成完成：有效 MOF ${res.mofs_count} 个，提取配体 ${res.summary?.unique_linkers ?? 0} 个`);
+          showToast(
+            t("egmof.toast_gen_done", {
+              mofs: res.mofs_count,
+              linkers: res.summary?.unique_linkers ?? 0,
+            })
+          );
         },
         (errMsg, info) => {
           setEgmofCancelVisible("gen", null);
           btn.disabled = false;
           const cancelled = Boolean(info && info.cancelled);
+          state.lastEgmofGenStatus = cancelled ? "cancelled" : "error";
           $("egmof-gen-status-badge").className = cancelled ? "badge badge-warn" : "badge badge-err";
-          $("egmof-gen-status-badge").textContent = cancelled ? "已取消" : "失败";
+          $("egmof-gen-status-badge").textContent = cancelled ? t("common.cancelled") : t("common.failed");
           showToast(errMsg, cancelled ? "info" : "error");
         }
       );
     } catch (err) {
       btn.disabled = false;
+      state.lastEgmofGenStatus = "error";
       $("egmof-gen-status-badge").className = "badge badge-err";
-      $("egmof-gen-status-badge").textContent = "失败";
+      $("egmof-gen-status-badge").textContent = t("common.failed");
       showToast(err.message, "error");
     }
   });
@@ -1301,14 +1389,14 @@
       (cb) => cb.getAttribute("data-filename")
     ).filter(Boolean);
     if (!selected.length) {
-      showToast("请先勾选至少一个要组装 .cif 的 MOF", "error");
+      showToast(t("egmof.toast_need_cif_sel"), "error");
       return;
     }
 
     const btn = $("btn-egmof-build-cif");
     btn.disabled = true;
     $("egmof-cif-progress-wrap").classList.remove("hidden");
-    $("egmof-cif-log-box").textContent = `正在隔离环境中组装 ${selected.length} 个 MOF 晶体…`;
+    $("egmof-cif-log-box").textContent = t("egmof.cif_log_start", { n: selected.length });
     $("dl-egmof-cif-zip").classList.add("hidden");
 
     try {
@@ -1331,7 +1419,7 @@
           btn.disabled = false;
           $("dl-egmof-cif-zip").href = `/api/download/outputs/${encodeURIComponent(res.zip_filename)}`;
           $("dl-egmof-cif-zip").classList.remove("hidden");
-          showToast(`CIF 组装完成：成功 ${res.success_count}/${res.requested_count}`);
+          showToast(t("egmof.toast_cif_done", { ok: res.success_count, req: res.requested_count }));
         },
         (errMsg, info) => {
           setEgmofCancelVisible("cif", null);
@@ -1348,7 +1436,7 @@
   function sendLinkersToZao(targetMode) {
     const linkers = state.egmofExtracted?.linkers || [];
     if (!linkers.length) {
-      showToast("请先提取有机配体后再发送至 ZAO", "error");
+      showToast(t("egmof.toast_need_extract"), "error");
       return;
     }
     const onlyEligible = $("egmof-only-eligible").checked;
@@ -1356,7 +1444,7 @@
       ? linkers.filter((item) => item.inspection?.eligible)
       : linkers;
     if (!filtered.length) {
-      showToast("当前没有通过 ZAO 校验的配体（可取消勾选过滤后尝试）", "error");
+      showToast(t("egmof.toast_none_eligible"), "error");
       return;
     }
     const lines = filtered.map((item) => `${item.linker_id},${item.capped_smiles}`).join("\n");
@@ -1367,15 +1455,15 @@
       $("enc-prefix").value = "egmof_linkers_zao";
       activateTab("tab-btn-encode");
       runInspect();
-      showToast(`已将 ${filtered.length} 个配体送入「分子编码与分析」`);
+      showToast(t("egmof.toast_sent_encode", { n: filtered.length }));
     } else if (targetMode === "predict") {
       $("pred-smiles-input").value = lines;
       activateTab("tab-btn-train");
-      showToast(`已将 ${filtered.length} 个配体送入「性质预测建模」，请选择模型后点击开始预测`);
+      showToast(t("egmof.toast_sent_predict", { n: filtered.length }));
     } else if (targetMode === "scaffold") {
       $("scaffold-smiles-input").value = lines;
       activateTab("tab-btn-scaffold");
-      showToast(`已将 ${filtered.length} 个配体送入「骨架划分工具」`);
+      showToast(t("egmof.toast_sent_scaffold", { n: filtered.length }));
     }
   }
 
@@ -1399,23 +1487,17 @@
 
   function libLabel(lib) {
     const n = lib.n_molecules ?? "?";
-    return lib.usable ? `${lib.stem}  ·  ${n} 个分子` : `${lib.stem}  ·  不可用：${lib.reason}`;
+    return lib.usable
+      ? t("search.lib_option_ok", { stem: lib.stem, n })
+      : t("search.lib_option_bad", { stem: lib.stem, reason: tx(lib.reason) });
   }
 
-  async function loadLibraries(selectedStem) {
-    let data;
-    try {
-      data = await apiJson("/api/libraries");
-    } catch (err) {
-      showToast(`读取表征库失败：${err.message}`, "error");
-      return;
-    }
-    state.libraries = data.libraries || [];
+  function renderLibraryDropdowns(selectedStem) {
     for (const selId of ["search-library", "cluster-library"]) {
       const sel = $(selId);
       const keep = selectedStem || sel.value;
-      if (!state.libraries.length) {
-        sel.innerHTML = `<option value="">outputs/ 中还没有编码结果，请先在「分子编码与分析」运行一次</option>`;
+      if (!state.libraries || !state.libraries.length) {
+        sel.innerHTML = `<option value="">${escapeHtml(t("search.lib_empty"))}</option>`;
         continue;
       }
       sel.innerHTML = state.libraries
@@ -1427,6 +1509,18 @@
     }
     updateLibraryMeta("search");
     updateLibraryMeta("cluster");
+  }
+
+  async function loadLibraries(selectedStem) {
+    let data;
+    try {
+      data = await apiJson("/api/libraries");
+    } catch (err) {
+      showToast(t("search.err_read_libs", { msg: err.message }), "error");
+      return;
+    }
+    state.libraries = data.libraries || [];
+    renderLibraryDropdowns(selectedStem);
     await loadLibraryMolecules();
   }
 
@@ -1434,25 +1528,36 @@
     const stem = $(`${prefix}-library`).value;
     const lib = (state.libraries || []).find((l) => l.stem === stem);
     $(`${prefix}-library-meta`).textContent = lib
-      ? `${lib.n_molecules} 分子 · ${lib.dim} 维 · ${lib.size_kb} KB · ${lib.mtime}`
+      ? t("search.lib_meta", { n: lib.n_molecules, dim: lib.dim, size: lib.size_kb, mtime: lib.mtime })
       : "";
+  }
+
+  function renderLibraryMolecules(data) {
+    state.lastLibraryMolecules = data;
+    const sel = $("search-query-index");
+    const prev = sel.value;
+    sel.innerHTML = data.molecules
+      .map(
+        (m) =>
+          `<option value="${m.index}" ${m.ok ? "" : "disabled"}>#${m.index + 1}  ${escapeHtml(m.name)}${m.ok ? "" : escapeHtml(t("search.mol_failed"))}</option>`
+      )
+      .join("");
+    if (prev && data.molecules.some((m) => String(m.index) === prev && m.ok)) {
+      sel.value = prev;
+    }
   }
 
   async function loadLibraryMolecules() {
     const stem = $("search-library").value;
     const sel = $("search-query-index");
     if (!stem) {
+      state.lastLibraryMolecules = null;
       sel.innerHTML = "";
       return;
     }
     try {
       const data = await apiJson(`/api/libraries/${encodeURIComponent(stem)}/molecules`);
-      sel.innerHTML = data.molecules
-        .map(
-          (m) =>
-            `<option value="${m.index}" ${m.ok ? "" : "disabled"}>#${m.index + 1}  ${escapeHtml(m.name)}${m.ok ? "" : "（编码失败）"}</option>`
-        )
-        .join("");
+      renderLibraryMolecules(data);
     } catch (err) {
       sel.innerHTML = `<option value="">${escapeHtml(err.message)}</option>`;
     }
@@ -1473,6 +1578,11 @@
     $("search-exclude-self").closest(".switch-row").classList.toggle("hidden", mode !== "library");
   }
 
+  function updateSearchMinScoreVal() {
+    const v = Number($("search-min-score").value);
+    $("search-min-score-val").textContent = v < 0 ? t("search.min_score_any") : `≥ ${v.toFixed(2)}`;
+  }
+
   $("search-mode-lib").addEventListener("click", () => setSearchMode("library"));
   $("search-mode-new").addEventListener("click", () => setSearchMode("new"));
   $("search-library").addEventListener("change", () => {
@@ -1482,14 +1592,13 @@
   $("cluster-library").addEventListener("change", () => updateLibraryMeta("cluster"));
   $("btn-refresh-libraries").addEventListener("click", () => loadLibraries());
 
-  $("search-min-score").addEventListener("input", (e) => {
-    const v = Number(e.target.value);
-    $("search-min-score-val").textContent = v < 0 ? "不限" : `≥ ${v.toFixed(2)}`;
-  });
+  $("search-min-score").addEventListener("input", updateSearchMinScoreVal);
 
   function hitCard(h, opts = {}) {
     const pct = Math.max(0, Math.min(1, Number(h.score))) * 100;
-    const plate = h.svg ? h.svg : `<span class="muted-text">${escapeHtml(h.smiles ? "（未渲染）" : "无结构")}</span>`;
+    const plate = h.svg
+      ? h.svg
+      : `<span class="muted-text">${escapeHtml(h.smiles ? t("search.not_rendered") : t("search.no_struct"))}</span>`;
     const bar = opts.hideScore
       ? `<div class="muted-text" style="font-size:12px;">${opts.extra || ""}</div>`
       : `<div class="sim-bar"><div class="track"><div class="fill" style="width:${pct.toFixed(1)}%"></div></div><span class="val">${fmtScore(h.score)}</span></div>`;
@@ -1504,18 +1613,19 @@
   }
 
   function renderSearchResults(res) {
+    state.lastSearchResult = res;
     $("search-results").classList.remove("hidden");
     $("search-query-strip").innerHTML = `
       <div class="paper-plate">${res.query_svg || ""}</div>
       <div>
-        <div class="eyebrow">${res.query_is_new ? "新分子查询" : "库内查询"}</div>
+        <div class="eyebrow">${escapeHtml(res.query_is_new ? t("search.query_new_tag") : t("search.query_lib_tag"))}</div>
         <div class="q-title">${escapeHtml(res.query_label)}</div>
-        <div class="muted-text" style="margin-top:4px;">在 ${escapeHtml(res.library)} 的 ${res.library_size} 个可用分子中检索，返回 ${res.returned} 条</div>
+        <div class="muted-text" style="margin-top:4px;">${escapeHtml(t("search.result_summary", { lib: res.library, size: res.library_size, returned: res.returned }))}</div>
       </div>`;
-    $("search-result-meta").textContent = res.top_score !== null ? `最高余弦相似度 ${fmtScore(res.top_score)}` : "";
+    $("search-result-meta").textContent = res.top_score !== null ? t("search.top_score", { score: fmtScore(res.top_score) }) : "";
     $("search-hit-grid").innerHTML = res.hits.length
       ? res.hits.map((h) => hitCard(h)).join("")
-      : `<div class="empty-state">没有满足条件的命中，试试降低最低相似度。</div>`;
+      : `<div class="empty-state">${escapeHtml(t("search.no_hits"))}</div>`;
     const dl = $("dl-search-csv");
     if (res.output_csv_name) {
       dl.href = `/api/download/outputs/${encodeURIComponent(res.output_csv_name)}`;
@@ -1528,7 +1638,7 @@
   $("btn-run-search").addEventListener("click", async () => {
     const library = $("search-library").value;
     if (!library) {
-      showToast("请先选择一个表征库（需要先编码过一批分子）", "error");
+      showToast(t("search.toast_no_lib"), "error");
       return;
     }
     const payload = {
@@ -1540,7 +1650,7 @@
     if (state.searchMode === "new") {
       const smi = $("search-query-smiles").value.trim();
       if (!smi) {
-        showToast("请输入查询 SMILES", "error");
+        showToast(t("search.toast_no_smi"), "error");
         return;
       }
       payload.query_smiles = smi;
@@ -1551,9 +1661,10 @@
 
     const btn = $("btn-run-search");
     btn.disabled = true;
+    state.lastSearchStatus = "running";
     $("search-progress-card").classList.remove("hidden");
     $("search-status-badge").className = "badge badge-running";
-    $("search-status-badge").textContent = "运行中";
+    $("search-status-badge").textContent = t("common.running");
     $("search-log-box").textContent = "";
     try {
       const { job_id } = await apiJson("/api/search", {
@@ -1567,21 +1678,24 @@
         $("search-log-box"),
         (res) => {
           btn.disabled = false;
+          state.lastSearchStatus = "done";
           $("search-status-badge").className = "badge badge-ok";
-          $("search-status-badge").textContent = "完成";
+          $("search-status-badge").textContent = t("common.complete");
           renderSearchResults(res);
           refreshQueue();
         },
         (msg) => {
           btn.disabled = false;
+          state.lastSearchStatus = "error";
           $("search-status-badge").className = "badge badge-err";
-          $("search-status-badge").textContent = "失败";
+          $("search-status-badge").textContent = t("common.failed");
           showToast(msg, "error");
           refreshQueue();
         }
       );
     } catch (err) {
       btn.disabled = false;
+      state.lastSearchStatus = "error";
       $("search-progress-card").classList.add("hidden");
       showToast(err.message, "error");
     }
@@ -1613,7 +1727,9 @@
   }
 
   function clusterName(id) {
-    return id < CAT_SLOTS ? `簇 ${id + 1}` : `簇 ${id + 1}（其他）`;
+    return id < CAT_SLOTS
+      ? t("cluster.name", { num: id + 1 })
+      : t("cluster.name_other", { num: id + 1 });
   }
 
   function renderClusterScatter(res) {
@@ -1645,7 +1761,7 @@
       .join("");
 
     wrap.innerHTML = `
-      <svg class="scatter-svg" width="100%" viewBox="0 0 ${w} ${h}" role="img" aria-label="按簇着色的 PCA 散点图">
+      <svg class="scatter-svg" width="100%" viewBox="0 0 ${w} ${h}" role="img" aria-label="${escapeHtml(t("cluster.scatter_aria"))}">
         <rect x="${pad}" y="${pad / 2}" width="${w - pad * 2}" height="${h - pad * 1.5}" rx="10" class="chart-frame"></rect>
         <text x="${w / 2}" y="${h - 8}" text-anchor="middle" font-size="11" class="chart-label">PC1 (${r0}%)</text>
         <text x="12" y="${h / 2}" text-anchor="middle" transform="rotate(-90 12 ${h / 2})" font-size="11" class="chart-label">PC2 (${r1}%)</text>
@@ -1657,7 +1773,7 @@
       // Hit target larger than the mark.
       c.addEventListener("mousemove", (e) => {
         const p = pts[Number(c.dataset.i)];
-        showTip(e, `<b>${escapeHtml(p.name)}</b><br><small>${clusterName(p.c)}</small>`);
+        showTip(e, `<b>${escapeHtml(p.name)}</b><br><small>${escapeHtml(clusterName(p.c))}</small>`);
         $("cluster-hover-info").textContent = `${p.name} · ${clusterName(p.c)}`;
       });
       c.addEventListener("mouseleave", hideTip);
@@ -1669,11 +1785,11 @@
     const named = ids.filter((id) => id < CAT_SLOTS);
     const otherIds = ids.filter((id) => id >= CAT_SLOTS);
     let legend = named
-      .map((id) => `<button type="button" data-c="${id}"><span class="swatch" style="background:${catVar(id)}"></span>簇 ${id + 1} <small class="muted-text">${sizes[id]}</small></button>`)
+      .map((id) => `<button type="button" data-c="${id}"><span class="swatch" style="background:${catVar(id)}"></span>${escapeHtml(t("cluster.name", { num: id + 1 }))} <small class="muted-text">${sizes[id]}</small></button>`)
       .join("");
     if (otherIds.length) {
       const n = otherIds.reduce((s, id) => s + sizes[id], 0);
-      legend += `<button type="button" data-c="other"><span class="swatch" style="background:var(--cat-other)"></span>其他 ${otherIds.length} 簇 <small class="muted-text">${n}</small></button>`;
+      legend += `<button type="button" data-c="other"><span class="swatch" style="background:var(--cat-other)"></span>${escapeHtml(t("cluster.legend_other", { count: otherIds.length }))} <small class="muted-text">${n}</small></button>`;
     }
     $("cluster-legend").innerHTML = legend;
     let focused = null;
@@ -1698,11 +1814,12 @@
   }
 
   function renderClusterResults(res) {
+    state.lastClusterResult = res;
     $("cluster-results").classList.remove("hidden");
     $("res-cl-n").textContent = res.n_molecules < res.library_size ? `${res.n_molecules} / ${res.library_size}` : res.n_molecules;
     $("res-cl-k").textContent = res.clusters.length;
     $("res-cl-sil").textContent = res.silhouette === null ? "n/a" : res.silhouette.toFixed(3);
-    $("res-cl-sil").title = res.silhouette === null ? "分子数超过 1500 或簇数不足时不计算（O(n²)）" : "余弦距离下的平均轮廓系数，越接近 1 越分明";
+    $("res-cl-sil").title = res.silhouette === null ? t("cluster.sil_na_title") : t("cluster.sil_ok_title");
     $("res-cl-spread").textContent = res.pick_spread?.min_distance === null ? "-" : res.pick_spread.min_distance.toFixed(3);
 
     renderClusterScatter(res);
@@ -1714,17 +1831,21 @@
           <div class="cluster-row" data-c="${c.id}">
             <div class="paper-plate">${rep?.svg || ""}</div>
             <div style="min-width:0;">
-              <div class="c-head"><span class="swatch" style="background:${catVar(c.id)}"></span>${clusterName(c.id)}<span class="muted-text" style="font-weight:400;">· ${c.size} 个 (${(c.share * 100).toFixed(1)}%)</span></div>
-              <div class="c-sub" title="${escapeHtml(rep?.smiles || "")}">代表：${escapeHtml(rep?.name || "-")} · 簇内平均余弦 ${fmtScore(c.mean_similarity)}</div>
+              <div class="c-head"><span class="swatch" style="background:${catVar(c.id)}"></span>${escapeHtml(clusterName(c.id))}<span class="muted-text" style="font-weight:400;">${escapeHtml(t("cluster.row_size", { size: c.size, pct: (c.share * 100).toFixed(1) }))}</span></div>
+              <div class="c-sub" title="${escapeHtml(rep?.smiles || "")}">${escapeHtml(t("cluster.row_rep", { name: rep?.name || "-", sim: fmtScore(c.mean_similarity) }))}</div>
               <div class="share-bar"><span style="width:${(c.share * 100).toFixed(1)}%;background:${catVar(c.id)}"></span></div>
             </div>
           </div>`;
       })
       .join("");
 
-    $("cluster-pick-meta").textContent = `${res.n_picked} 个 · 两两余弦距离最小 ${fmtScore(res.pick_spread?.min_distance)}，平均 ${fmtScore(res.pick_spread?.mean_distance)}`;
+    $("cluster-pick-meta").textContent = t("cluster.pick_meta", {
+      n: res.n_picked,
+      min: fmtScore(res.pick_spread?.min_distance),
+      mean: fmtScore(res.pick_spread?.mean_distance),
+    });
     $("cluster-pick-grid").innerHTML = res.picked
-      .map((p) => hitCard(p, { hideScore: true, extra: `<span class="swatch" style="display:inline-block;vertical-align:-1px;background:${catVar(p.cluster)}"></span> ${clusterName(p.cluster)}` }))
+      .map((p) => hitCard(p, { hideScore: true, extra: `<span class="swatch" style="display:inline-block;vertical-align:-1px;background:${catVar(p.cluster)}"></span> ${escapeHtml(clusterName(p.cluster))}` }))
       .join("");
 
     const dl = $("dl-cluster-csv");
@@ -1739,14 +1860,15 @@
   $("btn-run-cluster").addEventListener("click", async () => {
     const library = $("cluster-library").value;
     if (!library) {
-      showToast("请先选择一个表征库", "error");
+      showToast(t("cluster.toast_no_lib"), "error");
       return;
     }
     const btn = $("btn-run-cluster");
     btn.disabled = true;
+    state.lastClusterStatus = "running";
     $("cluster-progress-card").classList.remove("hidden");
     $("cluster-status-badge").className = "badge badge-running";
-    $("cluster-status-badge").textContent = "运行中";
+    $("cluster-status-badge").textContent = t("common.running");
     $("cluster-log-box").textContent = "";
     try {
       const { job_id } = await apiJson("/api/cluster", {
@@ -1765,19 +1887,22 @@
         $("cluster-log-box"),
         (res) => {
           btn.disabled = false;
+          state.lastClusterStatus = "done";
           $("cluster-status-badge").className = "badge badge-ok";
-          $("cluster-status-badge").textContent = "完成";
+          $("cluster-status-badge").textContent = t("common.complete");
           renderClusterResults(res);
         },
         (msg) => {
           btn.disabled = false;
+          state.lastClusterStatus = "error";
           $("cluster-status-badge").className = "badge badge-err";
-          $("cluster-status-badge").textContent = "失败";
+          $("cluster-status-badge").textContent = t("common.failed");
           showToast(msg, "error");
         }
       );
     } catch (err) {
       btn.disabled = false;
+      state.lastClusterStatus = "error";
       $("cluster-progress-card").classList.add("hidden");
       showToast(err.message, "error");
     }
@@ -1787,20 +1912,16 @@
   // Tab: Queue & history
   // ---------------------------------------------------------------------------
 
-  const KIND_LABELS = {
-    encode: "分子编码",
-    train: "模型训练",
-    predict: "性质预测",
-    search: "相似性检索",
-    cluster: "聚类与挑选",
-    egmof_generate: "MOF 生成",
-    egmof_cif: "CIF 构建",
-  };
-  const STATUS_BADGE = {
-    done: ["badge-ok", "成功"],
-    error: ["badge-err", "失败"],
-    cancelled: ["badge-warn", "已取消"],
-  };
+  const KIND_KEYS = ["encode", "train", "predict", "search", "cluster", "egmof_generate", "egmof_cif", "scaffold"];
+  function kindLabel(k) {
+    return KIND_KEYS.includes(k) ? t(`history.kind_${k}`) : tx(k);
+  }
+  function statusBadge(status) {
+    if (status === "done") return ["badge-ok", t("common.success")];
+    if (status === "error") return ["badge-err", t("common.failed")];
+    if (status === "cancelled") return ["badge-warn", t("common.cancelled")];
+    return ["badge-muted", status];
+  }
   state.historyKind = "";
 
   function fmtDuration(sec) {
@@ -1811,6 +1932,37 @@
     return m < 60 ? `${m}m ${s}s` : `${Math.floor(m / 60)}h ${m % 60}m`;
   }
 
+  function renderQueue(snap) {
+    state.lastQueue = snap;
+    const busy = Boolean(snap.running);
+    const waiting = snap.queued.length;
+    const pill = $("btn-queue-pill");
+    pill.classList.toggle("busy", busy);
+    $("queue-pill-text").textContent = busy ? tx(snap.running.label) : t("queue.idle");
+    $("queue-pill-count").textContent = waiting ? `+${waiting}` : busy ? "1" : "0";
+    $("queue-progress").classList.toggle("active", busy);
+    const badge = $("nav-queue-badge");
+    badge.textContent = String(snap.total);
+    badge.classList.toggle("hidden", snap.total === 0);
+
+    $("queue-meta").textContent = busy ? t("history.queue_busy", { waiting }) : t("history.idle");
+    const now = $("queue-now");
+    now.classList.toggle("busy", busy);
+    now.innerHTML = busy
+      ? `<span class="eyebrow">${escapeHtml(t("history.now_running"))} · ${escapeHtml(kindLabel(snap.running.kind))}</span>
+         <span class="qn-title">${escapeHtml(tx(snap.running.label))}</span>
+         <span class="qn-time">${fmtDuration(snap.running.running_sec)}</span>
+         <span class="muted-text">${escapeHtml(t("history.job_id", { id: snap.running.job_id }))}</span>`
+      : `<span class="eyebrow">${escapeHtml(t("history.now_running"))}</span><span class="qn-title">${escapeHtml(t("history.idle"))}</span><span class="muted-text">${escapeHtml(t("history.now_idle_hint"))}</span>`;
+    $("queue-list").innerHTML = waiting
+      ? snap.queued
+          .map(
+            (q) => `<div class="queue-item"><span class="qi-pos">#${q.position}</span><span>${escapeHtml(tx(q.label))} <span class="muted-text">· ${escapeHtml(kindLabel(q.kind))}</span></span><span class="muted-text" style="font-family:var(--font-mono);font-size:12px;">${escapeHtml(t("history.waited", { dur: fmtDuration(q.waiting_sec) }))}</span></div>`
+          )
+          .join("")
+      : `<div class="empty-state">${escapeHtml(t("history.queue_empty"))}</div>`;
+  }
+
   async function refreshQueue() {
     let snap;
     try {
@@ -1818,33 +1970,7 @@
     } catch {
       return;
     }
-    const busy = Boolean(snap.running);
-    const waiting = snap.queued.length;
-    const pill = $("btn-queue-pill");
-    pill.classList.toggle("busy", busy);
-    $("queue-pill-text").textContent = busy ? snap.running.label : "队列空闲";
-    $("queue-pill-count").textContent = waiting ? `+${waiting}` : busy ? "1" : "0";
-    $("queue-progress").classList.toggle("active", busy);
-    const badge = $("nav-queue-badge");
-    badge.textContent = String(snap.total);
-    badge.classList.toggle("hidden", snap.total === 0);
-
-    $("queue-meta").textContent = busy ? `运行中 1 · 等待 ${waiting}` : "空闲";
-    const now = $("queue-now");
-    now.classList.toggle("busy", busy);
-    now.innerHTML = busy
-      ? `<span class="eyebrow">Now running · ${escapeHtml(KIND_LABELS[snap.running.kind] || snap.running.kind)}</span>
-         <span class="qn-title">${escapeHtml(snap.running.label)}</span>
-         <span class="qn-time">${fmtDuration(snap.running.running_sec)}</span>
-         <span class="muted-text">任务 ${escapeHtml(snap.running.job_id)}</span>`
-      : `<span class="eyebrow">Now running</span><span class="qn-title">空闲</span><span class="muted-text">提交编码、训练、预测或 EGMOF 任务后会在这里显示</span>`;
-    $("queue-list").innerHTML = waiting
-      ? snap.queued
-          .map(
-            (q) => `<div class="queue-item"><span class="qi-pos">#${q.position}</span><span>${escapeHtml(q.label)} <span class="muted-text">· ${escapeHtml(KIND_LABELS[q.kind] || q.kind)}</span></span><span class="muted-text" style="font-family:var(--font-mono);font-size:12px;">已等 ${fmtDuration(q.waiting_sec)}</span></div>`
-          )
-          .join("")
-      : `<div class="empty-state">没有排队中的任务</div>`;
+    renderQueue(snap);
 
     // A job just left the queue → the history probably has a new row.
     if (state.lastQueueTotal !== undefined && snap.total < state.lastQueueTotal && $("panel-history").classList.contains("active")) {
@@ -1854,12 +1980,12 @@
   }
 
   function historyItem(rec) {
-    const [cls, label] = STATUS_BADGE[rec.status] || ["badge-muted", rec.status];
+    const [cls, label] = statusBadge(rec.status);
     const summary = Object.entries(rec.summary || {})
-      .map(([k, v]) => `<span><b>${escapeHtml(k)}</b>${escapeHtml(v)}</span>`)
+      .map(([k, v]) => `<span><b>${escapeHtml(tx(k))}</b>${escapeHtml(tx(v))}</span>`)
       .join("");
     const params = Object.entries(rec.params || {})
-      .map(([k, v]) => `<dt>${escapeHtml(k)}</dt><dd>${escapeHtml(typeof v === "object" ? JSON.stringify(v) : v)}</dd>`)
+      .map(([k, v]) => `<dt>${escapeHtml(tx(k))}</dt><dd>${escapeHtml(typeof v === "object" ? JSON.stringify(v) : tx(v))}</dd>`)
       .join("");
     const files = (rec.outputs || [])
       .map((o) => `<a class="btn btn-secondary btn-sm" href="/api/download/${encodeURIComponent(o.folder)}/${encodeURIComponent(o.name)}" download>${escapeHtml(o.name)}</a>`)
@@ -1868,21 +1994,21 @@
       <details class="history-item" data-id="${escapeHtml(rec.job_id)}">
         <summary>
           <span class="h-time">${escapeHtml(rec.finished_text || "")}</span>
-          <span class="h-kind">${escapeHtml(rec.kind_label || rec.kind)}</span>
+          <span class="h-kind">${escapeHtml(kindLabel(rec.kind || rec.kind_label))}</span>
           <span><span class="badge ${cls}">${escapeHtml(label)}</span></span>
           <span class="h-summary">${summary || '<span class="muted-text">—</span>'}</span>
           <span class="h-dur">${fmtDuration(rec.duration_sec)}</span>
         </summary>
         <div class="history-body">
           <div>
-            <div class="eyebrow" style="margin-top:12px;">Parameters</div>
-            <dl class="kv-list">${params || "<dt>—</dt><dd></dd>"}<dt>引擎</dt><dd>${escapeHtml(rec.engine || "-")}</dd><dt>任务 ID</dt><dd>${escapeHtml(rec.job_id)}</dd></dl>
+            <div class="eyebrow" style="margin-top:12px;">${escapeHtml(t("history.params_hdr"))}</div>
+            <dl class="kv-list">${params || "<dt>—</dt><dd></dd>"}<dt>${escapeHtml(t("history.engine"))}</dt><dd>${escapeHtml(engineLabel(rec.engine || "-"))}</dd><dt>${escapeHtml(t("history.task_id"))}</dt><dd>${escapeHtml(rec.job_id)}</dd></dl>
           </div>
           <div>
-            <div class="eyebrow" style="margin-top:12px;">Outputs</div>
-            <div class="file-links">${files || '<span class="muted-text">无输出文件</span>'}</div>
+            <div class="eyebrow" style="margin-top:12px;">${escapeHtml(t("history.outputs_hdr"))}</div>
+            <div class="file-links">${files || `<span class="muted-text">${escapeHtml(t("history.no_outputs"))}</span>`}</div>
             <div class="control-row" style="margin-top:14px;">
-              <button type="button" class="btn btn-danger-outline btn-sm" data-del="${escapeHtml(rec.job_id)}">删除这条记录</button>
+              <button type="button" class="btn btn-danger-outline btn-sm" data-del="${escapeHtml(rec.job_id)}">${escapeHtml(t("history.delete_one"))}</button>
             </div>
           </div>
           ${rec.error ? `<div class="history-err">${escapeHtml(rec.error)}</div>` : ""}
@@ -1890,31 +2016,22 @@
       </details>`;
   }
 
-  async function loadHistory() {
-    const params = new URLSearchParams({ limit: "100" });
-    if (state.historyKind) params.set("kind", state.historyKind);
-    if ($("history-status").value) params.set("status", $("history-status").value);
-    let data;
-    try {
-      data = await apiJson(`/api/history?${params}`);
-    } catch (err) {
-      $("history-list").innerHTML = `<div class="empty-state">${escapeHtml(err.message)}</div>`;
-      return;
-    }
+  function renderHistoryData(data) {
+    state.lastHistory = data;
     const st = data.stats;
     $("history-stats").innerHTML = `
-      <div class="metric-box"><span class="metric-label">历史运行</span><strong>${st.total}</strong></div>
-      <div class="metric-box"><span class="metric-label">成功</span><strong>${st.by_status.done || 0}</strong></div>
-      <div class="metric-box"><span class="metric-label">失败 / 取消</span><strong>${(st.by_status.error || 0) + (st.by_status.cancelled || 0)}</strong></div>
-      <div class="metric-box"><span class="metric-label">累计计算时长</span><strong class="accent">${fmtDuration(st.total_runtime_sec)}</strong></div>`;
+      <div class="metric-box"><span class="metric-label">${escapeHtml(t("history.stat_total"))}</span><strong>${st.total}</strong></div>
+      <div class="metric-box"><span class="metric-label">${escapeHtml(t("history.stat_done"))}</span><strong>${st.by_status.done || 0}</strong></div>
+      <div class="metric-box"><span class="metric-label">${escapeHtml(t("history.stat_fail"))}</span><strong>${(st.by_status.error || 0) + (st.by_status.cancelled || 0)}</strong></div>
+      <div class="metric-box"><span class="metric-label">${escapeHtml(t("history.stat_runtime"))}</span><strong class="accent">${fmtDuration(st.total_runtime_sec)}</strong></div>`;
 
-    const kinds = [["", "全部", st.total]].concat(
-      Object.keys(KIND_LABELS)
+    const kinds = [["", t("history.kind_all"), st.total]].concat(
+      KIND_KEYS
         .filter((k) => st.by_kind[k])
-        .map((k) => [k, KIND_LABELS[k], st.by_kind[k]])
+        .map((k) => [k, kindLabel(k), st.by_kind[k]])
     );
     $("history-kind-chips").innerHTML = kinds
-      .map(([k, label, n]) => `<button type="button" class="chip ${state.historyKind === k ? "active" : ""}" data-kind="${k}">${label}<small>${n}</small></button>`)
+      .map(([k, label, n]) => `<button type="button" class="chip ${state.historyKind === k ? "active" : ""}" data-kind="${k}">${escapeHtml(label)}<small>${n}</small></button>`)
       .join("");
     $("history-kind-chips").querySelectorAll(".chip").forEach((b) =>
       b.addEventListener("click", () => {
@@ -1925,7 +2042,7 @@
 
     $("history-list").innerHTML = data.records.length
       ? data.records.map(historyItem).join("")
-      : `<div class="empty-state">还没有历史记录。运行一次编码、检索或聚类后会出现在这里。</div>`;
+      : `<div class="empty-state">${escapeHtml(t("history.empty_list"))}</div>`;
     $("history-list").querySelectorAll("[data-del]").forEach((b) =>
       b.addEventListener("click", async (e) => {
         e.preventDefault();
@@ -1939,16 +2056,30 @@
     );
   }
 
+  async function loadHistory() {
+    const params = new URLSearchParams({ limit: "100" });
+    if (state.historyKind) params.set("kind", state.historyKind);
+    if ($("history-status").value) params.set("status", $("history-status").value);
+    let data;
+    try {
+      data = await apiJson(`/api/history?${params}`);
+    } catch (err) {
+      $("history-list").innerHTML = `<div class="empty-state">${escapeHtml(err.message)}</div>`;
+      return;
+    }
+    renderHistoryData(data);
+  }
+
   $("history-status").addEventListener("change", loadHistory);
   $("btn-refresh-history").addEventListener("click", () => {
     refreshQueue();
     loadHistory();
   });
   $("btn-clear-history").addEventListener("click", async () => {
-    if (!confirm("确定清空全部历史记录吗？（只删除记录，不会删除 outputs/ 与 models/ 中的文件）")) return;
+    if (!confirm(t("history.confirm_clear"))) return;
     try {
       const r = await apiJson("/api/history/clear", { method: "POST" });
-      showToast(`已清空 ${r.removed} 条历史记录`, "success");
+      showToast(t("history.toast_cleared", { n: r.removed }), "success");
       loadHistory();
     } catch (err) {
       showToast(err.message, "error");
@@ -1967,6 +2098,86 @@
     loadHistory();
   });
 
+  function refreshStatusBadgesOnLangChange() {
+    if (state.lastEncodeStatus) {
+      const map = { running: "common.running", done: "common.done", error: "common.failed" };
+      if (map[state.lastEncodeStatus]) $("encode-status-badge").textContent = t(map[state.lastEncodeStatus]);
+    }
+    if (state.lastTrainStatus) {
+      const map = { running: "train.status_training", done: "train.status_done", error: "common.failed" };
+      if (map[state.lastTrainStatus]) $("train-status-badge").textContent = t(map[state.lastTrainStatus]);
+    }
+    if (state.lastSearchStatus) {
+      const map = { running: "common.running", done: "common.complete", error: "common.failed" };
+      if (map[state.lastSearchStatus]) $("search-status-badge").textContent = t(map[state.lastSearchStatus]);
+    }
+    if (state.lastClusterStatus) {
+      const map = { running: "common.running", done: "common.complete", error: "common.failed" };
+      if (map[state.lastClusterStatus]) $("cluster-status-badge").textContent = t(map[state.lastClusterStatus]);
+    }
+    if (state.lastEgmofGenStatus) {
+      const map = { running: "common.running", done: "common.done", error: "common.failed", cancelled: "common.cancelled" };
+      if (map[state.lastEgmofGenStatus]) $("egmof-gen-status-badge").textContent = t(map[state.lastEgmofGenStatus]);
+    }
+  }
+
+  function rerenderOnLangChange() {
+    if (state.lastSystem && state.lastSystemOk) {
+      renderSystemTelemetry(state.lastSystem);
+      renderSystemTab(state.lastSystem);
+      renderModelsDropdown(state.lastSystem.models || []);
+    } else if (state.lastSystemOk === false) {
+      $("pill-vram").textContent = t("gpu.disconnected");
+    }
+    if (state.lastEncodeCsvInfo) {
+      $("encode-csv-info").textContent = t("encode.csv_loaded", {
+        name: state.lastEncodeCsvInfo.fileName,
+        rows: state.lastEncodeCsvInfo.rowCount,
+      });
+      const autoOpt = $("encode-csv-name-col")?.querySelector('option[value=""]');
+      if (autoOpt) autoOpt.textContent = t("encode.auto_number");
+    }
+    if (state.lastInspect) {
+      renderInspectResult(state.lastInspect);
+    } else {
+      $("inspect-summary").textContent = t("encode.inspect_waiting");
+      $("inspect-grid").innerHTML = `<div class="empty-state">${escapeHtml(t("encode.inspect_empty"))}</div>`;
+    }
+    if (state.lastEncodeResult) {
+      renderEncodeResults(state.lastEncodeResult);
+    }
+    if (state.lastTrainDatasetInfo) {
+      const info = state.lastTrainDatasetInfo;
+      if (info.mode === "esol") {
+        $("train-dataset-status").textContent = t("train.esol_loaded", { n: info.count });
+      } else if (info.mode === "csv_loaded") {
+        $("train-dataset-status").textContent = t("train.csv_loaded", { name: info.fileName, rows: info.rowCount });
+      } else if (info.mode === "ready") {
+        $("train-dataset-status").textContent = t("train.data_ready", { n: info.count, sCol: info.sCol, tCol: info.tCol });
+      }
+    }
+    if (state.lastTrainResult) renderTrainResults(state.lastTrainResult);
+    if (state.lastPredictResult) renderPredictResults(state.lastPredictResult);
+    updateScaffoldParamLabel();
+    if (state.lastScaffoldResult) renderScaffoldResults(state.lastScaffoldResult);
+    if (state.egmofStatus) renderEgmofStatus(state.egmofStatus);
+    if (state.egmofExtracted) {
+      renderEgmofExtraction(state.egmofExtracted, state.lastEgmofMetrics, state.egmofMofCsvName);
+    } else if (state.egmofMofs.length) {
+      renderEgmofMofs(state.egmofMofs, state.lastEgmofMetrics, state.egmofMofCsvName);
+    }
+    if (state.libraries) renderLibraryDropdowns();
+    if (state.lastLibraryMolecules) renderLibraryMolecules(state.lastLibraryMolecules);
+    updateSearchMinScoreVal();
+    if (state.lastSearchResult) renderSearchResults(state.lastSearchResult);
+    if (state.lastClusterResult) renderClusterResults(state.lastClusterResult);
+    if (state.lastQueue) renderQueue(state.lastQueue);
+    if (state.lastHistory) renderHistoryData(state.lastHistory);
+    refreshStatusBadgesOnLangChange();
+  }
+
+  window.addEventListener("zao-lang-change", rerenderOnLangChange);
+
   // Re-paint theme-dependent chart colours when the theme toggle flips.
   new MutationObserver(() => {
     if (state.lastEncodeResult) renderCosineHeatmap(state.lastEncodeResult.cosine);
@@ -1982,6 +2193,8 @@
     } catch {
       // ignore
     }
+    updateScaffoldParamLabel();
+    updateSearchMinScoreVal();
     await refreshSystem(false);
     await refreshEgmofStatus();
     state.systemTimer = setInterval(() => refreshSystem(false), 5000);
