@@ -62,14 +62,20 @@ The sixth tab of the workbench explains the math behind every step: 50+ formula 
 ### The Pipeline at a Glance
 
 ```mermaid
-flowchart LR
-    A["SMILES"] --> B["Domain filter<br/>MW 100–1000 · ≤100 atoms"]
-    B --> C["ETKDGv3 + MMFF94<br/>K = 10 conformers"]
-    C --> D["3D EGNN ⊕ 2D GIN"]
-    D --> E["64-Query pooling<br/>RBF distance-bias Transformer"]
-    E --> F["Boltzmann weighting<br/>T = 1.0"]
-    F --> G["6-layer Transformer<br/>d = 2048"]
-    G --> H(["2,048-d 4D vector"])
+flowchart TB
+    subgraph S0["STAGE 0 · physical conformer generation (no AI)"]
+        direction LR
+        A["SMILES"] --> B["Domain filter<br/>MW 100–1000 · ≤100 atoms"] --> C["ETKDGv3 + MMFF94<br/>K = 10 conformers"]
+    end
+    subgraph S1["STAGE 1 · per-conformer dual-branch encoder"]
+        direction LR
+        D["3D EGNN ⊕ 2D GIN"] --> E["64-Query pooling<br/>RBF distance-bias Transformer"]
+    end
+    subgraph S2["STAGE 2 · conformer-ensemble aggregation"]
+        direction LR
+        F["Boltzmann weighting<br/>T = 1.0"] --> G["6-layer Transformer<br/>d = 2048"]
+    end
+    S0 --> S1 --> S2 --> H(["2,048-d 4D vector"])
     H --> I["SVM + LightGBM<br/>property prediction"]
     H --> J["PCA · scaffold hopping<br/>virtual screening"]
     H --> K["EGMOF linkers<br/>ZAO screening"]

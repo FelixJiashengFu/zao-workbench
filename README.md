@@ -70,14 +70,20 @@
 ### 一图看懂流水线
 
 ```mermaid
-flowchart LR
-    A["SMILES"] --> B["化学域过滤<br/>MW 100–1000 · ≤100 原子"]
-    B --> C["ETKDGv3 + MMFF94<br/>K = 10 个构象"]
-    C --> D["3D EGNN ⊕ 2D GIN"]
-    D --> E["64-Query 池化<br/>RBF 距离偏置 Transformer"]
-    E --> F["玻尔兹曼加权<br/>T = 1.0"]
-    F --> G["6 层 Transformer<br/>d = 2048"]
-    G --> H(["2,048 维 4D 向量"])
+flowchart TB
+    subgraph S0["STAGE 0 · 物理构象生成（非 AI）"]
+        direction LR
+        A["SMILES"] --> B["化学域过滤<br/>MW 100–1000 · ≤100 原子"] --> C["ETKDGv3 + MMFF94<br/>K = 10 个构象"]
+    end
+    subgraph S1["STAGE 1 · 单构象双路编码"]
+        direction LR
+        D["3D EGNN ⊕ 2D GIN"] --> E["64-Query 池化<br/>RBF 距离偏置 Transformer"]
+    end
+    subgraph S2["STAGE 2 · 构象系综聚合"]
+        direction LR
+        F["玻尔兹曼加权<br/>T = 1.0"] --> G["6 层 Transformer<br/>d = 2048"]
+    end
+    S0 --> S1 --> S2 --> H(["2,048 维 4D 向量"])
     H --> I["SVM + LightGBM<br/>性质预测"]
     H --> J["PCA · 骨架跃迁<br/>虚拟筛选"]
     H --> K["EGMOF 配体<br/>ZAO 筛选"]
