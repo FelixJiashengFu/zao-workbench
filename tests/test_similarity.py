@@ -96,6 +96,13 @@ class DiscoveryTests(unittest.TestCase):
         self.assertIsNone(sim.round_or_none("x"))
         self.assertEqual(sim.round_or_none(0.123456, 3), 0.123)
 
+    def test_appledouble_npy_files_are_ignored(self):
+        (self.out / "lib.npy").write_bytes(b"\x93NUMPY")
+        write_csv(self.out / "lib.csv", ["name", "smiles", "zao0", "zao1"], [["A", "C", "1", "2"]])
+        (self.out / "._lib.npy").write_bytes(b"\x00\x05\x16\x07\xff\xfe")
+        discovered = sim.discover_libraries(self.out)
+        self.assertEqual([d["stem"] for d in discovered], ["lib"])
+
 
 @unittest.skipUnless(HAS_NUMPY, "numpy not installed")
 class NumericTests(unittest.TestCase):

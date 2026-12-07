@@ -1074,6 +1074,25 @@
     </article>`;
   }
 
+  function trTheory(key, vars, fallback) {
+    if (typeof window !== "undefined" && window.ZAO_I18N && typeof window.ZAO_I18N.t === "function") {
+      return window.ZAO_I18N.t(key, vars);
+    }
+    return fallback;
+  }
+
+  function activeSections() {
+    if (
+      typeof window !== "undefined" &&
+      window.ZAO_I18N &&
+      window.ZAO_I18N.getLang() === "en" &&
+      Array.isArray(window.ZAO_THEORY_SECTIONS_EN)
+    ) {
+      return window.ZAO_THEORY_SECTIONS_EN;
+    }
+    return SECTIONS;
+  }
+
   function bindBoltzmannDemo() {
     const root = document.getElementById("demo-boltzmann");
     if (!root) return;
@@ -1100,7 +1119,12 @@
         )
         .join("");
       const entropy = -p.reduce((a, v) => a + (v > 0 ? v * Math.log(v) : 0), 0);
-      stat.textContent = `有效构象数 N_eff = exp(H) = ${Math.exp(entropy).toFixed(2)} / ${energies.length}（H 为权重的香农熵；T 越小越集中在最低能构象）`;
+      const neff = Math.exp(entropy).toFixed(2);
+      stat.textContent = trTheory(
+        "theory.boltz_stat",
+        { neff, total: energies.length },
+        `有效构象数 N_eff = exp(H) = ${neff} / ${energies.length}（H 为权重的香农熵；T 越小越集中在最低能构象）`
+      );
     }
 
     slider.addEventListener("input", draw);
@@ -1111,17 +1135,44 @@
     draw();
   }
 
+  let theoryObserver = null;
+  let globalListenersWired = false;
+
+  function applyTheoryFilter() {
+    const search = document.getElementById("theory-search");
+    const count = document.getElementById("theory-match-count");
+    const toc = document.getElementById("theory-toc");
+    const list = activeSections();
+    const total = trTheory("theory.count_total", { n: list.length }, `共 ${list.length} 节`);
+    const q = (search ? search.value : "").trim().toLowerCase();
+    let shown = 0;
+    list.forEach((s) => {
+      const hit = !q || `${s.keywords} ${s.title} ${s.tag}`.toLowerCase().includes(q);
+      document.getElementById(`th-${s.id}`)?.classList.toggle("hidden", !hit);
+      toc?.querySelector(`[data-toc="${s.id}"]`)?.classList.toggle("hidden", !hit);
+      if (hit) shown += 1;
+    });
+    if (count) {
+      count.textContent = q
+        ? trTheory("theory.count_match", { shown, total: list.length }, `匹配 ${shown} / ${list.length} 节`)
+        : total;
+    }
+  }
+
   function render() {
     const body = document.getElementById("theory-body");
     const toc = document.getElementById("theory-toc");
     if (!body || !toc) return;
     const scroller = document.querySelector(".main-content");
+    const list = activeSections();
 
-    body.innerHTML = SECTIONS.map(sectionHtml).join("");
-    toc.innerHTML = SECTIONS.map(
-      (s) =>
-        `<a class="toc-item" href="#th-${s.id}" data-toc="${s.id}"><span class="toc-no">${s.no}</span><span>${s.title}</span></a>`
-    ).join("");
+    body.innerHTML = list.map(sectionHtml).join("");
+    toc.innerHTML = list
+      .map(
+        (s) =>
+          `<a class="toc-item" href="#th-${s.id}" data-toc="${s.id}"><span class="toc-no">${s.no}</span><span>${s.title}</span></a>`
+      )
+      .join("");
 
     const goto = (id) => {
       const el = document.getElementById(id);
@@ -1146,38 +1197,35 @@
       })
     );
 
-    const search = document.getElementById("theory-search");
-    const count = document.getElementById("theory-match-count");
-    const total = `共 ${SECTIONS.length} 节`;
-    if (count) count.textContent = total;
-    if (search) {
-      search.addEventListener("input", () => {
-        const q = search.value.trim().toLowerCase();
-        let shown = 0;
-        SECTIONS.forEach((s) => {
-          const hit = !q || `${s.keywords} ${s.title} ${s.tag}`.toLowerCase().includes(q);
-          document.getElementById(`th-${s.id}`)?.classList.toggle("hidden", !hit);
-          toc.querySelector(`[data-toc="${s.id}"]`)?.classList.toggle("hidden", !hit);
-          if (hit) shown += 1;
-        });
-        if (count) count.textContent = q ? `匹配 ${shown} / ${SECTIONS.length} 节` : total;
-      });
-    }
-
+    applyTheoryFilter();
     bindBoltzmannDemo();
 
-    // 深链：#theory 打开本页签，#th-<章节id> 直达某一节（便于在 Issue / 论文里引用）。
-    const openFromHash = () => {
-      const m = /^#(theory|th-[a-z0-9-]+)$/.exec(location.hash);
-      if (!m) return;
-      document.getElementById("tab-btn-theory")?.click();
-      if (m[1] !== "theory") requestAnimationFrame(() => goto(m[1]));
-    };
-    window.addEventListener("hashchange", openFromHash);
-    openFromHash();
+    if (!globalListenersWired) {
+      globalListenersWired = true;
+      const search = document.getElementById("theory-search");
+      if (search) {
+        search.addEventListener("input", applyTheoryFilter);
+      }
 
+      // 深链：#theory 打开本页签，#th-<章节id> 直达某一节（便于在 Issue / 论文里引用）。
+      const openFromHash = () => {
+        const m = /^#(theory|th-[a-z0-9-]+)$/.exec(location.hash);
+        if (!m) return;
+        document.getElementById("tab-btn-theory")?.click();
+        if (m[1] !== "theory") requestAnimationFrame(() => goto(m[1]));
+      };
+      window.addEventListener("hashchange", openFromHash);
+      openFromHash();
+
+      window.addEventListener("zao-lang-change", () => render());
+    }
+
+    if (theoryObserver) {
+      theoryObserver.disconnect();
+      theoryObserver = null;
+    }
     if ("IntersectionObserver" in window) {
-      const observer = new IntersectionObserver(
+      theoryObserver = new IntersectionObserver(
         (entries) => {
           entries.forEach((entry) => {
             if (!entry.isIntersecting) return;
@@ -1187,7 +1235,7 @@
         },
         { root: scroller, rootMargin: "-10% 0px -75% 0px", threshold: 0 }
       );
-      body.querySelectorAll(".theory-section").forEach((el) => observer.observe(el));
+      body.querySelectorAll(".theory-section").forEach((el) => theoryObserver.observe(el));
     }
   }
 

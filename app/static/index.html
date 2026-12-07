@@ -3,10 +3,11 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ZAO 分子工作台</title>
+  <title data-i18n="app.title">ZAO 分子工作台</title>
   <link rel="icon" type="image/x-icon" href="/favicon.ico" />
   <link rel="stylesheet" href="/static/styles.css" />
   <link rel="stylesheet" href="/static/glass.css" />
+  <script src="/static/i18n.js"></script>
   <script src="/static/theme.js"></script>
 </head>
 <body>
@@ -23,41 +24,46 @@
               <circle cx="12" cy="12" r="3"></circle>
             </svg>
           </span>
-          <span class="brand-text"><h1>ZAO 分子工作台</h1><small class="brand-sub">MOLECULAR WORKBENCH</small></span>
+          <span class="brand-text"><h1 data-i18n="brand.name">ZAO 分子工作台</h1><small class="brand-sub" data-i18n="brand.sub">MOLECULAR WORKBENCH</small></span>
           <span class="version-pill" id="zao-version-pill">v0.1.0</span>
         </div>
 
-        <div class="engine-switch" role="group" aria-label="计算引擎切换">
+        <div class="engine-switch" role="group" aria-label="计算引擎切换" data-i18n-aria-label="engine.aria">
           <button type="button" class="engine-btn active" id="eng-btn-windows" data-engine="windows">
             <span class="dot ok" id="dot-windows"></span>
-            <span>本机引擎</span>
-            <small>CPU 构象与本机推理</small>
+            <span data-i18n="engine.local">本机引擎</span>
+            <small data-i18n="engine.local_sub">CPU 构象与本机推理</small>
           </button>
           <button type="button" class="engine-btn" id="eng-btn-wsl2" data-engine="wsl2">
             <span class="dot" id="dot-wsl2"></span>
-            <span>WSL2 全 GPU</span>
-            <small>nvMolKit + GPU 推理</small>
+            <span data-i18n="engine.wsl2">WSL2 全 GPU</span>
+            <small data-i18n="engine.wsl2_sub">nvMolKit + GPU 推理</small>
           </button>
         </div>
       </div>
 
       <div class="topbar-right">
-        <button type="button" class="queue-pill capsule" id="btn-queue-pill" title="查看任务队列与历史">
+        <button type="button" class="queue-pill capsule" id="btn-queue-pill" title="查看任务队列与历史" data-i18n-title="queue.pill_title">
           <span class="q-dot" aria-hidden="true"></span>
           <span id="queue-pill-text">队列空闲</span>
           <span class="q-count" id="queue-pill-count">0</span>
         </button>
         <div class="telemetry-group">
-          <span class="telemetry-pill" id="pill-vram" title="GPU 状态">GPU 检测中…</span>
-          <span class="telemetry-pill" id="pill-ram" title="系统可用内存">内存可用: 检测中…</span>
+          <span class="telemetry-pill" id="pill-vram" title="GPU 状态" data-i18n-title="gpu.pill_title">GPU 检测中…</span>
+          <span class="telemetry-pill" id="pill-ram" title="系统可用内存" data-i18n-title="ram.pill_title">内存可用: 检测中…</span>
         </div>
         <div class="capsule">
-          <button type="button" class="theme-toggle" id="btn-theme-toggle" aria-label="切换亮 / 暗主题" aria-pressed="false" title="切换到暗色主题">
+          <button type="button" class="lang-toggle" id="btn-lang-toggle" aria-label="切换中英文" aria-pressed="false" title="切换到英文界面">
+            <span class="lang-opt" data-opt="zh">中</span>
+            <span class="lang-sep" aria-hidden="true">/</span>
+            <span class="lang-opt" data-opt="en">EN</span>
+          </button>
+          <button type="button" class="theme-toggle" id="btn-theme-toggle" aria-label="切换亮 / 暗主题" data-i18n-aria-label="theme.aria" aria-pressed="false" title="切换到暗色主题">
             <svg class="icon-moon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"></path></svg>
             <svg class="icon-sun" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg>
           </button>
-          <button type="button" class="btn btn-secondary btn-sm" id="btn-unload-vram">释放显存</button>
-          <button type="button" class="btn btn-danger-outline btn-sm" id="btn-shutdown">关闭服务</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-unload-vram" data-i18n="btn.unload_vram">释放显存</button>
+          <button type="button" class="btn btn-danger-outline btn-sm" id="btn-shutdown" data-i18n="btn.shutdown">关闭服务</button>
         </div>
       </div>
     </header>
@@ -65,29 +71,29 @@
     <div class="workspace-body">
       <!-- Left Sidebar -->
       <aside class="sidebar">
-        <nav class="nav-list" role="tablist" aria-label="工作台功能模块">
-          <div class="nav-eyebrow" role="presentation">工作流 · Workflow</div>
+        <nav class="nav-list" role="tablist" aria-label="工作台功能模块" data-i18n-aria-label="nav.aria">
+          <div class="nav-eyebrow" role="presentation" data-i18n="nav.group.workflow">工作流 · Workflow</div>
           <button type="button" class="nav-item active" role="tab" id="tab-btn-encode" aria-selected="true" aria-controls="panel-encode">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
               <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"></path>
               <path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"></path>
             </svg>
-            <span>分子编码与分析</span>
+            <span data-i18n="nav.encode">分子编码与分析</span>
           </button>
           <button type="button" class="nav-item" role="tab" id="tab-btn-search" aria-selected="false" aria-controls="panel-search">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"></circle><path d="M20 20l-4.8-4.8"></path><circle cx="10.5" cy="10.5" r="2"></circle></svg>
-            <span>相似性检索</span>
+            <span data-i18n="nav.search">相似性检索</span>
           </button>
           <button type="button" class="nav-item" role="tab" id="tab-btn-cluster" aria-selected="false" aria-controls="panel-cluster">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="7" cy="8" r="2.5"></circle><circle cx="16.5" cy="6.5" r="2.5"></circle><circle cx="12" cy="17" r="2.5"></circle><path d="M8.8 9.8l2 4.8M14.8 8.4l-1.8 6.2"></path></svg>
-            <span>聚类与挑选</span>
+            <span data-i18n="nav.cluster">聚类与挑选</span>
           </button>
           <button type="button" class="nav-item" role="tab" id="tab-btn-train" aria-selected="false" aria-controls="panel-train">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
               <path d="M3 3v18h18"></path>
               <path d="M7 15l4-4 3 3 5-6"></path>
             </svg>
-            <span>性质预测建模</span>
+            <span data-i18n="nav.train">性质预测建模</span>
           </button>
           <button type="button" class="nav-item" role="tab" id="tab-btn-scaffold" aria-selected="false" aria-controls="panel-scaffold">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
@@ -95,20 +101,20 @@
               <rect x="14" y="4" width="7" height="7" rx="1"></rect>
               <rect x="8.5" y="14" width="7" height="7" rx="1"></rect>
             </svg>
-            <span>骨架划分工具</span>
+            <span data-i18n="nav.scaffold">骨架划分工具</span>
           </button>
-          <div class="nav-eyebrow" role="presentation">拓展 · Extensions</div>
+          <div class="nav-eyebrow" role="presentation" data-i18n="nav.group.extensions">拓展 · Extensions</div>
           <button type="button" class="nav-item" role="tab" id="tab-btn-egmof" aria-selected="false" aria-controls="panel-egmof">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
               <path d="M12 2l7 4v8l-7 4-7-4V6l7-4z"></path>
               <path d="M12 22v-4M5 14l-3 2M19 14l3 2"></path>
             </svg>
-            <span>MOF 逆向生成</span>
+            <span data-i18n="nav.egmof">MOF 逆向生成</span>
           </button>
-          <div class="nav-eyebrow" role="presentation">记录 · Records</div>
+          <div class="nav-eyebrow" role="presentation" data-i18n="nav.group.records">记录 · Records</div>
           <button type="button" class="nav-item" role="tab" id="tab-btn-history" aria-selected="false" aria-controls="panel-history">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="8.5"></circle><path d="M12 7.5V12l3 2"></path></svg>
-            <span>任务与历史</span><span class="nav-badge hidden" id="nav-queue-badge">0</span>
+            <span data-i18n="nav.history">任务与历史</span><span class="nav-badge hidden" id="nav-queue-badge">0</span>
           </button>
           <button type="button" class="nav-item" role="tab" id="tab-btn-theory" aria-selected="false" aria-controls="panel-theory">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
@@ -116,23 +122,23 @@
               <path d="M4 21.5A2.5 2.5 0 0 1 6.5 19H20"></path>
               <path d="M9 8h7M9 12h5"></path>
             </svg>
-            <span>原理与公式</span>
+            <span data-i18n="nav.theory">原理与公式</span>
           </button>
           <button type="button" class="nav-item" role="tab" id="tab-btn-system" aria-selected="false" aria-controls="panel-system">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
               <circle cx="12" cy="12" r="3"></circle>
               <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
             </svg>
-            <span>环境与文件管理</span>
+            <span data-i18n="nav.system">环境与文件管理</span>
           </button>
         </nav>
 
         <div class="sidebar-footer">
           <div class="hardware-note">
-            <div class="note-title">默认运行参数</div>
-            <p>默认使用 <code>batch_size=16</code> 和 <code>n_jobs=4</code>。使用 WSL2 引擎时会先卸载本机驻留模型。</p>
+            <div class="note-title" data-i18n="sidebar.note_title">默认运行参数</div>
+            <p data-i18n-html="sidebar.note_html">默认使用 <code>batch_size=16</code> 和 <code>n_jobs=4</code>。使用 WSL2 引擎时会先卸载本机驻留模型。</p>
           </div>
-          <button type="button" class="btn btn-secondary btn-full" id="btn-open-outputs">打开输出文件夹</button>
+          <button type="button" class="btn btn-secondary btn-full" id="btn-open-outputs" data-i18n="btn.open_outputs">打开输出文件夹</button>
         </div>
       </aside>
 
@@ -145,63 +151,63 @@
         <section id="panel-encode" class="tab-panel active" role="tabpanel" aria-labelledby="tab-btn-encode">
           <div class="panel-header">
             <div>
-              <div class="eyebrow">Encode · 4D Conformers</div>
-              <h2>分子 4D 构象编码与空间分析</h2>
-              <p class="subtitle">输入 SMILES，生成 10 构象聚合的 2,048 维 ZAO 表征向量，并输出余弦相似度与 2D PCA 分布。</p>
+              <div class="eyebrow" data-i18n="encode.eyebrow">Encode · 4D Conformers</div>
+              <h2 data-i18n="encode.title">分子 4D 构象编码与空间分析</h2>
+              <p class="subtitle" data-i18n="encode.subtitle">输入 SMILES，生成 10 构象聚合的 2,048 维 ZAO 表征向量，并输出余弦相似度与 2D PCA 分布。</p>
             </div>
           </div>
 
           <div class="card">
             <div class="card-toolbar">
               <div class="toolbar-group">
-                <label for="encode-preset-select" class="inline-label">示例分子集</label>
+                <label for="encode-preset-select" class="inline-label" data-i18n="encode.preset_label">示例分子集</label>
                 <select id="encode-preset-select" class="input-select">
-                  <option value="classic_drugs">经典小分子药物 (8 个)</option>
-                  <option value="kinase_inhibitors">激酶抑制剂 (6 个)</option>
+                  <option value="classic_drugs" data-i18n="encode.preset_classic">经典小分子药物 (8 个)</option>
+                  <option value="kinase_inhibitors" data-i18n="encode.preset_kinase">激酶抑制剂 (6 个)</option>
                 </select>
-                <button type="button" class="btn btn-secondary btn-sm" id="btn-load-encode-preset">载入示例</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-load-encode-preset" data-i18n="encode.load_preset">载入示例</button>
               </div>
               <div class="toolbar-group">
-                <label for="encode-file-input" class="btn btn-secondary btn-sm file-label">导入 .csv / .smi 文件</label>
+                <label for="encode-file-input" class="btn btn-secondary btn-sm file-label" data-i18n="encode.import_file">导入 .csv / .smi 文件</label>
                 <input type="file" id="encode-file-input" accept=".csv,.smi,.txt" class="sr-only" />
               </div>
             </div>
 
             <div id="encode-csv-mapper" class="csv-mapper hidden">
               <span id="encode-csv-info"></span>
-              <label for="encode-csv-smiles-col">SMILES 列</label>
+              <label for="encode-csv-smiles-col" data-i18n="encode.csv_smiles_col">SMILES 列</label>
               <select id="encode-csv-smiles-col" class="input-select input-sm"></select>
-              <label for="encode-csv-name-col">名称列</label>
+              <label for="encode-csv-name-col" data-i18n="encode.csv_name_col">名称列</label>
               <select id="encode-csv-name-col" class="input-select input-sm"></select>
-              <button type="button" class="btn btn-primary btn-sm" id="btn-apply-encode-csv">应用列</button>
+              <button type="button" class="btn btn-primary btn-sm" id="btn-apply-encode-csv" data-i18n="encode.apply_cols">应用列</button>
             </div>
 
-            <label for="encode-smiles-input" class="field-label">SMILES 列表（每行一个，支持 <code>名称,SMILES</code> 或 <code>SMILES 名称</code>）</label>
-            <textarea id="encode-smiles-input" class="code-textarea" rows="6" placeholder="例如：&#10;Aspirin,CC(=O)Oc1ccccc1C(=O)O&#10;Caffeine,Cn1cnc2c1c(=O)n(C)c(=O)n2C"></textarea>
+            <label for="encode-smiles-input" class="field-label" data-i18n-html="encode.smiles_label_html">SMILES 列表（每行一个，支持 <code>名称,SMILES</code> 或 <code>SMILES 名称</code>）</label>
+            <textarea id="encode-smiles-input" class="code-textarea" rows="6" placeholder="例如：&#10;Aspirin,CC(=O)Oc1ccccc1C(=O)O&#10;Caffeine,Cn1cnc2c1c(=O)n(C)c(=O)n2C" data-i18n-placeholder="encode.smiles_placeholder"></textarea>
 
             <div class="param-grid">
               <div class="param-field">
-                <label for="enc-conformers">构象数 (num_conformers)</label>
+                <label for="enc-conformers" data-i18n="encode.param_conformers">构象数 (num_conformers)</label>
                 <input id="enc-conformers" type="number" min="1" max="50" value="10" class="input-text" />
               </div>
               <div class="param-field">
-                <label for="enc-batch">批大小 (batch_size)</label>
+                <label for="enc-batch" data-i18n="encode.param_batch">批大小 (batch_size)</label>
                 <input id="enc-batch" type="number" min="1" max="128" value="16" class="input-text" />
               </div>
               <div class="param-field">
-                <label for="enc-chunk">分块大小 (chunk_size)</label>
+                <label for="enc-chunk" data-i18n="encode.param_chunk">分块大小 (chunk_size)</label>
                 <input id="enc-chunk" type="number" min="10" max="5000" value="500" class="input-text" />
               </div>
               <div class="param-field">
-                <label for="enc-jobs">CPU 并发 (n_jobs)</label>
+                <label for="enc-jobs" data-i18n="encode.param_jobs">CPU 并发 (n_jobs)</label>
                 <input id="enc-jobs" type="number" min="1" max="16" value="4" class="input-text" />
               </div>
               <div class="param-field">
-                <label for="enc-prefix">输出文件前缀</label>
+                <label for="enc-prefix" data-i18n="encode.param_prefix">输出文件前缀</label>
                 <input id="enc-prefix" type="text" value="zao_embeddings" class="input-text" />
               </div>
               <div class="param-action">
-                <button type="button" class="btn btn-primary" id="btn-run-encode">开始编码</button>
+                <button type="button" class="btn btn-primary" id="btn-run-encode" data-i18n="encode.run_btn">开始编码</button>
               </div>
             </div>
           </div>
@@ -209,18 +215,18 @@
           <!-- Live Structure Preview -->
           <div class="card">
             <div class="card-header-row">
-              <h3>分子结构实时校验预览</h3>
-              <span class="muted-text" id="inspect-summary">等待输入 SMILES…</span>
+              <h3 data-i18n="encode.preview_title">分子结构实时校验预览</h3>
+              <span class="muted-text" id="inspect-summary" data-i18n="encode.inspect_waiting">等待输入 SMILES…</span>
             </div>
             <div id="inspect-grid" class="mol-grid">
-              <div class="empty-state">在上方输入 SMILES 或点击「载入示例」，将自动渲染 2D 结构并校验分子量 (100~1000 Da)、原子数 (≤100) 与 MMFF94 力场兼容性。</div>
+              <div class="empty-state" data-i18n="encode.inspect_empty">在上方输入 SMILES 或点击「载入示例」，将自动渲染 2D 结构并校验分子量 (100~1000 Da)、原子数 (≤100) 与 MMFF94 力场兼容性。</div>
             </div>
           </div>
 
           <!-- Job Progress -->
           <div id="encode-progress-card" class="card hidden">
             <div class="card-header-row">
-              <h3>编码执行日志</h3>
+              <h3 data-i18n="encode.log_title">编码执行日志</h3>
               <span class="badge badge-running" id="encode-status-badge">运行中</span>
             </div>
             <pre id="encode-log-box" class="log-box"></pre>
@@ -229,40 +235,40 @@
           <!-- Encode Results -->
           <div id="encode-results" class="hidden">
             <div class="metrics-strip">
-              <div class="metric-box"><span class="metric-label">有效分子</span><strong id="res-enc-valid">-</strong></div>
-              <div class="metric-box"><span class="metric-label">向量维度</span><strong id="res-enc-dim">2048</strong></div>
-              <div class="metric-box"><span class="metric-label">总耗时</span><strong id="res-enc-time">-</strong></div>
-              <div class="metric-box"><span class="metric-label">峰值显存</span><strong id="res-enc-vram">-</strong></div>
-              <div class="metric-box"><span class="metric-label">构象后端</span><strong id="res-enc-backend">-</strong></div>
+              <div class="metric-box"><span class="metric-label" data-i18n="encode.metric_valid">有效分子</span><strong id="res-enc-valid">-</strong></div>
+              <div class="metric-box"><span class="metric-label" data-i18n="encode.metric_dim">向量维度</span><strong id="res-enc-dim">2048</strong></div>
+              <div class="metric-box"><span class="metric-label" data-i18n="encode.metric_time">总耗时</span><strong id="res-enc-time">-</strong></div>
+              <div class="metric-box"><span class="metric-label" data-i18n="encode.metric_vram">峰值显存</span><strong id="res-enc-vram">-</strong></div>
+              <div class="metric-box"><span class="metric-label" data-i18n="encode.metric_backend">构象后端</span><strong id="res-enc-backend">-</strong></div>
               <div class="metric-actions">
-                <a id="dl-enc-npy" class="btn btn-secondary btn-sm" download>下载 .npy</a>
-                <a id="dl-enc-csv" class="btn btn-primary btn-sm" download>下载 .csv</a>
+                <a id="dl-enc-npy" class="btn btn-secondary btn-sm" download data-i18n="common.download_npy">下载 .npy</a>
+                <a id="dl-enc-csv" class="btn btn-primary btn-sm" download data-i18n="common.download_csv">下载 .csv</a>
               </div>
             </div>
 
             <div class="two-col-grid">
               <div class="card">
                 <div class="card-header-row">
-                  <h3>表征余弦相似度热力图</h3>
-                  <span class="muted-text" id="cos-hover-info">悬停格子查看数值</span>
+                  <h3 data-i18n="encode.heatmap_title">表征余弦相似度热力图</h3>
+                  <span class="muted-text" id="cos-hover-info" data-i18n="encode.heatmap_hover">悬停格子查看数值</span>
                 </div>
                 <div id="cosine-svg-wrap" class="viz-wrap"></div>
               </div>
               <div class="card">
                 <div class="card-header-row">
-                  <h3>2D PCA 化学空间投影</h3>
-                  <span class="muted-text" id="pca-hover-info">悬停散点查看分子</span>
+                  <h3 data-i18n="encode.pca_title">2D PCA 化学空间投影</h3>
+                  <span class="muted-text" id="pca-hover-info" data-i18n="encode.pca_hover">悬停散点查看分子</span>
                 </div>
                 <div id="pca-svg-wrap" class="viz-wrap"></div>
               </div>
             </div>
 
             <div class="card">
-              <h3>编码明细表</h3>
+              <h3 data-i18n="encode.table_title">编码明细表</h3>
               <div class="table-wrap">
                 <table class="data-table">
                   <thead>
-                    <tr><th>#</th><th>名称</th><th>SMILES</th><th>状态</th><th>L2 范数</th><th>前 4 维预览</th></tr>
+                    <tr><th data-i18n="common.col_idx">#</th><th data-i18n="common.col_name">名称</th><th data-i18n="common.col_smiles">SMILES</th><th data-i18n="common.col_status">状态</th><th data-i18n="encode.col_norm">L2 范数</th><th data-i18n="encode.col_preview">前 4 维预览</th></tr>
                   </thead>
                   <tbody id="encode-result-tbody"></tbody>
                 </table>
@@ -275,9 +281,9 @@
         <section id="panel-train" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-train">
           <div class="panel-header">
             <div>
-              <div class="eyebrow">Predict · Modeling</div>
-              <h2>分子性质预测建模 (ZAORegressor / ZAOClassifier)</h2>
-              <p class="subtitle">基于骨架交叉验证与 Optuna 自动调参，融合 SVM + LightGBM 训练回归或分类模型，并支持加载已保存模型预测新分子。</p>
+              <div class="eyebrow" data-i18n="train.eyebrow">Predict · Modeling</div>
+              <h2 data-i18n="train.title">分子性质预测建模 (ZAORegressor / ZAOClassifier)</h2>
+              <p class="subtitle" data-i18n="train.subtitle">基于骨架交叉验证与 Optuna 自动调参，融合 SVM + LightGBM 训练回归或分类模型，并支持加载已保存模型预测新分子。</p>
             </div>
           </div>
 
@@ -285,67 +291,67 @@
             <!-- Left: Train -->
             <div class="card">
               <div class="card-header-row">
-                <h3>1. 训练新模型</h3>
-                <button type="button" class="btn btn-secondary btn-sm" id="btn-load-esol-demo">载入 ESOL 水溶性示例 (24 分子)</button>
+                <h3 data-i18n="train.card_title">1. 训练新模型</h3>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-load-esol-demo" data-i18n="train.load_esol">载入 ESOL 水溶性示例 (24 分子)</button>
               </div>
 
               <div class="toolbar-row">
-                <label for="train-file-input" class="btn btn-secondary btn-sm file-label">导入训练 CSV</label>
+                <label for="train-file-input" class="btn btn-secondary btn-sm file-label" data-i18n="train.import_csv">导入训练 CSV</label>
                 <input type="file" id="train-file-input" accept=".csv" class="sr-only" />
-                <span class="muted-text" id="train-dataset-status">尚未载入数据集</span>
+                <span class="muted-text" id="train-dataset-status" data-i18n="train.no_dataset">尚未载入数据集</span>
               </div>
 
               <div id="train-csv-mapper" class="csv-mapper hidden">
-                <label for="train-smiles-col">SMILES 列</label>
+                <label for="train-smiles-col" data-i18n="train.smiles_col">SMILES 列</label>
                 <select id="train-smiles-col" class="input-select input-sm"></select>
-                <label for="train-target-col">目标标签列 (y)</label>
+                <label for="train-target-col" data-i18n="train.target_col">目标标签列 (y)</label>
                 <select id="train-target-col" class="input-select input-sm"></select>
-                <button type="button" class="btn btn-primary btn-sm" id="btn-apply-train-csv">确认列</button>
+                <button type="button" class="btn btn-primary btn-sm" id="btn-apply-train-csv" data-i18n="train.confirm_cols">确认列</button>
               </div>
 
               <div class="param-grid param-grid-2">
                 <div class="param-field">
-                  <label for="tr-model-name">模型保存名称</label>
+                  <label for="tr-model-name" data-i18n="train.model_name">模型保存名称</label>
                   <input id="tr-model-name" type="text" value="esol_solubility_model" class="input-text" />
                 </div>
                 <div class="param-field">
-                  <label for="tr-task-type">任务类型</label>
+                  <label for="tr-task-type" data-i18n="train.task_type">任务类型</label>
                   <select id="tr-task-type" class="input-select">
-                    <option value="regression">回归 (ZAORegressor)</option>
-                    <option value="classification">分类 (ZAOClassifier)</option>
+                    <option value="regression" data-i18n="train.task_reg">回归 (ZAORegressor)</option>
+                    <option value="classification" data-i18n="train.task_clf">分类 (ZAOClassifier)</option>
                   </select>
                 </div>
                 <div class="param-field">
-                  <label for="tr-trials">Optuna 调参次数 (n_trials)</label>
+                  <label for="tr-trials" data-i18n="train.trials">Optuna 调参次数 (n_trials)</label>
                   <input id="tr-trials" type="number" min="5" max="200" value="10" class="input-text" />
                 </div>
                 <div class="param-field">
-                  <label for="tr-cv">骨架折数 (cv)</label>
+                  <label for="tr-cv" data-i18n="train.cv">骨架折数 (cv)</label>
                   <input id="tr-cv" type="number" min="2" max="10" value="5" class="input-text" />
                 </div>
                 <div class="param-field">
-                  <label for="tr-jobs">CPU 并发 (n_jobs)</label>
+                  <label for="tr-jobs" data-i18n="train.jobs">CPU 并发 (n_jobs)</label>
                   <input id="tr-jobs" type="number" min="1" max="16" value="4" class="input-text" />
                 </div>
                 <div class="param-field">
-                  <label for="tr-batch">ZAO 批大小 (batch_size)</label>
+                  <label for="tr-batch" data-i18n="train.batch">ZAO 批大小 (batch_size)</label>
                   <input id="tr-batch" type="number" min="1" max="128" value="16" class="input-text" />
                 </div>
               </div>
 
               <div class="checkbox-row">
-                <label class="check-item"><input type="checkbox" id="tr-use-zao" checked /> 启用 ZAO 4D 表征</label>
-                <label class="check-item"><input type="checkbox" id="tr-search-blocks" checked /> 自动优选特征块</label>
-                <label class="check-item"><input type="checkbox" id="tr-use-mordred" /> 启用 Mordred 1,613 维描述符（较慢且吃内存）</label>
+                <label class="check-item"><input type="checkbox" id="tr-use-zao" checked /> <span data-i18n="train.use_zao">启用 ZAO 4D 表征</span></label>
+                <label class="check-item"><input type="checkbox" id="tr-search-blocks" checked /> <span data-i18n="train.search_blocks">自动优选特征块</span></label>
+                <label class="check-item"><input type="checkbox" id="tr-use-mordred" /> <span data-i18n="train.use_mordred">启用 Mordred 1,613 维描述符（较慢且吃内存）</span></label>
               </div>
 
               <div class="action-row">
-                <button type="button" class="btn btn-primary" id="btn-run-train">开始训练模型</button>
+                <button type="button" class="btn btn-primary" id="btn-run-train" data-i18n="train.run_btn">开始训练模型</button>
               </div>
 
               <div id="train-progress-wrap" class="hidden" style="margin-top: 12px;">
                 <div class="card-header-row">
-                  <span class="field-label">训练日志</span>
+                  <span class="field-label" data-i18n="train.log_label">训练日志</span>
                   <span class="badge badge-running" id="train-status-badge">训练中</span>
                 </div>
                 <pre id="train-log-box" class="log-box"></pre>
@@ -361,23 +367,23 @@
             <!-- Right: Predict -->
             <div class="card">
               <div class="card-header-row">
-                <h3>2. 使用已保存模型预测新分子</h3>
-                <button type="button" class="btn btn-secondary btn-sm" id="btn-refresh-models">刷新模型列表</button>
+                <h3 data-i18n="predict.card_title">2. 使用已保存模型预测新分子</h3>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-refresh-models" data-i18n="predict.refresh_models">刷新模型列表</button>
               </div>
 
               <div class="param-field" style="margin-bottom: 10px;">
-                <label for="pred-model-select">选择本地模型 (models/*.joblib)</label>
+                <label for="pred-model-select" data-i18n="predict.select_model">选择本地模型 (models/*.joblib)</label>
                 <select id="pred-model-select" class="input-select">
-                  <option value="">暂无已保存模型，请先在左侧训练</option>
+                  <option value="" data-i18n="predict.no_models">暂无已保存模型，请先在左侧训练</option>
                 </select>
               </div>
 
-              <label for="pred-smiles-input" class="field-label">待预测 SMILES（每行一个，支持 <code>名称,SMILES</code>）</label>
+              <label for="pred-smiles-input" class="field-label" data-i18n-html="predict.smiles_label_html">待预测 SMILES（每行一个，支持 <code>名称,SMILES</code>）</label>
               <textarea id="pred-smiles-input" class="code-textarea" rows="6" placeholder="Aspirin,CC(=O)Oc1ccccc1C(=O)O&#10;Naproxen,COc1ccc2cc(C(C)C(=O)O)ccc2c1"></textarea>
 
               <div class="action-row">
-                <button type="button" class="btn btn-primary" id="btn-run-predict">开始预测</button>
-                <a id="dl-pred-csv" class="btn btn-secondary btn-sm hidden" download>下载预测 CSV</a>
+                <button type="button" class="btn btn-primary" id="btn-run-predict" data-i18n="predict.run_btn">开始预测</button>
+                <a id="dl-pred-csv" class="btn btn-secondary btn-sm hidden" download data-i18n="predict.dl_csv">下载预测 CSV</a>
               </div>
 
               <div id="pred-progress-wrap" class="hidden" style="margin-top: 12px;">
@@ -387,7 +393,7 @@
               <div id="pred-results" class="hidden" style="margin-top: 12px;">
                 <div class="table-wrap">
                   <table class="data-table">
-                    <thead><tr><th>#</th><th>名称</th><th>SMILES</th><th>预测结果</th></tr></thead>
+                    <thead><tr><th data-i18n="common.col_idx">#</th><th data-i18n="common.col_name">名称</th><th data-i18n="common.col_smiles">SMILES</th><th data-i18n="predict.col_pred">预测结果</th></tr></thead>
                     <tbody id="pred-result-tbody"></tbody>
                   </table>
                 </div>
@@ -400,56 +406,56 @@
         <section id="panel-scaffold" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-scaffold">
           <div class="panel-header">
             <div>
-              <div class="eyebrow">Scaffold · Split</div>
-              <h2>分子骨架划分与防泄漏检查</h2>
-              <p class="subtitle">基于 Bemis-Murcko 骨架将同类核心母核约束在同一划分中，避免随机划分导致的测试集信息泄漏。</p>
+              <div class="eyebrow" data-i18n="scaffold.eyebrow">Scaffold · Split</div>
+              <h2 data-i18n="scaffold.title">分子骨架划分与防泄漏检查</h2>
+              <p class="subtitle" data-i18n="scaffold.subtitle">基于 Bemis-Murcko 骨架将同类核心母核约束在同一划分中，避免随机划分导致的测试集信息泄漏。</p>
             </div>
           </div>
 
           <div class="card">
             <div class="card-toolbar">
-              <button type="button" class="btn btn-secondary btn-sm" id="btn-load-scaffold-preset">载入骨架对比示例 (12 分子)</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-load-scaffold-preset" data-i18n="scaffold.load_preset">载入骨架对比示例 (12 分子)</button>
               <div class="toolbar-group">
-                <label for="scaf-type">骨架定义</label>
+                <label for="scaf-type" data-i18n="scaffold.type_label">骨架定义</label>
                 <select id="scaf-type" class="input-select input-sm">
-                  <option value="generic">generic（碳骨架，更严格）</option>
-                  <option value="murcko">murcko（保留杂原子与键级）</option>
+                  <option value="generic" data-i18n="scaffold.type_generic">generic（碳骨架，更严格）</option>
+                  <option value="murcko" data-i18n="scaffold.type_murcko">murcko（保留杂原子与键级）</option>
                 </select>
-                <label for="scaf-mode">划分方式</label>
+                <label for="scaf-mode" data-i18n="scaffold.mode_label">划分方式</label>
                 <select id="scaf-mode" class="input-select input-sm">
-                  <option value="kfold">GroupKFold (K 折)</option>
-                  <option value="shuffle">GroupShuffleSplit (Train/Test)</option>
+                  <option value="kfold" data-i18n="scaffold.mode_kfold">GroupKFold (K 折)</option>
+                  <option value="shuffle" data-i18n="scaffold.mode_shuffle">GroupShuffleSplit (Train/Test)</option>
                 </select>
                 <label for="scaf-param" id="scaf-param-label">折数</label>
                 <input id="scaf-param" type="number" min="2" max="20" value="4" class="input-text input-xs" />
-                <button type="button" class="btn btn-primary btn-sm" id="btn-run-scaffold">执行划分</button>
+                <button type="button" class="btn btn-primary btn-sm" id="btn-run-scaffold" data-i18n="scaffold.run_btn">执行划分</button>
               </div>
             </div>
 
-            <label for="scaffold-smiles-input" class="field-label">SMILES 列表（每行一个，支持 <code>名称,SMILES</code>）</label>
-            <textarea id="scaffold-smiles-input" class="code-textarea" rows="5" placeholder="点击「载入骨架对比示例」或粘贴自己的 SMILES 列表…"></textarea>
+            <label for="scaffold-smiles-input" class="field-label" data-i18n-html="scaffold.smiles_label_html">SMILES 列表（每行一个，支持 <code>名称,SMILES</code>）</label>
+            <textarea id="scaffold-smiles-input" class="code-textarea" rows="5" placeholder="点击「载入骨架对比示例」或粘贴自己的 SMILES 列表…" data-i18n-placeholder="scaffold.smiles_ph"></textarea>
           </div>
 
           <div id="scaffold-results" class="hidden">
             <div class="metrics-strip">
-              <div class="metric-box"><span class="metric-label">总分子数</span><strong id="scaf-stat-total">-</strong></div>
-              <div class="metric-box"><span class="metric-label">独特骨架数</span><strong id="scaf-stat-unique">-</strong></div>
-              <div class="metric-box"><span class="metric-label">最大骨架簇占比</span><strong id="scaf-stat-max">-</strong></div>
+              <div class="metric-box"><span class="metric-label" data-i18n="scaffold.stat_total">总分子数</span><strong id="scaf-stat-total">-</strong></div>
+              <div class="metric-box"><span class="metric-label" data-i18n="scaffold.stat_unique">独特骨架数</span><strong id="scaf-stat-unique">-</strong></div>
+              <div class="metric-box"><span class="metric-label" data-i18n="scaffold.stat_max">最大骨架簇占比</span><strong id="scaf-stat-max">-</strong></div>
               <div class="metric-actions">
-                <a id="dl-scaf-csv" class="btn btn-primary btn-sm" download>导出划分 CSV</a>
+                <a id="dl-scaf-csv" class="btn btn-primary btn-sm" download data-i18n="scaffold.dl_csv">导出划分 CSV</a>
               </div>
             </div>
 
             <div class="card">
-              <h3>高频分子骨架结构 (Top 16)</h3>
+              <h3 data-i18n="scaffold.top_title">高频分子骨架结构 (Top 16)</h3>
               <div id="scaffold-svg-grid" class="mol-grid"></div>
             </div>
 
             <div class="card">
-              <h3>逐分子划分结果</h3>
+              <h3 data-i18n="scaffold.table_title">逐分子划分结果</h3>
               <div class="table-wrap">
                 <table class="data-table">
-                  <thead><tr><th>#</th><th>名称</th><th>SMILES</th><th>所属骨架</th><th>划分归属</th></tr></thead>
+                  <thead><tr><th data-i18n="common.col_idx">#</th><th data-i18n="common.col_name">名称</th><th data-i18n="common.col_smiles">SMILES</th><th data-i18n="scaffold.col_scaffold">所属骨架</th><th data-i18n="scaffold.col_split">划分归属</th></tr></thead>
                   <tbody id="scaffold-result-tbody"></tbody>
                 </table>
               </div>
@@ -461,17 +467,17 @@
         <section id="panel-egmof" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-egmof">
           <div class="panel-header">
             <div>
-              <div class="eyebrow">Inverse Design · EGMOF</div>
-              <h2>MOF 条件逆向生成与有机配体 ZAO 联用 (EGMOF)</h2>
-              <p class="subtitle">通过独立 <code>egmof-rs</code> 引擎生成高吸附 MOF 序列，自动拆解并封端其中的已知/全新 SELFIES 有机配体，一键送入 ZAO 做 4D 化学空间与溶解度筛选。</p>
+              <div class="eyebrow" data-i18n="egmof.eyebrow">Inverse Design · EGMOF</div>
+              <h2 data-i18n="egmof.title">MOF 条件逆向生成与有机配体 ZAO 联用 (EGMOF)</h2>
+              <p class="subtitle" data-i18n-html="egmof.subtitle_html">通过独立 <code>egmof-rs</code> 引擎生成高吸附 MOF 序列，自动拆解并封端其中的已知/全新 SELFIES 有机配体，一键送入 ZAO 做 4D 化学空间与溶解度筛选。</p>
             </div>
-            <button type="button" class="btn btn-secondary btn-sm" id="btn-egmof-refresh">检测 EGMOF 引擎</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-egmof-refresh" data-i18n="egmof.refresh_btn">检测 EGMOF 引擎</button>
           </div>
 
           <!-- Status & Path Config -->
           <div class="card">
             <div class="card-header-row">
-              <h3>独立引擎环境状态（零 Python 依赖冲突）</h3>
+              <h3 data-i18n="egmof.status_title">独立引擎环境状态（零 Python 依赖冲突）</h3>
               <span class="muted-text" id="egmof-catalog-pill">内置 248 个 EGMOF 有机单元目录</span>
             </div>
             <div class="status-pills-row" id="egmof-status-pills">
@@ -482,28 +488,28 @@
             </div>
 
             <details id="egmof-config-details" class="egmof-config-details">
-              <summary>配置 <code>egmof-rs</code> 可执行文件、ONNX 模型目录与可选 CIF 组装环境</summary>
+              <summary data-i18n-html="egmof.cfg_summary_html">配置 <code>egmof-rs</code> 可执行文件、ONNX 模型目录与可选 CIF 组装环境</summary>
               <div class="param-grid param-grid-2" style="margin-top: 10px;">
                 <div class="param-field">
-                  <label for="cfg-egmof-bin">egmof-rs 可执行文件路径</label>
-                  <input id="cfg-egmof-bin" type="text" class="input-text" placeholder="留空自动探测，如 .../EGMOF/egmof-rs/target/release/egmof-rs" />
+                  <label for="cfg-egmof-bin" data-i18n="egmof.cfg_bin">egmof-rs 可执行文件路径</label>
+                  <input id="cfg-egmof-bin" type="text" class="input-text" placeholder="留空自动探测，如 .../EGMOF/egmof-rs/target/release/egmof-rs" data-i18n-placeholder="egmof.cfg_bin_ph" />
                 </div>
                 <div class="param-field">
-                  <label for="cfg-egmof-models">ONNX models 目录（含 metadata.json）</label>
-                  <input id="cfg-egmof-models" type="text" class="input-text" placeholder="留空自动探测，如 .../EGMOF/egmof-rs/models" />
+                  <label for="cfg-egmof-models" data-i18n="egmof.cfg_models">ONNX models 目录（含 metadata.json）</label>
+                  <input id="cfg-egmof-models" type="text" class="input-text" placeholder="留空自动探测，如 .../EGMOF/egmof-rs/models" data-i18n-placeholder="egmof.cfg_models_ph" />
                 </div>
                 <div class="param-field">
-                  <label for="cfg-egmof-repo">可选：EGMOF 仓库路径（仅 .cif 组装用）</label>
-                  <input id="cfg-egmof-repo" type="text" class="input-text" placeholder="如 .../EGMOF" />
+                  <label for="cfg-egmof-repo" data-i18n="egmof.cfg_repo">可选：EGMOF 仓库路径（仅 .cif 组装用）</label>
+                  <input id="cfg-egmof-repo" type="text" class="input-text" placeholder="如 .../EGMOF" data-i18n-placeholder="egmof.cfg_repo_ph" />
                 </div>
                 <div class="param-field">
-                  <label for="cfg-egmof-python">可选：EGMOF 独立 Python 路径（含 pormake）</label>
-                  <input id="cfg-egmof-python" type="text" class="input-text" placeholder="如 .../EGMOF/.venv/bin/python" />
+                  <label for="cfg-egmof-python" data-i18n="egmof.cfg_python">可选：EGMOF 独立 Python 路径（含 pormake）</label>
+                  <input id="cfg-egmof-python" type="text" class="input-text" placeholder="如 .../EGMOF/.venv/bin/python" data-i18n-placeholder="egmof.cfg_python_ph" />
                 </div>
               </div>
               <div class="action-row">
-                <button type="button" class="btn btn-primary btn-sm" id="btn-save-egmof-config">保存并重新检测</button>
-                <span class="muted-text" id="egmof-config-hint">配置保存在本地 <code>egmof_config.json</code>（不写入 Git）。</span>
+                <button type="button" class="btn btn-primary btn-sm" id="btn-save-egmof-config" data-i18n="egmof.cfg_save">保存并重新检测</button>
+                <span class="muted-text" id="egmof-config-hint" data-i18n-html="egmof.cfg_hint_html">配置保存在本地 <code>egmof_config.json</code>（不写入 Git）。</span>
               </div>
             </details>
           </div>
@@ -511,92 +517,92 @@
           <!-- Card 1: Generate / Import MOFs -->
           <div class="card">
             <div class="card-header-row">
-              <h3>1. 条件生成 MOF（<code>egmof-rs</code> 子进程）或导入候选列表</h3>
+              <h3 data-i18n-html="egmof.card1_html">1. 条件生成 MOF（<code>egmof-rs</code> 子进程）或导入候选列表</h3>
               <div class="toolbar-group">
-                <button type="button" class="btn btn-secondary btn-sm" id="btn-load-egmof-demo">载入 H₂ 储氢示例 MOF (12 个)</button>
-                <label for="egmof-file-input" class="btn btn-secondary btn-sm file-label">导入 egmof-rs CSV / 列表</label>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-load-egmof-demo" data-i18n="egmof.load_demo">载入 H₂ 储氢示例 MOF (12 个)</button>
+                <label for="egmof-file-input" class="btn btn-secondary btn-sm file-label" data-i18n="egmof.import_csv">导入 egmof-rs CSV / 列表</label>
                 <input type="file" id="egmof-file-input" accept=".csv,.txt" class="sr-only" />
               </div>
             </div>
 
             <div class="param-grid param-grid-4">
               <div class="param-field">
-                <label for="egmof-target">目标性质 (target, 如 H₂ g/L)</label>
+                <label for="egmof-target" data-i18n="egmof.target">目标性质 (target, 如 H₂ g/L)</label>
                 <input id="egmof-target" type="number" step="0.5" value="25.0" class="input-text" />
               </div>
               <div class="param-field">
-                <label for="egmof-num-samples">扩散采样数 (num_samples)</label>
+                <label for="egmof-num-samples" data-i18n="egmof.num_samples">扩散采样数 (num_samples)</label>
                 <input id="egmof-num-samples" type="number" min="1" max="2048" value="64" class="input-text" />
               </div>
               <div class="param-field">
-                <label for="egmof-sampler">采样器 (sampler)</label>
+                <label for="egmof-sampler" data-i18n="egmof.sampler">采样器 (sampler)</label>
                 <select id="egmof-sampler" class="input-select" style="width:100%;">
-                  <option value="ddim">DDIM (快速采样)</option>
-                  <option value="ddpm">DDPM (1000 步标准)</option>
+                  <option value="ddim" data-i18n="egmof.sampler_ddim">DDIM (快速采样)</option>
+                  <option value="ddpm" data-i18n="egmof.sampler_ddpm">DDPM (1000 步标准)</option>
                 </select>
               </div>
               <div class="param-field">
-                <label for="egmof-steps">去噪步数 (steps)</label>
+                <label for="egmof-steps" data-i18n="egmof.steps">去噪步数 (steps)</label>
                 <input id="egmof-steps" type="number" min="1" max="1000" value="50" class="input-text" />
               </div>
               <div class="param-field">
-                <label for="egmof-topk">Beam 宽度 (topk)</label>
+                <label for="egmof-topk" data-i18n="egmof.topk">Beam 宽度 (topk)</label>
                 <input id="egmof-topk" type="number" min="1" max="20" value="5" class="input-text" />
               </div>
               <div class="param-field">
-                <label for="egmof-wmse-target">WMSE 阈值 (wmse_target)</label>
+                <label for="egmof-wmse-target" data-i18n="egmof.wmse_target">WMSE 阈值 (wmse_target)</label>
                 <input id="egmof-wmse-target" type="number" min="0.05" step="0.05" value="0.5" class="input-text" />
               </div>
               <div class="param-field">
-                <label for="egmof-device">推理设备 (device)</label>
+                <label for="egmof-device" data-i18n="egmof.device">推理设备 (device)</label>
                 <select id="egmof-device" class="input-select" style="width:100%;">
                   <option value="auto">auto</option>
                   <option value="cpu">cpu</option>
                 </select>
               </div>
               <div class="param-field">
-                <label for="egmof-seed">随机种子 (seed)</label>
+                <label for="egmof-seed" data-i18n="egmof.seed">随机种子 (seed)</label>
                 <input id="egmof-seed" type="number" value="42" class="input-text" />
               </div>
             </div>
 
             <div class="action-row">
-              <button type="button" class="btn btn-primary" id="btn-run-egmof-gen">启动 egmof-rs 生成 MOF</button>
-              <button type="button" class="btn btn-secondary hidden" id="btn-cancel-egmof-gen">取消</button>
-              <label for="egmof-timeout" class="inline-label">超时 (s)</label>
+              <button type="button" class="btn btn-primary" id="btn-run-egmof-gen" data-i18n="egmof.run_gen">启动 egmof-rs 生成 MOF</button>
+              <button type="button" class="btn btn-secondary hidden" id="btn-cancel-egmof-gen" data-i18n="common.cancel">取消</button>
+              <label for="egmof-timeout" class="inline-label" data-i18n="egmof.timeout">超时 (s)</label>
               <input id="egmof-timeout" type="number" value="1800" min="30" max="86400" step="60" class="input-text input-sm" style="width: 90px;" />
-              <span class="muted-text">执行前自动释放本机 ZAO GPU/MPS 显存，避免多模型显存竞争。</span>
+              <span class="muted-text" data-i18n="egmof.gen_note">执行前自动释放本机 ZAO GPU/MPS 显存，避免多模型显存竞争。</span>
             </div>
 
             <div id="egmof-gen-progress-wrap" class="hidden" style="margin-top: 12px;">
               <div class="card-header-row">
-                <span class="field-label">egmof-rs 执行日志</span>
+                <span class="field-label" data-i18n="egmof.gen_log_title">egmof-rs 执行日志</span>
                 <span class="badge badge-running" id="egmof-gen-status-badge">运行中</span>
               </div>
               <pre id="egmof-gen-log-box" class="log-box"></pre>
             </div>
 
             <div style="margin-top: 14px;">
-              <label for="egmof-mof-input" class="field-label">候选 MOF 序列列表（支持 <code>filename,wmse,pred_value</code> 或每行一个 <code>topo+node+edge</code> 序列，可编辑后点击下方提取配体）</label>
-              <textarea id="egmof-mof-input" class="code-textarea" rows="4" placeholder="点击右上角「载入 H₂ 储氢示例 MOF」，或运行 egmof-rs / 导入 CSV…"></textarea>
+              <label for="egmof-mof-input" class="field-label" data-i18n-html="egmof.mof_input_html">候选 MOF 序列列表（支持 <code>filename,wmse,pred_value</code> 或每行一个 <code>topo+node+edge</code> 序列，可编辑后点击下方提取配体）</label>
+              <textarea id="egmof-mof-input" class="code-textarea" rows="4" placeholder="点击右上角「载入 H₂ 储氢示例 MOF」，或运行 egmof-rs / 导入 CSV…" data-i18n-placeholder="egmof.mof_input_ph"></textarea>
             </div>
 
             <div id="egmof-mof-results" class="hidden" style="margin-top: 14px;">
               <div class="metrics-strip compact" id="egmof-mof-metrics"></div>
               <div class="toolbar-row" style="justify-content: space-between;">
                 <div class="toolbar-group">
-                  <a id="dl-egmof-mof-csv" class="btn btn-secondary btn-sm hidden" download>下载 MOF CSV</a>
+                  <a id="dl-egmof-mof-csv" class="btn btn-secondary btn-sm hidden" download data-i18n="egmof.dl_mof_csv">下载 MOF CSV</a>
                 </div>
                 <div class="toolbar-group">
-                  <label for="egmof-cif-opt" class="inline-label">构象优化</label>
+                  <label for="egmof-cif-opt" class="inline-label" data-i18n="egmof.cif_opt">构象优化</label>
                   <select id="egmof-cif-opt" class="input-select input-sm">
-                    <option value="mmff">RDKit MMFF94</option>
-                    <option value="uff">RDKit UFF</option>
-                    <option value="xtb">xTB (需安装 xtb)</option>
+                    <option value="mmff" data-i18n="egmof.cif_opt_mmff">RDKit MMFF94</option>
+                    <option value="uff" data-i18n="egmof.cif_opt_uff">RDKit UFF</option>
+                    <option value="xtb" data-i18n="egmof.cif_opt_xtb">xTB (需安装 xtb)</option>
                   </select>
-                  <button type="button" class="btn btn-secondary btn-sm" id="btn-egmof-build-cif">组装选中 MOF (.cif)</button>
-                  <button type="button" class="btn btn-secondary btn-sm hidden" id="btn-cancel-egmof-cif">取消组装</button>
-                  <a id="dl-egmof-cif-zip" class="btn btn-primary btn-sm hidden" download>下载 .cif ZIP</a>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btn-egmof-build-cif" data-i18n="egmof.build_cif">组装选中 MOF (.cif)</button>
+                  <button type="button" class="btn btn-secondary btn-sm hidden" id="btn-cancel-egmof-cif" data-i18n="egmof.cancel_cif">取消组装</button>
+                  <a id="dl-egmof-cif-zip" class="btn btn-primary btn-sm hidden" download data-i18n="egmof.dl_cif_zip">下载 .cif ZIP</a>
                 </div>
               </div>
               <div id="egmof-cif-progress-wrap" class="hidden" style="margin-bottom: 10px;">
@@ -606,14 +612,14 @@
                 <table class="data-table">
                   <thead>
                     <tr>
-                      <th><input type="checkbox" id="egmof-select-all-mofs" checked title="全选/取消全选" /></th>
-                      <th>#</th>
-                      <th>MOF 序列</th>
-                      <th>拓扑</th>
-                      <th>金属 / 直接边</th>
-                      <th>有机配体</th>
-                      <th>WMSE</th>
-                      <th>预测值</th>
+                      <th><input type="checkbox" id="egmof-select-all-mofs" checked title="全选/取消全选" data-i18n-title="egmof.select_all_title" /></th>
+                      <th data-i18n="common.col_idx">#</th>
+                      <th data-i18n="egmof.col_seq">MOF 序列</th>
+                      <th data-i18n="egmof.col_topo">拓扑</th>
+                      <th data-i18n="egmof.col_metals">金属 / 直接边</th>
+                      <th data-i18n="egmof.col_organics">有机配体</th>
+                      <th data-i18n="egmof.col_wmse">WMSE</th>
+                      <th data-i18n="egmof.col_pred">预测值</th>
                     </tr>
                   </thead>
                   <tbody id="egmof-mof-tbody"></tbody>
@@ -625,42 +631,42 @@
           <!-- Card 2: Linker Extraction + ZAO 4D Bridge -->
           <div class="card">
             <div class="card-header-row">
-              <h3>2. 有机配体提取、<code>[Lr]</code> 封端与 ZAO 4D 联用</h3>
+              <h3 data-i18n-html="egmof.card2_html">2. 有机配体提取、<code>[Lr]</code> 封端与 ZAO 4D 联用</h3>
               <div class="toolbar-group">
-                <label for="egmof-cap-mode" class="inline-label">封端策略</label>
+                <label for="egmof-cap-mode" class="inline-label" data-i18n="egmof.cap_mode">封端策略</label>
                 <select id="egmof-cap-mode" class="input-select input-sm">
-                  <option value="auto">智能封端 (碳位 -COOH / 杂原子 -H)</option>
-                  <option value="cooh">全部羧酸 (-COOH)</option>
-                  <option value="h">全部去金属 (-H)</option>
-                  <option value="ch3">全部甲基 (-CH3)</option>
+                  <option value="auto" data-i18n="egmof.cap_auto">智能封端 (碳位 -COOH / 杂原子 -H)</option>
+                  <option value="cooh" data-i18n="egmof.cap_cooh">全部羧酸 (-COOH)</option>
+                  <option value="h" data-i18n="egmof.cap_h">全部去金属 (-H)</option>
+                  <option value="ch3" data-i18n="egmof.cap_ch3">全部甲基 (-CH3)</option>
                 </select>
-                <label class="check-item"><input type="checkbox" id="egmof-dedup" checked /> 按 SMILES 去重</label>
-                <button type="button" class="btn btn-primary btn-sm" id="btn-extract-linkers">提取并校验配体</button>
-                <a id="dl-egmof-linkers-csv" class="btn btn-secondary btn-sm hidden" download>导出配体 CSV</a>
+                <label class="check-item"><input type="checkbox" id="egmof-dedup" checked /> <span data-i18n="egmof.dedup">按 SMILES 去重</span></label>
+                <button type="button" class="btn btn-primary btn-sm" id="btn-extract-linkers" data-i18n="egmof.extract_btn">提取并校验配体</button>
+                <a id="dl-egmof-linkers-csv" class="btn btn-secondary btn-sm hidden" download data-i18n="egmof.dl_linkers_csv">导出配体 CSV</a>
               </div>
             </div>
 
-            <div id="egmof-linker-empty" class="empty-state">
+            <div id="egmof-linker-empty" class="empty-state" data-i18n-html="egmof.linker_empty_html">
               先载入示例 MOF、导入 <code>egmof-rs</code> 结果，或运行逆向生成，再点击「提取并校验配体」即可将 MOF 有机配体转化为 ZAO 可编码的标准分子。
             </div>
 
             <div id="egmof-linker-results" class="hidden">
               <div class="metrics-strip">
-                <div class="metric-box"><span class="metric-label">来源 MOF</span><strong id="egmof-stat-mofs">-</strong></div>
-                <div class="metric-box"><span class="metric-label">独特有机配体</span><strong id="egmof-stat-linkers">-</strong></div>
-                <div class="metric-box"><span class="metric-label">已知 / 全新 SELFIES</span><strong id="egmof-stat-novel">-</strong></div>
-                <div class="metric-box"><span class="metric-label">通过 ZAO 校验</span><strong id="egmof-stat-eligible">-</strong></div>
+                <div class="metric-box"><span class="metric-label" data-i18n="egmof.stat_mofs">来源 MOF</span><strong id="egmof-stat-mofs">-</strong></div>
+                <div class="metric-box"><span class="metric-label" data-i18n="egmof.stat_linkers">独特有机配体</span><strong id="egmof-stat-linkers">-</strong></div>
+                <div class="metric-box"><span class="metric-label" data-i18n="egmof.stat_novel">已知 / 全新 SELFIES</span><strong id="egmof-stat-novel">-</strong></div>
+                <div class="metric-box"><span class="metric-label" data-i18n="egmof.stat_eligible">通过 ZAO 校验</span><strong id="egmof-stat-eligible">-</strong></div>
               </div>
 
               <div class="bridge-bar">
                 <div class="bridge-bar-left">
-                  <strong>ZAO 4D 下游工作流串联</strong>
-                  <label class="check-item"><input type="checkbox" id="egmof-only-eligible" checked /> 仅发送通过 ZAO 校验的配体（100~1000 Da / ≤100 原子 / MMFF94）</label>
+                  <strong data-i18n="egmof.bridge_title">ZAO 4D 下游工作流串联</strong>
+                  <label class="check-item"><input type="checkbox" id="egmof-only-eligible" checked /> <span data-i18n="egmof.only_eligible">仅发送通过 ZAO 校验的配体（100~1000 Da / ≤100 原子 / MMFF94）</span></label>
                 </div>
                 <div class="toolbar-group">
-                  <button type="button" class="btn btn-primary btn-sm" id="btn-send-zao-encode">送入「分子编码与分析」(4D PCA / 相似度)</button>
-                  <button type="button" class="btn btn-secondary btn-sm" id="btn-send-zao-predict">送入「性质预测建模」(溶解度 / QSAR)</button>
-                  <button type="button" class="btn btn-secondary btn-sm" id="btn-send-zao-scaffold">送入「骨架划分工具」(Murcko 去重)</button>
+                  <button type="button" class="btn btn-primary btn-sm" id="btn-send-zao-encode" data-i18n="egmof.send_encode">送入「分子编码与分析」(4D PCA / 相似度)</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btn-send-zao-predict" data-i18n="egmof.send_predict">送入「性质预测建模」(溶解度 / QSAR)</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btn-send-zao-scaffold" data-i18n="egmof.send_scaffold">送入「骨架划分工具」(Murcko 去重)</button>
                 </div>
               </div>
 
@@ -670,14 +676,14 @@
                 <table class="data-table">
                   <thead>
                     <tr>
-                      <th>#</th>
-                      <th>配体 ID</th>
-                      <th>来源类型</th>
-                      <th>CN</th>
-                      <th>封端</th>
-                      <th>封端 SMILES</th>
-                      <th>关联 MOF / 最优 WMSE / 预测</th>
-                      <th>ZAO 域校验</th>
+                      <th data-i18n="common.col_idx">#</th>
+                      <th data-i18n="egmof.col_linker_id">配体 ID</th>
+                      <th data-i18n="egmof.col_source_type">来源类型</th>
+                      <th data-i18n="egmof.col_cn">CN</th>
+                      <th data-i18n="egmof.col_caps">封端</th>
+                      <th data-i18n="egmof.col_capped_smiles">封端 SMILES</th>
+                      <th data-i18n="egmof.col_prov">关联 MOF / 最优 WMSE / 预测</th>
+                      <th data-i18n="egmof.col_zao_check">ZAO 域校验</th>
                     </tr>
                   </thead>
                   <tbody id="egmof-linker-tbody"></tbody>
@@ -691,61 +697,61 @@
         <section id="panel-search" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-search">
           <div class="panel-header">
             <div>
-              <div class="eyebrow">Search · Virtual Screening</div>
-              <h2>相似性检索与虚拟筛选</h2>
-              <p class="subtitle">在已编码的 ZAO 表征库里按余弦相似度检索近邻：既可以拿库内某个分子当查询，也可以输入一个全新的 SMILES（会先编码它）。每一次编码输出（<code>outputs/*.npy</code> + 同名 <code>.csv</code>）都会自动成为可检索的库。</p>
+              <div class="eyebrow" data-i18n="search.eyebrow">Search · Virtual Screening</div>
+              <h2 data-i18n="search.title">相似性检索与虚拟筛选</h2>
+              <p class="subtitle" data-i18n-html="search.subtitle_html">在已编码的 ZAO 表征库里按余弦相似度检索近邻：既可以拿库内某个分子当查询，也可以输入一个全新的 SMILES（会先编码它）。每一次编码输出（<code>outputs/*.npy</code> + 同名 <code>.csv</code>）都会自动成为可检索的库。</p>
             </div>
-            <button type="button" class="btn btn-secondary btn-sm" id="btn-refresh-libraries">刷新库列表</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-refresh-libraries" data-i18n="search.refresh_libs">刷新库列表</button>
           </div>
 
           <div class="card">
             <div class="control-grid">
               <div class="control-stack span-2">
-                <label for="search-library">表征库</label>
-                <select id="search-library" class="input-select"><option value="">正在读取 outputs/ …</option></select>
+                <label for="search-library" data-i18n="search.lib_label">表征库</label>
+                <select id="search-library" class="input-select"><option value="" data-i18n="search.reading_libs">正在读取 outputs/ …</option></select>
                 <span class="lib-meta" id="search-library-meta"></span>
               </div>
               <div class="control-stack span-2">
-                <label>查询方式</label>
-                <div class="segmented" role="group" aria-label="查询方式">
-                  <button type="button" class="active" id="search-mode-lib" data-mode="library">库内分子</button>
-                  <button type="button" id="search-mode-new" data-mode="new">新分子 SMILES</button>
+                <label data-i18n="search.mode_label">查询方式</label>
+                <div class="segmented" role="group" aria-label="查询方式" data-i18n-aria-label="search.mode_aria">
+                  <button type="button" class="active" id="search-mode-lib" data-mode="library" data-i18n="search.mode_lib">库内分子</button>
+                  <button type="button" id="search-mode-new" data-mode="new" data-i18n="search.mode_new">新分子 SMILES</button>
                 </div>
               </div>
             </div>
 
             <div class="control-grid" style="margin-top: 14px;">
               <div class="control-stack span-2" id="search-query-lib-wrap">
-                <label for="search-query-index">查询分子</label>
+                <label for="search-query-index" data-i18n="search.query_mol">查询分子</label>
                 <select id="search-query-index" class="input-select"></select>
               </div>
               <div class="control-stack span-2 hidden" id="search-query-new-wrap">
-                <label for="search-query-smiles">查询 SMILES（使用本机引擎编码，约数秒）</label>
-                <input id="search-query-smiles" type="text" class="input-text" placeholder="例如 CC(=O)Nc1ccc(O)cc1" spellcheck="false" />
+                <label for="search-query-smiles" data-i18n="search.query_smiles">查询 SMILES（使用本机引擎编码，约数秒）</label>
+                <input id="search-query-smiles" type="text" class="input-text" placeholder="例如 CC(=O)Nc1ccc(O)cc1" data-i18n-placeholder="search.query_smiles_ph" spellcheck="false" />
               </div>
               <div class="control-stack">
-                <label for="search-topk">返回 Top-K</label>
+                <label for="search-topk" data-i18n="search.topk">返回 Top-K</label>
                 <input id="search-topk" type="number" min="1" max="200" value="12" class="input-text" />
               </div>
               <div class="control-stack">
-                <label for="search-min-score">最低相似度 <span class="range-val" id="search-min-score-val">不限</span></label>
+                <label for="search-min-score"><span data-i18n="search.min_score_label">最低相似度</span> <span class="range-val" id="search-min-score-val">不限</span></label>
                 <input id="search-min-score" type="range" min="-0.05" max="1" step="0.05" value="-0.05" class="slider" />
               </div>
             </div>
 
             <div class="control-row" style="margin-top: 16px;">
               <label class="switch-row" for="search-exclude-self" style="flex: 1; min-width: 260px;">
-                <span class="switch-text"><span>排除查询分子自身</span><small>库内查询时，不把自己算作第 1 名</small></span>
+                <span class="switch-text"><span data-i18n="search.exclude_self">排除查询分子自身</span><small data-i18n="search.exclude_self_sub">库内查询时，不把自己算作第 1 名</small></span>
                 <input type="checkbox" id="search-exclude-self" checked />
                 <span class="switch" aria-hidden="true"></span>
               </label>
-              <button type="button" class="btn btn-primary" id="btn-run-search">开始检索</button>
+              <button type="button" class="btn btn-primary" id="btn-run-search" data-i18n="search.run_btn">开始检索</button>
             </div>
           </div>
 
           <div id="search-progress-card" class="card hidden">
             <div class="card-header-row">
-              <h3>检索日志</h3>
+              <h3 data-i18n="search.log_title">检索日志</h3>
               <span class="badge badge-running" id="search-status-badge">运行中</span>
             </div>
             <pre id="search-log-box" class="log-box"></pre>
@@ -754,10 +760,10 @@
           <div id="search-results" class="hidden">
             <div class="card">
               <div class="card-header-row">
-                <h3>查询与命中</h3>
+                <h3 data-i18n="search.hits_title">查询与命中</h3>
                 <div class="control-row">
                   <span class="muted-text" id="search-result-meta"></span>
-                  <a id="dl-search-csv" class="btn btn-secondary btn-sm hidden" download>下载 .csv</a>
+                  <a id="dl-search-csv" class="btn btn-secondary btn-sm hidden" download data-i18n="common.download_csv">下载 .csv</a>
                 </div>
               </div>
               <div class="query-strip" id="search-query-strip"></div>
@@ -770,45 +776,45 @@
         <section id="panel-cluster" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-cluster">
           <div class="panel-header">
             <div>
-              <div class="eyebrow">Chemical Space · Clustering</div>
-              <h2>化学空间聚类与多样性挑选</h2>
-              <p class="subtitle">对一个表征库做 k-means++ 聚类（L2 归一化后的余弦几何），给出每簇代表分子与轮廓系数；再用 MaxMin 贪心挑出一组彼此最远的分子，适合做实验前的代表性子集。</p>
+              <div class="eyebrow" data-i18n="cluster.eyebrow">Chemical Space · Clustering</div>
+              <h2 data-i18n="cluster.title">化学空间聚类与多样性挑选</h2>
+              <p class="subtitle" data-i18n="cluster.subtitle">对一个表征库做 k-means++ 聚类（L2 归一化后的余弦几何），给出每簇代表分子与轮廓系数；再用 MaxMin 贪心挑出一组彼此最远的分子，适合做实验前的代表性子集。</p>
             </div>
           </div>
 
           <div class="card">
             <div class="control-grid">
               <div class="control-stack span-2">
-                <label for="cluster-library">表征库</label>
-                <select id="cluster-library" class="input-select"><option value="">正在读取 outputs/ …</option></select>
+                <label for="cluster-library" data-i18n="search.lib_label">表征库</label>
+                <select id="cluster-library" class="input-select"><option value="" data-i18n="search.reading_libs">正在读取 outputs/ …</option></select>
                 <span class="lib-meta" id="cluster-library-meta"></span>
               </div>
               <div class="control-stack">
-                <label for="cluster-k">簇数 k</label>
+                <label for="cluster-k" data-i18n="cluster.k_label">簇数 k</label>
                 <input id="cluster-k" type="number" min="2" max="50" value="6" class="input-text" />
               </div>
               <div class="control-stack">
-                <label for="cluster-pick">MaxMin 挑选数</label>
+                <label for="cluster-pick" data-i18n="cluster.pick_label">MaxMin 挑选数</label>
                 <input id="cluster-pick" type="number" min="1" max="500" value="12" class="input-text" />
               </div>
               <div class="control-stack">
-                <label for="cluster-seed">随机种子</label>
+                <label for="cluster-seed" data-i18n="cluster.seed_label">随机种子</label>
                 <input id="cluster-seed" type="number" min="0" max="10000" value="0" class="input-text" />
               </div>
               <div class="control-stack">
-                <label for="cluster-max">最多参与分子</label>
+                <label for="cluster-max" data-i18n="cluster.max_label">最多参与分子</label>
                 <input id="cluster-max" type="number" min="10" max="50000" value="4000" class="input-text" />
               </div>
             </div>
             <div class="control-row" style="margin-top: 16px; justify-content: flex-end;">
-              <span class="muted-text">k-means 重启 4 次取惯性最小者；超出上限时按种子随机抽样。</span>
-              <button type="button" class="btn btn-primary" id="btn-run-cluster">开始聚类</button>
+              <span class="muted-text" data-i18n="cluster.hint">k-means 重启 4 次取惯性最小者；超出上限时按种子随机抽样。</span>
+              <button type="button" class="btn btn-primary" id="btn-run-cluster" data-i18n="cluster.run_btn">开始聚类</button>
             </div>
           </div>
 
           <div id="cluster-progress-card" class="card hidden">
             <div class="card-header-row">
-              <h3>聚类日志</h3>
+              <h3 data-i18n="cluster.log_title">聚类日志</h3>
               <span class="badge badge-running" id="cluster-status-badge">运行中</span>
             </div>
             <pre id="cluster-log-box" class="log-box"></pre>
@@ -816,28 +822,28 @@
 
           <div id="cluster-results" class="hidden">
             <div class="metrics-strip">
-              <div class="metric-box"><span class="metric-label">参与分子</span><strong id="res-cl-n">-</strong></div>
-              <div class="metric-box"><span class="metric-label">非空簇</span><strong id="res-cl-k">-</strong></div>
-              <div class="metric-box"><span class="metric-label">轮廓系数</span><strong id="res-cl-sil" class="accent">-</strong></div>
-              <div class="metric-box"><span class="metric-label">挑选集最小距离</span><strong id="res-cl-spread">-</strong></div>
+              <div class="metric-box"><span class="metric-label" data-i18n="cluster.metric_n">参与分子</span><strong id="res-cl-n">-</strong></div>
+              <div class="metric-box"><span class="metric-label" data-i18n="cluster.metric_k">非空簇</span><strong id="res-cl-k">-</strong></div>
+              <div class="metric-box"><span class="metric-label" data-i18n="cluster.metric_sil">轮廓系数</span><strong id="res-cl-sil" class="accent">-</strong></div>
+              <div class="metric-box"><span class="metric-label" data-i18n="cluster.metric_spread">挑选集最小距离</span><strong id="res-cl-spread">-</strong></div>
               <div class="metric-actions">
-                <a id="dl-cluster-csv" class="btn btn-primary btn-sm hidden" download>下载分簇 .csv</a>
+                <a id="dl-cluster-csv" class="btn btn-primary btn-sm hidden" download data-i18n="cluster.dl_csv">下载分簇 .csv</a>
               </div>
             </div>
 
             <div class="two-col-grid">
               <div class="card">
                 <div class="card-header-row">
-                  <h3>PCA 投影 · 按簇着色</h3>
-                  <span class="muted-text" id="cluster-hover-info">悬停散点查看分子；点击图例聚焦单簇</span>
+                  <h3 data-i18n="cluster.pca_title">PCA 投影 · 按簇着色</h3>
+                  <span class="muted-text" id="cluster-hover-info" data-i18n="cluster.pca_hover">悬停散点查看分子；点击图例聚焦单簇</span>
                 </div>
                 <div id="cluster-svg-wrap" class="viz-wrap"></div>
                 <div class="cluster-legend" id="cluster-legend"></div>
               </div>
               <div class="card">
                 <div class="card-header-row">
-                  <h3>簇概览</h3>
-                  <span class="muted-text">代表分子 = 离簇中心最近者</span>
+                  <h3 data-i18n="cluster.overview_title">簇概览</h3>
+                  <span class="muted-text" data-i18n="cluster.overview_hint">代表分子 = 离簇中心最近者</span>
                 </div>
                 <div class="cluster-list" id="cluster-list"></div>
               </div>
@@ -845,7 +851,7 @@
 
             <div class="card">
               <div class="card-header-row">
-                <h3>MaxMin 多样性挑选</h3>
+                <h3 data-i18n="cluster.pick_title">MaxMin 多样性挑选</h3>
                 <span class="muted-text" id="cluster-pick-meta"></span>
               </div>
               <div class="hit-grid" id="cluster-pick-grid"></div>
@@ -857,26 +863,26 @@
         <section id="panel-history" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-history">
           <div class="panel-header">
             <div>
-              <div class="eyebrow">Queue · History</div>
-              <h2>任务队列与历史记录</h2>
-              <p class="subtitle">编码、训练、预测、EGMOF 等占用模型的任务按提交顺序依次执行；检索库内分子与聚类只用现成向量，不必排队。每次运行结束都会写入 <code>jobs/history/</code>，重启后依然可查。</p>
+              <div class="eyebrow" data-i18n="history.eyebrow">Queue · History</div>
+              <h2 data-i18n="history.title">任务队列与历史记录</h2>
+              <p class="subtitle" data-i18n-html="history.subtitle_html">编码、训练、预测、EGMOF 等占用模型的任务按提交顺序依次执行；检索库内分子与聚类只用现成向量，不必排队。每次运行结束都会写入 <code>jobs/history/</code>，重启后依然可查。</p>
             </div>
-            <button type="button" class="btn btn-secondary btn-sm" id="btn-refresh-history">刷新</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-refresh-history" data-i18n="common.refresh">刷新</button>
           </div>
 
           <div class="card">
             <div class="card-header-row">
-              <h3>当前队列</h3>
+              <h3 data-i18n="history.queue_title">当前队列</h3>
               <span class="muted-text" id="queue-meta">空闲</span>
             </div>
             <div class="queue-board">
               <div class="queue-now" id="queue-now">
-                <span class="eyebrow">Now running</span>
-                <span class="qn-title">空闲</span>
-                <span class="muted-text">提交任务后会在这里显示</span>
+                <span class="eyebrow" data-i18n="history.now_running">Now running</span>
+                <span class="qn-title" data-i18n="history.idle">空闲</span>
+                <span class="muted-text" data-i18n="history.now_idle_hint">提交编码、训练、预测或 EGMOF 任务后会在这里显示</span>
               </div>
               <div class="queue-list" id="queue-list">
-                <div class="empty-state">没有排队中的任务</div>
+                <div class="empty-state" data-i18n="history.queue_empty">没有排队中的任务</div>
               </div>
             </div>
           </div>
@@ -885,19 +891,19 @@
 
           <div class="card">
             <div class="card-header-row">
-              <div class="chip-row" id="history-kind-chips" role="group" aria-label="按任务类型筛选"></div>
+              <div class="chip-row" id="history-kind-chips" role="group" aria-label="按任务类型筛选" data-i18n-aria-label="history.filter_kind_aria"></div>
               <div class="control-row">
-                <select id="history-status" class="input-select input-sm" aria-label="按状态筛选">
-                  <option value="">全部状态</option>
-                  <option value="done">成功</option>
-                  <option value="error">失败</option>
-                  <option value="cancelled">已取消</option>
+                <select id="history-status" class="input-select input-sm" aria-label="按状态筛选" data-i18n-aria-label="history.filter_status_aria">
+                  <option value="" data-i18n="history.status_all">全部状态</option>
+                  <option value="done" data-i18n="common.success">成功</option>
+                  <option value="error" data-i18n="common.failed">失败</option>
+                  <option value="cancelled" data-i18n="common.cancelled">已取消</option>
                 </select>
-                <button type="button" class="btn btn-danger-outline btn-sm" id="btn-clear-history">清空历史</button>
+                <button type="button" class="btn btn-danger-outline btn-sm" id="btn-clear-history" data-i18n="history.clear_btn">清空历史</button>
               </div>
             </div>
             <div class="history-list" id="history-list" style="margin-top: 12px;">
-              <div class="empty-state">加载中…</div>
+              <div class="empty-state" data-i18n="common.loading">加载中…</div>
             </div>
           </div>
         </section>
@@ -906,27 +912,27 @@
         <section id="panel-theory" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-theory">
           <div class="panel-header">
             <div>
-              <div class="eyebrow">Theory · Formulas</div>
-              <h2>原理与公式</h2>
-              <p class="subtitle">从构象生成、EGNN / GIN、玻尔兹曼系综聚合，到 PCA、骨架划分、SVM + LightGBM 与 EGMOF 扩散采样——工作台每一步背后的数学。公式全部离线渲染，无需联网。</p>
+              <div class="eyebrow" data-i18n="theory.eyebrow">Theory · Formulas</div>
+              <h2 data-i18n="theory.title">原理与公式</h2>
+              <p class="subtitle" data-i18n="theory.subtitle">从构象生成、EGNN / GIN、玻尔兹曼系综聚合，到 PCA、骨架划分、SVM + LightGBM 与 EGMOF 扩散采样——工作台每一步背后的数学。公式全部离线渲染，无需联网。</p>
             </div>
             <div class="theory-search-box">
-              <input id="theory-search" type="search" class="input-text" placeholder="搜索：玻尔兹曼 / 余弦 / DDIM / 骨架…" aria-label="搜索原理章节" />
+              <input id="theory-search" type="search" class="input-text" placeholder="搜索：玻尔兹曼 / 余弦 / DDIM / 骨架…" data-i18n-placeholder="theory.search_ph" aria-label="搜索原理章节" data-i18n-aria-label="theory.search_aria" />
               <span class="muted-text" id="theory-match-count"></span>
             </div>
           </div>
 
-          <div class="theory-legend card" aria-label="读图说明">
-            <strong>读图说明 · 每个公式右上角的徽章表明它的来源</strong>
+          <div class="theory-legend card" aria-label="读图说明" data-i18n-aria-label="theory.legend_aria">
+            <strong data-i18n="theory.legend_title">读图说明 · 每个公式右上角的徽章表明它的来源</strong>
             <div class="theory-legend-row">
-              <span class="kind-badge kind-impl">与代码一致</span><span>与本仓库源码逐项对应，可在每节「源码定位」中核对。</span>
-              <span class="kind-badge kind-std">标准形式</span><span>教科书 / 原论文的标准写法，ZAO 或第三方库按此思路实现。</span>
-              <span class="kind-badge kind-est">依架构图整理</span><span>依据官方 2D 架构图与文档整理的示意，非 zao 源码的逐行转写。</span>
+              <span class="kind-badge kind-impl" data-i18n="theory.badge_impl">与代码一致</span><span data-i18n="theory.badge_impl_desc">与本仓库源码逐项对应，可在每节「源码定位」中核对。</span>
+              <span class="kind-badge kind-std" data-i18n="theory.badge_std">标准形式</span><span data-i18n="theory.badge_std_desc">教科书 / 原论文的标准写法，ZAO 或第三方库按此思路实现。</span>
+              <span class="kind-badge kind-est" data-i18n="theory.badge_est">依架构图整理</span><span data-i18n="theory.badge_est_desc">依据官方 2D 架构图与文档整理的示意形式，非 zao 源码的逐行转写。</span>
             </div>
           </div>
 
           <div class="theory-layout">
-            <nav id="theory-toc" class="theory-toc" aria-label="原理章节目录"></nav>
+            <nav id="theory-toc" class="theory-toc" aria-label="原理章节目录" data-i18n-aria-label="theory.toc_aria"></nav>
             <div id="theory-body" class="theory-body"></div>
           </div>
         </section>
@@ -935,26 +941,26 @@
         <section id="panel-system" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-system">
           <div class="panel-header">
             <div>
-              <div class="eyebrow">System · Files</div>
-              <h2>环境与文件管理</h2>
-              <p class="subtitle">查看 GPU 状态、系统内存、本地模型与输出文件。</p>
+              <div class="eyebrow" data-i18n="system.eyebrow">System · Files</div>
+              <h2 data-i18n="system.title">环境与文件管理</h2>
+              <p class="subtitle" data-i18n="system.subtitle">查看 GPU 状态、系统内存、本地模型与输出文件。</p>
             </div>
-            <button type="button" class="btn btn-secondary btn-sm" id="btn-refresh-system">刷新全部状态</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-refresh-system" data-i18n="system.refresh_btn">刷新全部状态</button>
           </div>
 
           <div class="two-col-grid">
             <div class="card">
-              <h3>硬件与引擎状态</h3>
-              <div id="system-cards-body" class="sys-kv-list">加载中…</div>
+              <h3 data-i18n="system.hw_title">硬件与引擎状态</h3>
+              <div id="system-cards-body" class="sys-kv-list" data-i18n="common.loading">加载中…</div>
             </div>
             <div class="card">
               <div class="card-header-row">
-                <h3>已保存预测模型 (models/)</h3>
-                <button type="button" class="btn btn-secondary btn-sm" id="btn-open-models-dir">打开目录</button>
+                <h3 data-i18n="system.models_title">已保存预测模型 (models/)</h3>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-open-models-dir" data-i18n="common.open_dir">打开目录</button>
               </div>
               <div class="table-wrap">
                 <table class="data-table">
-                  <thead><tr><th>模型名</th><th>类型</th><th>引擎</th><th>指标</th><th>操作</th></tr></thead>
+                  <thead><tr><th data-i18n="system.col_model_name">模型名</th><th data-i18n="system.col_model_type">类型</th><th data-i18n="system.col_model_engine">引擎</th><th data-i18n="system.col_model_metrics">指标</th><th data-i18n="system.col_model_action">操作</th></tr></thead>
                   <tbody id="sys-models-tbody"></tbody>
                 </table>
               </div>
@@ -963,12 +969,12 @@
 
           <div class="card">
             <div class="card-header-row">
-              <h3>最近输出文件 (outputs/)</h3>
-              <button type="button" class="btn btn-secondary btn-sm" id="btn-open-outputs-dir">打开目录</button>
+              <h3 data-i18n="system.outputs_title">最近输出文件 (outputs/)</h3>
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-open-outputs-dir" data-i18n="common.open_dir">打开目录</button>
             </div>
             <div class="table-wrap">
               <table class="data-table">
-                <thead><tr><th>文件名</th><th>大小</th><th>生成时间</th><th>下载</th></tr></thead>
+                <thead><tr><th data-i18n="system.col_file_name">文件名</th><th data-i18n="system.col_file_size">大小</th><th data-i18n="system.col_file_time">生成时间</th><th data-i18n="system.col_file_dl">下载</th></tr></thead>
                 <tbody id="sys-outputs-tbody"></tbody>
               </table>
             </div>
@@ -979,6 +985,7 @@
   </div>
 
   <script src="/static/app.js"></script>
+  <script src="/static/theory_en.js"></script>
   <script src="/static/theory.js"></script>
 </body>
 </html>

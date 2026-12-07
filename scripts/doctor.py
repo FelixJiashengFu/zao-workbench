@@ -13,9 +13,11 @@ Usage::
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 import argparse
 import importlib.util
 import json
+import os
 import platform
 import socket
 import sys
@@ -63,6 +65,26 @@ def check_paths(root: Path, names: tuple[str, ...] | list[str]) -> dict[str, str
     return result
 
 
+def resolve_hf_hub_dir(
+    home: Path | None = None,
+    env: Mapping[str, str] | None = None,
+) -> Path:
+    """Resolve the Hugging Face model hub folder, honoring ``HF_HUB_CACHE`` / ``HF_HOME``."""
+    if home is not None and env is None:
+        return home / ".cache" / "huggingface" / "hub" / "models--syntheticgestalt--zao"
+    env_map = os.environ if env is None else env
+    hub_env = env_map.get("HF_HUB_CACHE", "").strip()
+    if hub_env:
+        hub_root = Path(hub_env).expanduser()
+    else:
+        home_env = env_map.get("HF_HOME", "").strip()
+        if home_env:
+            hub_root = Path(home_env).expanduser() / "hub"
+        else:
+            hub_root = (home if home is not None else Path.home()) / ".cache" / "huggingface" / "hub"
+    return hub_root / "models--syntheticgestalt--zao"
+
+
 def check_weights(hub_dir: Path) -> bool:
     """Mirror app.server.check_hf_weights_cached() without importing torch."""
     if not hub_dir.is_dir():
@@ -100,10 +122,11 @@ def build_report(
     port: int = DEFAULT_PORT,
     finder: Callable[[str], Any] | None = None,
     port_probe: Callable[[str, int], str] | None = None,
+    env: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Collect all diagnostics. All external world access is injectable."""
+    hub_dir = resolve_hf_hub_dir(home=home, env=env)
     home = home if home is not None else Path.home()
-    hub_dir = home / ".cache" / "huggingface" / "hub" / "models--syntheticgestalt--zao"
     static_dir = root / "app" / "static"
     system, machine = platform.system(), platform.machine()
 

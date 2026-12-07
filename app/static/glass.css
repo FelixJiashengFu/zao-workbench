@@ -400,9 +400,37 @@ body {
 }
 
 .theme-toggle:hover,
-.icon-btn:hover {
+.icon-btn:hover,
+.lang-toggle:hover {
   background: var(--bg-subtle);
   color: var(--text-primary);
+}
+
+.lang-toggle {
+  height: 36px;
+  padding: 0 11px;
+  border-radius: var(--radius-pill);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  cursor: pointer;
+  transition: background 0.18s var(--ease), color 0.18s var(--ease);
+}
+
+html:not([data-lang]) .lang-toggle [data-opt="zh"],
+html[data-lang="zh"] .lang-toggle [data-opt="zh"],
+html[data-lang="en"] .lang-toggle [data-opt="en"] {
+  color: var(--accent);
+}
+
+.lang-toggle .lang-sep {
+  opacity: 0.4;
 }
 
 /* Queue capsule: idle → coral glow while something runs */

@@ -922,6 +922,37 @@ html {
   color: var(--text-primary);
 }
 
+.lang-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 32px;
+  padding: 0 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s var(--ease), color 0.15s var(--ease);
+}
+
+.lang-toggle:hover {
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+}
+
+html:not([data-lang]) .lang-toggle [data-opt="zh"],
+html[data-lang="zh"] .lang-toggle [data-opt="zh"],
+html[data-lang="en"] .lang-toggle [data-opt="en"] {
+  color: var(--accent);
+}
+
+.lang-toggle .lang-sep {
+  opacity: 0.45;
+}
+
 .theme-toggle .icon-sun {
   display: none;
 }
