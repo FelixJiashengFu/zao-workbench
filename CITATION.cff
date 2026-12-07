@@ -7,8 +7,8 @@ authors:
   - family-names: Fu
     given-names: Jiasheng
     affiliation: University of Toronto
-version: 0.2.0
-date-released: 2026-11-30
+version: 0.3.0
+date-released: 2026-12-06
 license: MIT
 repository-code: "https://github.com/FelixJiashengFu/zao-workbench"
 url: "https://github.com/FelixJiashengFu/zao-workbench"

@@ -8,7 +8,17 @@
 
 ## [Unreleased]
 
+## [0.3.0] — 2026-12-06
+
 ### Added
+
+- **应用内「原理与公式」标签页**：17 节、50 余个公式块，覆盖构象生成与 MMFF94、EGNN / GIN、64-Query 注意力与 RBF 距离偏置、玻尔兹曼系综 Transformer、PCA / 骨架划分、SVM + LightGBM + Optuna、评价指标、骨架跃迁判据、EGMOF 的 DDPM / DDIM / WMSE、`[Lr]` 封端、显存与精度。公式用浏览器原生 MathML 离线渲染（无 CDN、无构建步骤）；支持搜索、目录滚动跟随、`#theory` / `#th-<章节>` 深链接。
+- **公式来源徽章**：「与代码一致 / 标准形式 / 依架构图整理」三档，区分可在本仓库源码逐项核对的公式、教科书标准写法与依官方架构图整理的示意。
+- **玻尔兹曼权重交互演示**：拖动温度 T，实时查看 10 个构象的权重与有效构象数 `N_eff = exp(H)`。
+- **亮 / 暗色主题**：顶栏主题开关；默认跟随系统 `prefers-color-scheme`，选择存入 `localStorage`（键 `zao-theme`），`?theme=dark|light` 可临时覆盖；`app/static/theme.js` 在 `<head>` 同步执行以避免闪烁。
+- `docs/THEORY.md`：原理页的 Markdown / LaTeX 孪生版（含 mermaid 流水线图与英文摘要）。
+- `tests/test_theory_panel.py`：16 个用例，覆盖静态接线（标签与面板配对、既有标签不丢失、无外链资源、脚本加载顺序）与内容护栏（用 Node 加载 `theory.js`，校验 MathML 结构、徽章类型、锚点、跳转按钮、「源码定位」引用的函数确实存在）；本机没有 `node` 时自动跳过。
+- README 新增截图 `07-theory-overview.png`、`08-theory-boltzmann-demo.png`、`09-theory-dark.png`。
 
 - **EGMOF 任务取消与超时**：新增 `POST /api/jobs/{job_id}/cancel` 与面板上的「取消」按钮；`/api/egmof/generate`、`/api/egmof/build-cif` 新增 `timeout_sec`（默认 1800 s）。
 - **本机访问防护**：`app/local_guard.py` 拒绝非本机 `Host`（DNS rebinding）和带外站 `Origin` 的写请求（CSRF），可用 `ZAO_ALLOWED_HOSTS` 放行；`/api/egmof/config` 保存前校验路径是否存在、是否可执行；EGMOF 请求列表加了长度上限。
@@ -33,6 +43,10 @@
 
 ### Changed
 
+- **界面视觉打磨**（纯 CSS，追加在 `styles.css` 末尾）：渐变顶栏分隔线与品牌图标、导航激活条、卡片悬停阴影、按钮 / 输入过渡、标签切换动画、滚动条，并支持 `prefers-reduced-motion` 与打印样式。不改动任何既有标签页、元素 ID 或后端接口。
+- `README.md` / `README.en.md`：新增徽章行、「原理与公式」章节（mermaid 流水线图、17 节目录、截图）、第 6 个功能模块与主题说明；文档索引表新增 `THEORY.md` 入口。
+- `docs/DEVELOPMENT.md` / `CONTRIBUTING.md` / `docs/TROUBLESHOOTING.md`：补充目录地图、原理页维护约定（徽章不得虚标、`theory.js` 与 `THEORY.md` 同步）与 MathML 浏览器要求。
+- `CITATION.cff` 版本升为 0.3.0。
 - `README.md` / `README.en.md` 新增「开发环境自检与 CI」与「文档与工程资源」章节。
 - CI 的 `actions/checkout` 与 `actions/setup-python` 升级到 **v7**（Node 24 运行时），消除 Node.js 20 弃用告警；`python-version: '3.12'` 输入保持兼容。
 - **CI 拆分**：PR 快车道 `ci.yml` 只跑 `ubuntu-latest` + `windows-latest`；Apple Silicon 覆盖移到 `macos-arm64.yml`（每周一 03:17 UTC 定时 + `workflow_dispatch` 手动触发），避开 GitHub 托管 arm64 runner 排队 / 取消对 PR 的干扰。新增 arm64 架构断言，以及 `rdkit==2026.9.1` pin、无硬编码 CUDA、`workflow` 平台配置的回归护栏测试。
@@ -71,4 +85,7 @@
 
 ---
 
-> 版本标签（`v0.1.0` / `v0.2.0`）尚未在仓库中创建；打 tag 后可把本段替换为对应的 compare / release 链接。
+> `v0.3.0` 是本仓库首个发布的 [GitHub Release](https://github.com/FelixJiashengFu/zao-workbench/releases/tag/v0.3.0)；`0.1.0` / `0.2.0` 只是本日志中的历史里程碑，当时未打 tag，其内容已并入 0.3.0 的发布说明。此后按 `vX.Y.Z` 打 tag。
+
+[Unreleased]: https://github.com/FelixJiashengFu/zao-workbench/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/FelixJiashengFu/zao-workbench/releases/tag/v0.3.0
