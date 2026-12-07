@@ -1,0 +1,122 @@
+"""A FIFO job lock so the workbench's queue is visible instead of implicit.
+
+Every heavy task (encode / train / predict / EGMOF) already serialised on a
+single ``threading.Lock``, but a plain lock grants itself in whatever order the
+OS wakes threads in, and nothing could report who was waiting. ``FifoJobLock``
+keeps the same one-at-a-time guarantee, hands the lock out in submission order,
+and can describe the queue at any moment for ``GET /api/queue``.
+
+Standard library only, so it is importable and testable without numpy, torch or
+RDKit.
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+from typing import Any
+
+
+class _Ticket:
+    __slots__ = ("job_id", "kind", "label", "seq", "submitted_at", "started_at")
+
+    def __init__(self, job_id: str, kind: str, label: str, seq: int) -> None:
+        self.job_id = job_id
+        self.kind = kind
+        self.label = label
+        self.seq = seq
+        self.submitted_at = time.time()
+        self.started_at: float | None = None
+
+
+class FifoJobLock:
+    """Mutual exclusion with first-come-first-served ordering and introspection."""
+
+    def __init__(self) -> None:
+        self._cv = threading.Condition()
+        self._queue: list[_Ticket] = []  # index 0 holds the lock once started
+        self._seq = 0
+
+    # -- submission ---------------------------------------------------------
+
+    def submit(self, job_id: str, kind: str, label: str = "") -> _Ticket:
+        """Take a place in line. Call this from the request thread, before the worker starts."""
+        with self._cv:
+            self._seq += 1
+            ticket = _Ticket(job_id, kind, label or kind, self._seq)
+            self._queue.append(ticket)
+            self._cv.notify_all()
+            return ticket
+
+    def position(self, ticket: _Ticket) -> int:
+        """0 once running, otherwise how many jobs are still ahead of it."""
+        with self._cv:
+            try:
+                return self._queue.index(ticket)
+            except ValueError:
+                return 0
+
+    # -- the lock itself ----------------------------------------------------
+
+    def __call__(self, ticket: _Ticket) -> "_Holder":
+        return _Holder(self, ticket)
+
+    def _acquire(self, ticket: _Ticket) -> None:
+        with self._cv:
+            while self._queue and self._queue[0] is not ticket:
+                self._cv.wait()
+            if ticket not in self._queue:  # cancelled before it ever ran
+                self._queue.insert(0, ticket)
+            ticket.started_at = time.time()
+
+    def _release(self, ticket: _Ticket) -> None:
+        with self._cv:
+            if ticket in self._queue:
+                self._queue.remove(ticket)
+            self._cv.notify_all()
+
+    def drop(self, ticket: _Ticket) -> None:
+        """Give up a place without ever running (submission failed, or cancelled while queued)."""
+        self._release(ticket)
+
+    # -- introspection ------------------------------------------------------
+
+    def snapshot(self) -> dict[str, Any]:
+        now = time.time()
+        with self._cv:
+            entries = [
+                {
+                    "job_id": t.job_id,
+                    "kind": t.kind,
+                    "label": t.label,
+                    "seq": t.seq,
+                    "position": idx,
+                    "state": "running" if idx == 0 and t.started_at else "queued",
+                    "waiting_sec": round(now - t.submitted_at, 1),
+                    "running_sec": round(now - t.started_at, 1) if t.started_at else None,
+                }
+                for idx, t in enumerate(self._queue)
+            ]
+        running = [e for e in entries if e["state"] == "running"]
+        return {
+            "running": running[0] if running else None,
+            "queued": [e for e in entries if e["state"] == "queued"],
+            "total": len(entries),
+        }
+
+
+class _Holder:
+    """Context manager returned by ``lock(ticket)``."""
+
+    __slots__ = ("_lock", "_ticket")
+
+    def __init__(self, lock: FifoJobLock, ticket: _Ticket) -> None:
+        self._lock = lock
+        self._ticket = ticket
+
+    def __enter__(self) -> _Ticket:
+        self._lock._acquire(self._ticket)
+        return self._ticket
+
+    def __exit__(self, *exc: Any) -> None:
+        self._lock._release(self._ticket)

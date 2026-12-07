@@ -8,6 +8,21 @@
 
 ## [Unreleased]
 
+### Added
+
+- **相似性检索与虚拟筛选**（新标签页「相似性检索」）：`outputs/` 中每一对 `<stem>.npy` + `<stem>.csv` 都会被识别为表征库。可用库内分子或新 SMILES 作查询（新分子先经本机引擎编码），按余弦相似度返回 Top-K，支持最低相似度阈值、排除查询自身、2D 结构与 CSV 导出。编码失败（全 NaN）的行永远不会被检索到。新端点：`GET /api/libraries`、`GET /api/libraries/{stem}/molecules`、`POST /api/search`。
+- **化学空间聚类与 MaxMin 多样性挑选**（新标签页「聚类与挑选」）：L2 归一化后做 k-means++（`n_init` 次重启取惯性最小），输出每簇规模、代表分子（离中心最近）、簇内平均余弦、余弦轮廓系数（≤ 1,500 分子时计算）、按簇着色的 PCA 散点；MaxMin 贪心挑选两两最远的子集并报告最小 / 平均余弦距离。超过 `max_molecules` 时按种子随机抽样。新端点：`POST /api/cluster`。
+- **可见的任务队列**：`app/jobqueue.py` 的 `FifoJobLock` 取代原先的 `threading.Lock`——依旧一次只跑一个占用模型的任务，但严格按提交顺序授予，并可随时报告运行中 / 排队中的任务。新端点 `GET /api/queue`；顶栏新增队列胶囊、侧栏徽标与底部进度线。检索库内分子与聚类只用现成向量，不进入队列。
+- **持久化运行历史**：`app/history.py` 在每个任务结束时写一条 JSON 到 `jobs/history/`（类型、引擎、参数、关键指标、输出文件、耗时、错误），默认保留最近 300 条。新标签页「任务与历史」支持按类型 / 状态筛选、展开查看、下载输出与删除。新端点：`GET /api/history`、`GET /api/history/{job_id}`、`DELETE /api/history/{job_id}`、`POST /api/history/clear`。
+- **页间同款玻璃界面**：新增 `app/static/glass.css`（在 `styles.css` 之后加载），夜间为深海军蓝星空、日间为浅蓝灰纸面，悬浮毛玻璃胶囊顶栏与侧栏、珊瑚色强调、分段控件与开关、分子结构置于暖色纸面卡片。侧栏按「工作流 / 拓展 / 记录」分组。
+- 测试：`tests/test_similarity.py`（库发现为纯标准库；数值部分需 numpy）、`tests/test_history_queue.py`（纯标准库，含 FIFO 顺序与互斥的并发测试）、`tests/test_library_api.py`（用轻量的 torch / zao 替身跑真实 FastAPI 路由；缺 fastapi / httpx / rdkit 时自动跳过）。
+
+### Changed
+
+- 编码、训练、预测、EGMOF 生成与 CIF 组装都会写入运行历史；队列中显示的任务标签如「编码 8 个分子」。
+- 余弦热力图与各散点图不再硬编码浅色配色：改用 `--heat-lo` / `--heat-hi` 与 `chart-*` 样式类，随主题切换并在切换时重绘热力图。
+- 聚类散点的分类色经色盲安全校验（亮 / 暗两套，均通过相邻对 CVD ΔE ≥ 8 与常规视觉 ΔE ≥ 15）；超过 8 簇时其余合并为「其他」灰色，并以图例、悬停提示与簇列表作为颜色之外的辨识手段。
+
 ## [0.3.0] — 2026-12-06
 
 ### Added

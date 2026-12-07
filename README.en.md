@@ -10,6 +10,8 @@
 
 📖 **Hands-On Guide**: [ZAO Experiment Guide (From Quickstart to Publication Benchmarks)](docs/guides/EXPERIMENT_GUIDE.en.md)
 
+🔭 **New in v0.4**: similarity search / virtual screening, chemical-space clustering with MaxMin diversity picking, a visible job queue with persistent run history, and a dark-glass interface matching [Yejian PDF](https://github.com/FelixJiashengFu/Yejian-PDF) → [screenshots](#v04-search-clustering-queue-and-the-yejian-glass-interface)
+
 📐 **Theory & Formulas (new in v0.3)**: a new in-app tab explains, in 17 sections, the math from SMILES to a 2,048-d vector, scaffold splitting, downstream modelling and EGMOF diffusion sampling — rendered offline, every formula labelled by how far it can be trusted → [in-app preview & contents](#in-app-theory--formulas-tab-new-in-v03) · [Markdown edition: THEORY.md](docs/THEORY.md)
 
 A local desktop GUI workbench for **SyntheticGestalt ZAO** (a 4D multi-conformer small-molecule foundation model), launched as a standalone borderless app window. Runs on **Windows** (native engine, with one-click switching to the **WSL2 `nvMolKit` full-GPU engine**) and on **macOS** (CPU, with automatic Apple Silicon MPS acceleration).
@@ -23,17 +25,21 @@ A local desktop GUI workbench for **SyntheticGestalt ZAO** (a 4D multi-conformer
    - **WSL2 Full-GPU Engine**: Calls `nvMolKit` inside WSL2 Ubuntu for GPU-accelerated 3D conformer generation and neural inference.
    - **Automatic VRAM Isolation**: Switching to the WSL2 engine automatically unloads any cached Windows GPU model and clears CUDA memory. Live GPU VRAM/temperature and host RAM telemetry are displayed in the top bar alongside **`Unload VRAM`** (`释放显存`) and **`Shutdown`** (`关闭服务`) controls.
 
-2. **Six Workbench Modules**
+2. **Nine Workbench Modules**
    - **Encode & Explore**: Load presets, import `.csv`/`.smi`, or paste SMILES; live-render RDKit 2D structures while validating MW (`100–1,000 Da`), atom count (`≤ 100` incl. H), and MMFF94 force-field coverage; export 2,048-d `.npy`/`.csv` embeddings and inspect interactive **Cosine Similarity Heatmaps** & **2D PCA Chemical Space Plots**.
+   - **Similarity Search & Virtual Screening (new in v0.4)**: every encode output (`outputs/*.npy` + same-name `.csv`) becomes a searchable embedding library. Query with a library member or a brand-new SMILES and get the Top-K cosine neighbours with 2D structures, similarity bars and a CSV export.
+   - **Clustering & Diversity Picking (new in v0.4)**: k-means++ on L2-normalised embeddings (best of several restarts), with a representative molecule per cluster, mean in-cluster cosine and a cosine silhouette score; MaxMin greedy picking then selects a mutually distant subset. Exports a CSV with cluster labels.
    - **Train & Predict (`ZAORegressor` / `ZAOClassifier`)**: Import training CSVs or load the built-in **24-molecule ESOL aqueous solubility dataset**, run scaffold-grouped CV + Optuna hyperparameter & feature-block search (SVM + LightGBM ensemble), and predict new molecules from saved models.
    - **Scaffold Split (`scaffold_groups`)**: Compare `generic` (carbon skeleton) vs `murcko` scaffolds, run `GroupKFold` or `GroupShuffleSplit`, inspect Top scaffold 2D structures & max cluster share, and export split CSVs.
    - **MOF Inverse Design & Linker Bridge (`EGMOF` / `egmof-rs`)**: Invoke the zero-Python standalone Rust ONNX engine `egmof-rs` in a subprocess (auto-releasing ZAO GPU memory), extract and chemically cap known (248-BB catalog) and novel SELFIES organic linkers, forward them into ZAO for 4D PCA, solubility screening, or scaffold deduplication, and optionally build `.cif` crystals in an isolated EGMOF Python environment; each capped linker is flagged with a `-COOH` cap confidence derived from how its parent MOF's metal nodes connect (see [EGMOF Integration Guide](docs/guides/EGMOF_INTEGRATION.md)).
    - **Theory & Formulas (new in v0.3)**: a searchable 17-section explainer — conformers & MMFF94, EGNN / GIN, Boltzmann ensemble pooling, PCA & scaffold splitting, SVM + LightGBM, EGMOF's DDPM / DDIM & WMSE, `[Lr]` capping… Every formula carries a *matches the code / standard form / from the architecture diagram* badge, one section embeds an interactive temperature slider for the Boltzmann weights, and `#theory` / `#th-<section>` deep links work.
+   - **Queue & History (new in v0.4)**: model-bound tasks (encode / train / predict / EGMOF) run first-in-first-out; a top-bar capsule and a bottom progress line show what is running and waiting. Every finished run is written to `jobs/history/`, survives restarts, and can be filtered by kind and status with its parameters and downloadable outputs.
    - **System & Files**: Monitor dual-engine health, EGMOF engine status, saved models, and `outputs/` artifacts.
 
-3. **Light / Dark Theme & UI Polish**
-   - A top-bar theme toggle follows the system preference by default and remembers your choice in the browser; `?theme=dark` / `?theme=light` overrides it temporarily.
-   - Gradient top bar, card hover shadows and smooth tab transitions; honours `prefers-reduced-motion` and ships print styles.
+3. **Yejian-style Glass Interface (redesigned in v0.4) with Light / Dark Themes**
+   - Night is a deep-navy starfield and day is pale blue-grey paper; the top bar and sidebar are floating frosted capsules with coral as the single accent. Molecules sit on warm paper plates so they stay legible at night.
+   - The theme toggle follows the system preference by default and remembers your choice; `?theme=dark` / `?theme=light` overrides it temporarily. Heatmap and scatter colours follow the theme.
+   - Honours `prefers-reduced-motion`, falls back to opaque panels where `backdrop-filter` is unsupported, and ships print styles.
 
 ---
 
@@ -50,6 +56,36 @@ A local desktop GUI workbench for **SyntheticGestalt ZAO** (a 4D multi-conformer
 
 ### 4. Scaffold Splitting & Leakage Check (`scaffold_groups`)
 ![Scaffold Splitting Tool](docs/screenshots/04-scaffold-split.png)
+
+---
+
+## v0.4: Search, Clustering, Queue and the Yejian Glass Interface
+
+> Screenshots were produced with the test stand-in encoder (a 2,048-bit Morgan fingerprint in place of the ZAO vector, so they can be taken without GPU weights). The UI and workflow are real; the similarity numbers are illustrative and will differ with real ZAO weights.
+
+### Similarity Search & Virtual Screening
+
+Pick a library, query with a member (here Aspirin) or a new SMILES, and get neighbours ranked by cosine similarity:
+
+![Similarity search: query molecule and Top-K hits](docs/screenshots/10-similarity-search.png)
+
+### Clustering & MaxMin Diversity Picking
+
+The PCA projection is coloured by cluster (the first 8 clusters use colour-blind-validated categorical colours; any more fold into "Other"); click a legend entry to focus one cluster. The right panel lists cluster sizes and representatives; below is the MaxMin diverse subset:
+
+![k-means clustering, cluster overview and MaxMin picks](docs/screenshots/11-cluster-maxmin.png)
+
+### Queue & History
+
+One encode job running with another waiting behind it: the top-bar capsule shows the current job and waiting count, the sidebar badge counts both, and a Yejian-style progress line runs along the bottom. History rows expand to show parameters and output files:
+
+![Job queue and run history](docs/screenshots/12-queue-history.png)
+
+### Day and Night
+
+| Day · paper glass | Night · starfield glass |
+| --- | --- |
+| ![Day theme](docs/screenshots/13-glass-light.png) | ![Encode results in the night theme](docs/screenshots/14-glass-dark-encode.png) |
 
 ---
 

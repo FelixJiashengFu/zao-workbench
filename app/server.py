@@ -35,6 +35,8 @@ from zao import ZAOClassifier, ZAORegressor, ZAOTransformer, scaffold_groups
 from zao.predictors.estimator import default_features
 from zao.preprocess.standardize import standardize_smiles
 
+from . import history as job_history
+from . import similarity as sim
 from .egmof_bridge import (
     CAPPING_MODES,
     DEFAULT_SUBPROCESS_TIMEOUT_SEC,
@@ -50,6 +52,7 @@ from .egmof_bridge import (
     save_egmof_config,
     validate_egmof_config,
 )
+from .jobqueue import FifoJobLock
 from .local_guard import LocalOnlyGuard
 
 WORKSPACE_DIR = Path(__file__).resolve().parent.parent
@@ -71,8 +74,13 @@ app = FastAPI(title="ZAO 分子工作台", version=zao_pkg.__version__)
 app.add_middleware(LocalOnlyGuard)
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
-_job_lock = threading.Lock()
+# One heavy task at a time, handed out in submission order and introspectable
+# through GET /api/queue (see app/jobqueue.py).
+_job_lock = FifoJobLock()
 _jobs: dict[str, dict[str, Any]] = {}
+# Cache of loaded embedding libraries: stem -> (mtime, names, smiles, unit_matrix, valid_idx).
+_library_cache: dict[str, dict[str, Any]] = {}
+_library_cache_lock = threading.Lock()
 # Jobs that can be cancelled through POST /api/jobs/{job_id}/cancel (currently EGMOF subprocess jobs).
 _cancel_events: dict[str, threading.Event] = {}
 _win_transformer: ZAOTransformer | None = None
@@ -514,6 +522,142 @@ def append_job_log(job_id: str, msg: str) -> None:
     _jobs[job_id]["logs"].append(f"[{ts}] {msg}")
 
 
+def summarize_result(kind: str, result: dict[str, Any] | None) -> tuple[dict[str, Any], list[dict[str, str]]]:
+    """Headline numbers and produced files for one finished job, by kind."""
+    res = result or {}
+    outputs: list[dict[str, str]] = []
+    for folder, key in (
+        ("outputs", "output_npy_name"),
+        ("outputs", "output_csv_name"),
+        ("outputs", "output_cif_name"),
+        ("models", "model_filename"),
+    ):
+        name = res.get(key)
+        if name:
+            outputs.append({"folder": folder, "name": str(name)})
+
+    if kind == "encode":
+        summary = {
+            "有效分子": f"{res.get('valid_count', '-')} / {res.get('total_count', '-')}",
+            "向量维度": res.get("dim"),
+            "耗时": f"{res.get('elapsed_sec', '-')} s",
+            "峰值显存": f"{res.get('peak_vram_mib', 0)} MiB",
+        }
+    elif kind == "train":
+        metrics = res.get("metrics") or res.get("cv_scores") or {}
+        summary = {"任务类型": res.get("task_type"), "样本数": res.get("n_samples")}
+        for key, value in list(metrics.items())[:4]:
+            summary[str(key)] = sim.round_or_none(value)
+    elif kind == "predict":
+        summary = {"预测分子": res.get("count"), "模型": res.get("model_name")}
+    elif kind == "scaffold":
+        summary = {"分子数": res.get("total"), "骨架数": res.get("n_scaffolds"), "划分": res.get("mode")}
+    elif kind == "search":
+        summary = {
+            "查询": res.get("query_label"),
+            "库": res.get("library"),
+            "命中": res.get("returned"),
+            "最高相似度": sim.round_or_none(res.get("top_score")),
+        }
+    elif kind == "cluster":
+        summary = {
+            "库": res.get("library"),
+            "分子数": res.get("n_molecules"),
+            "簇数": res.get("k"),
+            "轮廓系数": sim.round_or_none(res.get("silhouette")),
+            "挑选": res.get("n_picked"),
+        }
+    else:
+        summary = {k: v for k, v in res.items() if isinstance(v, (int, float, str)) and k != "ok"}
+        summary = dict(list(summary.items())[:6])
+    return {k: v for k, v in summary.items() if v not in (None, "")}, outputs
+
+
+def record_history(
+    job_id: str,
+    kind: str,
+    status: str,
+    *,
+    engine: str = "local",
+    params: dict[str, Any] | None = None,
+    result: dict[str, Any] | None = None,
+    error: str | None = None,
+    started_at: float | None = None,
+) -> None:
+    """Persist one finished job. History is a convenience, so disk errors stay silent."""
+    try:
+        summary, outputs = summarize_result(kind, result)
+        job_history.save_record(
+            JOBS_DIR,
+            job_history.build_record(
+                job_id,
+                kind,
+                status,
+                engine=engine,
+                params=params or {},
+                summary=summary,
+                outputs=outputs,
+                error=error,
+                started_at=started_at,
+            ),
+        )
+    except Exception:  # pragma: no cover - history must never break a job
+        pass
+
+
+def get_library(stem: str) -> dict[str, Any]:
+    """Load (and memoise) one embedding library, dropping all-NaN failed rows."""
+    npy_path, csv_path = sim.resolve_library(OUTPUTS_DIR, stem)
+    stamp = max(npy_path.stat().st_mtime, csv_path.stat().st_mtime)
+    with _library_cache_lock:
+        cached = _library_cache.get(stem)
+        if cached and cached["stamp"] == stamp:
+            return cached
+
+    names, smiles = sim.read_library_index(csv_path)
+    matrix = sim.load_matrix(npy_path)
+    if matrix.shape[0] != len(names):
+        raise sim.LibraryError(
+            f"{stem}: .npy 有 {matrix.shape[0]} 行，.csv 有 {len(names)} 行，两者不匹配"
+        )
+    mask = sim.valid_row_mask(matrix)
+    valid_idx = [int(i) for i in np.flatnonzero(mask)]
+    if not valid_idx:
+        raise sim.LibraryError(f"{stem}: 没有成功编码的分子（全部为 NaN）")
+    entry = {
+        "stem": stem,
+        "stamp": stamp,
+        "names": names,
+        "smiles": smiles,
+        "valid_idx": valid_idx,
+        "unit": sim.normalize_rows(matrix[mask]),
+        "dim": int(matrix.shape[1]),
+    }
+    with _library_cache_lock:
+        _library_cache[stem] = entry
+        if len(_library_cache) > 4:  # a 2,048-dim library is big; keep only a few
+            oldest = min(_library_cache.values(), key=lambda e: e["stamp"])
+            _library_cache.pop(oldest["stem"], None)
+    return entry
+
+
+def library_hit(entry: dict[str, Any], row: int, score: float, rank: int, with_svg: bool) -> dict[str, Any]:
+    """One search/cluster row rendered for the UI."""
+    orig = entry["valid_idx"][row]
+    smi = entry["smiles"][orig]
+    hit: dict[str, Any] = {
+        "rank": rank,
+        "index": orig,
+        "name": entry["names"][orig] or f"Mol_{orig + 1}",
+        "smiles": smi,
+        "score": sim.round_or_none(score, 5),
+    }
+    if with_svg:
+        mol = Chem.MolFromSmiles(smi) if smi else None
+        hit["svg"] = mol_to_svg(mol, 170, 110) if mol is not None else None
+    return hit
+
+
 def run_wsl_job(job_id: str, req_payload: dict[str, Any]) -> dict[str, Any]:
     """Unload the local model, run the WSL2 worker, and stream its progress log."""
     if not IS_WINDOWS:
@@ -626,6 +770,35 @@ class ScaffoldRequest(BaseModel):
     split_mode: str = "kfold"
     n_splits: int = Field(default=5, ge=2, le=20)
     test_size: float = Field(default=0.2, gt=0.05, lt=0.95)
+
+
+class SearchRequest(BaseModel):
+    """Nearest-neighbour retrieval against one encoded library."""
+
+    library: str
+    query_smiles: str | None = None
+    query_index: int | None = None
+    top_k: int = Field(default=20, ge=1, le=200)
+    min_score: float = Field(default=-1.0, ge=-1.0, le=1.0)
+    exclude_self: bool = True
+    render_svg: bool = True
+    num_conformers: int = Field(default=10, ge=1, le=50)
+    batch_size: int = Field(default=16, ge=1, le=128)
+    n_jobs: int = Field(default=4, ge=1, le=16)
+    save_csv: bool = True
+
+
+class ClusterRequest(BaseModel):
+    """k-means over one encoded library, plus a MaxMin diverse subset."""
+
+    library: str
+    k: int = Field(default=6, ge=2, le=50)
+    seed: int = Field(default=0, ge=0, le=10_000)
+    n_init: int = Field(default=4, ge=1, le=20)
+    pick_count: int = Field(default=12, ge=1, le=500)
+    max_molecules: int = Field(default=4000, ge=10, le=50_000)
+    render_svg: bool = True
+    save_csv: bool = True
 
 
 class OpenFolderRequest(BaseModel):
@@ -875,10 +1048,12 @@ def start_encode(req: EncodeRequest):
     prefix = safe_filename(req.save_prefix, "zao_embeddings")
     npy_path = OUTPUTS_DIR / f"{prefix}_{ts}.npy"
     csv_path = OUTPUTS_DIR / f"{prefix}_{ts}.csv"
+    ticket = _job_lock.submit(job_id, "encode", f"编码 {len(req.smiles)} 个分子")
 
     def worker():
-        with _job_lock:
+        with _job_lock(ticket):
             _jobs[job_id]["status"] = "running"
+            started = time.time()
             try:
                 if req.engine == "wsl2":
                     res = run_wsl_job(
@@ -976,10 +1151,34 @@ def start_encode(req: EncodeRequest):
 
                 _jobs[job_id]["result"] = res
                 _jobs[job_id]["status"] = "done"
+                record_history(
+                    job_id,
+                    "encode",
+                    "done",
+                    engine=req.engine,
+                    params={
+                        "分子数": len(req.smiles),
+                        "构象数": req.num_conformers,
+                        "batch_size": req.batch_size,
+                        "n_jobs": req.n_jobs,
+                        "前缀": prefix,
+                    },
+                    result=res,
+                    started_at=started,
+                )
             except Exception as exc:
                 append_job_log(job_id, f"任务失败：{exc}")
                 _jobs[job_id]["error"] = str(exc)
                 _jobs[job_id]["status"] = "error"
+                record_history(
+                    job_id,
+                    "encode",
+                    "error",
+                    engine=req.engine,
+                    params={"分子数": len(req.smiles), "前缀": prefix},
+                    error=str(exc),
+                    started_at=started,
+                )
 
     threading.Thread(target=worker, daemon=True).start()
     return {"job_id": job_id}
@@ -1019,10 +1218,12 @@ def start_train(req: TrainRequest):
         "result": None,
         "error": None,
     }
+    ticket = _job_lock.submit(job_id, "train", f"训练 {model_stem}")
 
     def worker():
-        with _job_lock:
+        with _job_lock(ticket):
             _jobs[job_id]["status"] = "running"
+            started = time.time()
             try:
                 if req.engine == "wsl2":
                     res = run_wsl_job(
@@ -1139,10 +1340,34 @@ def start_train(req: TrainRequest):
                 meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
                 _jobs[job_id]["result"] = res
                 _jobs[job_id]["status"] = "done"
+                record_history(
+                    job_id,
+                    "train",
+                    "done",
+                    engine=req.engine,
+                    params={
+                        "模型": model_stem,
+                        "任务": req.task_type,
+                        "样本数": len(req.smiles),
+                        "n_trials": req.n_trials,
+                        "cv": req.cv,
+                    },
+                    result={**res, "model_filename": model_path.name},
+                    started_at=started,
+                )
             except Exception as exc:
                 append_job_log(job_id, f"训练失败：{exc}")
                 _jobs[job_id]["error"] = str(exc)
                 _jobs[job_id]["status"] = "error"
+                record_history(
+                    job_id,
+                    "train",
+                    "error",
+                    engine=req.engine,
+                    params={"模型": model_stem, "任务": req.task_type, "样本数": len(req.smiles)},
+                    error=str(exc),
+                    started_at=started,
+                )
 
     threading.Thread(target=worker, daemon=True).start()
     return {"job_id": job_id}
@@ -1181,10 +1406,12 @@ def start_predict(req: PredictRequest):
         "result": None,
         "error": None,
     }
+    ticket = _job_lock.submit(job_id, "predict", f"预测 {len(req.smiles)} 个分子")
 
     def worker():
-        with _job_lock:
+        with _job_lock(ticket):
             _jobs[job_id]["status"] = "running"
+            started = time.time()
             try:
                 if engine == "wsl2":
                     res = run_wsl_job(
@@ -1232,10 +1459,28 @@ def start_predict(req: PredictRequest):
 
                 _jobs[job_id]["result"] = res
                 _jobs[job_id]["status"] = "done"
+                record_history(
+                    job_id,
+                    "predict",
+                    "done",
+                    engine=engine,
+                    params={"模型": model_stem, "分子数": len(req.smiles)},
+                    result={**res, "count": len(req.smiles), "model_name": model_stem},
+                    started_at=started,
+                )
             except Exception as exc:
                 append_job_log(job_id, f"预测失败：{exc}")
                 _jobs[job_id]["error"] = str(exc)
                 _jobs[job_id]["status"] = "error"
+                record_history(
+                    job_id,
+                    "predict",
+                    "error",
+                    engine=engine,
+                    params={"模型": model_stem, "分子数": len(req.smiles)},
+                    error=str(exc),
+                    started_at=started,
+                )
 
     threading.Thread(target=worker, daemon=True).start()
     return {"job_id": job_id}
@@ -1346,6 +1591,347 @@ def split_scaffolds(req: ScaffoldRequest):
             for i in range(len(req.smiles))
         ],
     }
+
+
+# ---------------------------------------------------------------------------
+# Embedding libraries: similarity search & chemical-space clustering
+# ---------------------------------------------------------------------------
+
+
+@app.get("/api/libraries")
+def list_libraries():
+    """Encoded libraries (``<stem>.npy`` + ``<stem>.csv`` pairs) available in outputs/."""
+    items = sim.discover_libraries(OUTPUTS_DIR)
+    return {
+        "libraries": items,
+        "usable_count": sum(1 for it in items if it["usable"]),
+        "outputs_dir": str(OUTPUTS_DIR),
+    }
+
+
+@app.get("/api/libraries/{stem}/molecules")
+def library_molecules(stem: str):
+    """Names of every row in a library, flagging rows whose encoding failed."""
+    try:
+        entry = get_library(stem)
+    except sim.LibraryError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    ok = set(entry["valid_idx"])
+    return {
+        "library": stem,
+        "molecules": [
+            {"index": i, "name": name or f"Mol_{i + 1}", "smiles": smi, "ok": i in ok}
+            for i, (name, smi) in enumerate(zip(entry["names"], entry["smiles"]))
+        ],
+    }
+
+
+@app.post("/api/search")
+def start_search(req: SearchRequest):
+    if req.query_smiles is None and req.query_index is None:
+        raise HTTPException(status_code=400, detail="请提供查询 SMILES 或库内分子序号")
+    try:
+        entry = get_library(req.library)
+    except sim.LibraryError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    needs_model = bool(req.query_smiles and req.query_smiles.strip())
+    if not needs_model:
+        if req.query_index is None or not (0 <= req.query_index < len(entry["names"])):
+            raise HTTPException(status_code=400, detail="库内分子序号超出范围")
+
+    job_id = uuid.uuid4().hex[:10]
+    _jobs[job_id] = {
+        "job_id": job_id,
+        "kind": "search",
+        "status": "queued",
+        "logs": [],
+        "result": None,
+        "error": None,
+    }
+    # Only a brand-new query molecule needs the shared model, so an in-library
+    # lookup stays instant even while a long encode job holds the queue.
+    ticket = _job_lock.submit(job_id, "search", "检索（需编码查询分子）") if needs_model else None
+
+    def run() -> dict[str, Any]:
+        unit = entry["unit"]
+        exclude: set[int] = set()
+        if needs_model:
+            smi = req.query_smiles.strip()
+            check = inspect_single_molecule(smi, "查询分子")
+            if not check["eligible"]:
+                raise RuntimeError(f"查询分子无法编码：{check['reason']}")
+            append_job_log(job_id, f"编码查询分子（{req.num_conformers} 构象）…")
+            tf = get_windows_transformer(req.num_conformers, req.batch_size, 200, req.n_jobs)
+            vec = tf.transform([smi])[0]
+            if np.isnan(vec).any():
+                raise RuntimeError("查询分子编码失败（返回 NaN）")
+            query_label = check["canonical_smiles"] or smi
+            query_svg = check["svg"]
+        else:
+            row = entry["valid_idx"].index(int(req.query_index)) if int(req.query_index) in entry["valid_idx"] else None
+            if row is None:
+                raise RuntimeError("该分子在编码时失败，没有可用向量")
+            vec = unit[row]
+            query_label = entry["names"][int(req.query_index)] or f"Mol_{int(req.query_index) + 1}"
+            query_smi = entry["smiles"][int(req.query_index)]
+            mol = Chem.MolFromSmiles(query_smi) if query_smi else None
+            query_svg = mol_to_svg(mol, 170, 110) if mol is not None else None
+            if req.exclude_self:
+                exclude.add(row)
+
+        scores = sim.cosine_scores(vec, unit)
+        rows = sim.top_k_indices(scores, req.top_k, exclude)
+        hits = []
+        for row_idx in rows:
+            score = float(scores[row_idx])
+            if score < req.min_score:
+                break  # rows are sorted by score, so nothing after this qualifies
+            hits.append(library_hit(entry, row_idx, score, len(hits) + 1, req.render_svg))
+
+        csv_name = None
+        if req.save_csv and hits:
+            out_csv = OUTPUTS_DIR / f"search_{safe_filename(req.library)}_{time.strftime('%Y%m%d_%H%M%S')}.csv"
+            sim.write_rows_csv(
+                out_csv,
+                ["rank", "name", "smiles", "cosine_similarity", "library_index"],
+                [[h["rank"], h["name"], h["smiles"], h["score"], h["index"]] for h in hits],
+            )
+            csv_name = out_csv.name
+
+        append_job_log(job_id, f"检索完成：{len(hits)} 条命中（库中 {len(entry['valid_idx'])} 个可用分子）")
+        return {
+            "ok": True,
+            "library": req.library,
+            "library_size": len(entry["valid_idx"]),
+            "query_label": query_label,
+            "query_svg": query_svg,
+            "query_is_new": needs_model,
+            "returned": len(hits),
+            "top_score": hits[0]["score"] if hits else None,
+            "hits": hits,
+            "output_csv_name": csv_name,
+        }
+
+    def worker():
+        started = time.time()
+        params = {
+            "库": req.library,
+            "Top-K": req.top_k,
+            "查询": "新分子" if needs_model else f"库内 #{req.query_index}",
+        }
+        try:
+            if ticket is not None:
+                with _job_lock(ticket):
+                    _jobs[job_id]["status"] = "running"
+                    res = run()
+            else:
+                _jobs[job_id]["status"] = "running"
+                res = run()
+            _jobs[job_id]["result"] = res
+            _jobs[job_id]["status"] = "done"
+            record_history(job_id, "search", "done", params=params, result=res, started_at=started)
+        except Exception as exc:
+            append_job_log(job_id, f"检索失败：{exc}")
+            _jobs[job_id]["error"] = str(exc)
+            _jobs[job_id]["status"] = "error"
+            record_history(job_id, "search", "error", params=params, error=str(exc), started_at=started)
+
+    threading.Thread(target=worker, daemon=True).start()
+    return {"job_id": job_id}
+
+
+@app.post("/api/cluster")
+def start_cluster(req: ClusterRequest):
+    try:
+        entry = get_library(req.library)
+    except sim.LibraryError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if len(entry["valid_idx"]) < req.k:
+        raise HTTPException(
+            status_code=400,
+            detail=f"库内只有 {len(entry['valid_idx'])} 个可用分子，少于簇数 k={req.k}",
+        )
+
+    job_id = uuid.uuid4().hex[:10]
+    _jobs[job_id] = {
+        "job_id": job_id,
+        "kind": "cluster",
+        "status": "queued",
+        "logs": [],
+        "result": None,
+        "error": None,
+    }
+
+    def worker():
+        # Clustering is CPU-only numpy on vectors that already exist, so it does
+        # not take the model queue and stays usable while an encode job runs.
+        started = time.time()
+        params = {"库": req.library, "k": req.k, "挑选": req.pick_count, "seed": req.seed}
+        _jobs[job_id]["status"] = "running"
+        try:
+            unit = entry["unit"]
+            n_total = unit.shape[0]
+            rng = np.random.default_rng(req.seed)
+            if n_total > req.max_molecules:
+                sample_rows = np.sort(rng.choice(n_total, size=req.max_molecules, replace=False))
+                append_job_log(job_id, f"库内 {n_total} 个分子超过上限，随机抽样 {req.max_molecules} 个参与聚类")
+            else:
+                sample_rows = np.arange(n_total)
+            mat = unit[sample_rows]
+
+            append_job_log(job_id, f"k-means++ 聚类：k={req.k}，重启 {req.n_init} 次…")
+            labels, centers, inertia = sim.kmeans(mat, req.k, seed=req.seed, n_init=req.n_init)
+            silhouette = sim.silhouette_cosine(mat, labels)
+            reps = sim.cluster_representatives(mat, labels, centers)
+
+            coords, ratio = sim.pca_2d(mat)
+            clusters = []
+            for cid in range(centers.shape[0]):
+                members = np.flatnonzero(labels == cid)
+                if members.size == 0:
+                    continue
+                rep_local = reps.get(cid)
+                rep = (
+                    library_hit(entry, int(sample_rows[rep_local]), float(mat[rep_local] @ centers[cid]), cid + 1, req.render_svg)
+                    if rep_local is not None
+                    else None
+                )
+                clusters.append(
+                    {
+                        "id": cid,
+                        "size": int(members.size),
+                        "share": round(float(members.size) / mat.shape[0], 4),
+                        "mean_similarity": sim.round_or_none(float(np.mean(mat[members] @ centers[cid]))),
+                        "representative": rep,
+                    }
+                )
+            clusters.sort(key=lambda c: -c["size"])
+
+            append_job_log(job_id, f"MaxMin 多样性挑选 {req.pick_count} 个代表分子…")
+            picked_local = sim.maxmin_pick(mat, req.pick_count)
+            spread = sim.pick_spread(mat, picked_local)
+            picked = [
+                {
+                    **library_hit(entry, int(sample_rows[row]), 1.0, rank, req.render_svg and rank <= 24),
+                    "cluster": int(labels[row]),
+                }
+                for rank, row in enumerate(picked_local, start=1)
+            ]
+
+            point_limit = 3000
+            step = max(1, mat.shape[0] // point_limit)
+            points = [
+                {
+                    "x": round(coords[i][0], 4),
+                    "y": round(coords[i][1], 4),
+                    "c": int(labels[i]),
+                    "name": entry["names"][entry["valid_idx"][int(sample_rows[i])]],
+                }
+                for i in range(0, mat.shape[0], step)
+            ]
+
+            csv_name = None
+            if req.save_csv:
+                out_csv = OUTPUTS_DIR / f"cluster_{safe_filename(req.library)}_{time.strftime('%Y%m%d_%H%M%S')}.csv"
+                picked_set = {int(r) for r in picked_local}
+                sim.write_rows_csv(
+                    out_csv,
+                    ["name", "smiles", "cluster", "is_representative", "is_maxmin_pick", "library_index"],
+                    [
+                        [
+                            entry["names"][entry["valid_idx"][int(sample_rows[i])]],
+                            entry["smiles"][entry["valid_idx"][int(sample_rows[i])]],
+                            int(labels[i]),
+                            int(reps.get(int(labels[i])) == i),
+                            int(i in picked_set),
+                            entry["valid_idx"][int(sample_rows[i])],
+                        ]
+                        for i in range(mat.shape[0])
+                    ],
+                )
+                csv_name = out_csv.name
+
+            res = {
+                "ok": True,
+                "library": req.library,
+                "n_molecules": int(mat.shape[0]),
+                "library_size": n_total,
+                "k": int(centers.shape[0]),
+                "inertia": sim.round_or_none(inertia, 3),
+                "silhouette": sim.round_or_none(silhouette),
+                "clusters": clusters,
+                "picked": picked,
+                "n_picked": len(picked),
+                "pick_spread": {k: sim.round_or_none(v) for k, v in spread.items()},
+                "pca": {"points": points, "explained_ratio": [round(r, 4) for r in ratio]},
+                "output_csv_name": csv_name,
+            }
+            sil_text = "不适用" if silhouette is None else f"{silhouette:.3f}"
+            append_job_log(job_id, f"聚类完成：{len(clusters)} 个非空簇，轮廓系数 {sil_text}")
+            _jobs[job_id]["result"] = res
+            _jobs[job_id]["status"] = "done"
+            record_history(job_id, "cluster", "done", params=params, result=res, started_at=started)
+        except Exception as exc:
+            append_job_log(job_id, f"聚类失败：{exc}")
+            _jobs[job_id]["error"] = str(exc)
+            _jobs[job_id]["status"] = "error"
+            record_history(job_id, "cluster", "error", params=params, error=str(exc), started_at=started)
+
+    threading.Thread(target=worker, daemon=True).start()
+    return {"job_id": job_id}
+
+
+# ---------------------------------------------------------------------------
+# Queue & run history
+# ---------------------------------------------------------------------------
+
+
+@app.get("/api/queue")
+def get_queue():
+    """Who holds the single task slot right now, and who is waiting behind them."""
+    snapshot = _job_lock.snapshot()
+    for item in [snapshot["running"]] + snapshot["queued"]:
+        if item:
+            job = _jobs.get(item["job_id"])
+            item["job_status"] = job["status"] if job else "unknown"
+    return snapshot
+
+
+@app.get("/api/history")
+def get_history(limit: int = 50, kind: str | None = None, status: str | None = None):
+    limit = max(1, min(int(limit), 300))
+    return {
+        "records": job_history.list_records(JOBS_DIR, limit=limit, kind=kind, status=status),
+        "stats": job_history.stats(JOBS_DIR),
+    }
+
+
+@app.get("/api/history/{job_id}")
+def get_history_record(job_id: str):
+    try:
+        record = job_history.load_record(JOBS_DIR, job_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if record is None:
+        raise HTTPException(status_code=404, detail="找不到该历史记录")
+    return record
+
+
+@app.delete("/api/history/{job_id}")
+def delete_history_record(job_id: str):
+    try:
+        removed = job_history.delete_record(JOBS_DIR, job_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not removed:
+        raise HTTPException(status_code=404, detail="找不到该历史记录")
+    return {"ok": True}
+
+
+@app.post("/api/history/clear")
+def clear_history():
+    return {"ok": True, "removed": job_history.clear_records(JOBS_DIR)}
 
 
 @app.get("/api/download/{folder}/{filename}")
@@ -1498,12 +2084,15 @@ def egmof_start_generate(req: EgmofGenerateRequest):
         seed=req.seed,
     )
 
+    ticket = _job_lock.submit(job_id, "egmof_generate", f"生成 {req.num_samples} 个 MOF")
+
     def worker():
-        with _job_lock:
+        with _job_lock(ticket):
             if cancel_event.is_set():
                 _cancel_events.pop(job_id, None)
                 return
             _jobs[job_id]["status"] = "running"
+            started = time.time()
             try:
                 if unload_windows_model():
                     append_job_log(job_id, "已卸载本机 ZAO 模型并释放 GPU/MPS 显存，为 egmof-rs 腾出计算资源")
@@ -1551,13 +2140,45 @@ def egmof_start_generate(req: EgmofGenerateRequest):
                     **extracted,
                 }
                 _jobs[job_id]["status"] = "done"
+                record_history(
+                    job_id,
+                    "egmof_generate",
+                    "done",
+                    engine=req.device,
+                    params={"target": req.target, "样本数": req.num_samples, "sampler": req.sampler},
+                    result={
+                        "MOF 数": len(mofs),
+                        "独特配体": extracted["summary"]["unique_linkers"],
+                        "通过 ZAO 校验": extracted["summary"]["zao_eligible_count"],
+                        "output_csv_name": linkers_csv_name,
+                    },
+                    started_at=started,
+                )
             except ProcessCancelled as exc:
                 append_job_log(job_id, str(exc))
                 _mark_job_cancelled(job_id)
+                record_history(
+                    job_id,
+                    "egmof_generate",
+                    "cancelled",
+                    engine=req.device,
+                    params={"target": req.target, "样本数": req.num_samples},
+                    error=str(exc),
+                    started_at=started,
+                )
             except Exception as exc:
                 append_job_log(job_id, f"egmof-rs 任务失败：{exc}")
                 _jobs[job_id]["error"] = str(exc)
                 _jobs[job_id]["status"] = "error"
+                record_history(
+                    job_id,
+                    "egmof_generate",
+                    "error",
+                    engine=req.device,
+                    params={"target": req.target, "样本数": req.num_samples},
+                    error=str(exc),
+                    started_at=started,
+                )
             finally:
                 _cancel_events.pop(job_id, None)
 
@@ -1584,12 +2205,15 @@ def egmof_build_cif(req: EgmofBuildCifRequest):
     job_id, cancel_event = _new_cancellable_job("egmof_build_cif")
     zip_path = OUTPUTS_DIR / f"egmof_cifs_{_egmof_output_stamp(job_id)}.zip"
 
+    ticket = _job_lock.submit(job_id, "egmof_cif", f"组装 {len(req.mof_names)} 个 CIF")
+
     def worker():
-        with _job_lock:
+        with _job_lock(ticket):
             if cancel_event.is_set():
                 _cancel_events.pop(job_id, None)
                 return
             _jobs[job_id]["status"] = "running"
+            started = time.time()
             try:
                 append_job_log(job_id, f"在隔离 EGMOF 环境中组装 {len(req.mof_names)} 个 MOF 晶体 (opt={req.opt_engine})…")
                 res = run_isolated_cif_build(
@@ -1608,13 +2232,43 @@ def egmof_build_cif(req: EgmofBuildCifRequest):
                 )
                 _jobs[job_id]["result"] = res
                 _jobs[job_id]["status"] = "done"
+                record_history(
+                    job_id,
+                    "egmof_cif",
+                    "done",
+                    engine=req.opt_engine,
+                    params={"MOF 数": len(req.mof_names), "opt_engine": req.opt_engine},
+                    result={
+                        "成功": f"{res['success_count']} / {res['requested_count']}",
+                        "output_csv_name": res.get("zip_filename"),
+                    },
+                    started_at=started,
+                )
             except ProcessCancelled as exc:
                 append_job_log(job_id, str(exc))
                 _mark_job_cancelled(job_id)
+                record_history(
+                    job_id,
+                    "egmof_cif",
+                    "cancelled",
+                    engine=req.opt_engine,
+                    params={"MOF 数": len(req.mof_names)},
+                    error=str(exc),
+                    started_at=started,
+                )
             except Exception as exc:
                 append_job_log(job_id, f"CIF 组装失败：{exc}")
                 _jobs[job_id]["error"] = str(exc)
                 _jobs[job_id]["status"] = "error"
+                record_history(
+                    job_id,
+                    "egmof_cif",
+                    "error",
+                    engine=req.opt_engine,
+                    params={"MOF 数": len(req.mof_names)},
+                    error=str(exc),
+                    started_at=started,
+                )
             finally:
                 _cancel_events.pop(job_id, None)
 
