@@ -2,7 +2,15 @@
 
 **简体中文** | [English](README.en.md)
 
+[![CI](https://github.com/FelixJiashengFu/zao-workbench/actions/workflows/ci.yml/badge.svg)](https://github.com/FelixJiashengFu/zao-workbench/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/FelixJiashengFu/zao-workbench?display_name=tag&sort=semver)](https://github.com/FelixJiashengFu/zao-workbench/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)
+![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20WSL2-lightgrey.svg)
+
 📖 **新手与科研必读**：[ZAO 实验实战使用指南（从桌面入门到论文级消融实验）](docs/guides/EXPERIMENT_GUIDE.md)
+
+📐 **原理与公式（v0.3 新增）**：应用内新增「原理与公式」页，用 17 节讲清从 SMILES 到 2,048 维向量、骨架划分、下游建模到 EGMOF 扩散采样的数学，公式离线渲染并标注来源可信度 → [应用内预览与目录](#应用内原理与公式页v03-新增) · [Markdown 版 THEORY.md](docs/THEORY.md)
 
 为 **SyntheticGestalt ZAO**（4D 多构象小分子基础模型）打造的本地桌面图形化工作台，提供无黑框独立应用窗口体验，支持 **Windows**（原生引擎 / WSL2 `nvMolKit` 全 GPU 引擎一键切换）与 **macOS**（CPU，Apple Silicon 自动启用 MPS 加速）。
 
@@ -15,12 +23,17 @@
    - **WSL2 全 GPU 引擎**：通过 WSL2 Ubuntu 调用 `nvMolKit` 在 GPU 上并行生成 3D 构象并直接推理。
    - **自动显存互斥**：切换至 WSL2 引擎时自动卸载 Windows 侧驻留的模型缓存并清理 CUDA 显存；顶栏提供实时 RTX 显存/温度、系统可用内存监控，以及 **`释放显存`** / **`关闭服务`** 按钮。
 
-2. **五大功能模块**
+2. **六大功能模块**
    - **分子编码与分析**：支持预设示例、导入 `.csv`/`.smi` 或粘贴 SMILES；实时渲染 RDKit 2D 结构并校验分子量 (`100 ~ 1000 Da`)、含氢原子数 (`≤ 100`) 与 MMFF94 力场参数；编码后输出 2,048 维 `.npy` / `.csv`，并绘制交互式 **余弦相似度热力图** 与 **2D PCA 化学空间投影**。
    - **性质预测建模 (`ZAORegressor` / `ZAOClassifier`)**：支持导入 CSV 或一键载入内置 **24 分子 ESOL 水溶性示例**，基于骨架交叉验证与 Optuna 自动调参训练融合模型（SVM + LightGBM），并支持加载 `models/` 中已保存的模型预测新分子。
    - **骨架划分工具 (`scaffold_groups`)**：支持 `generic`（碳骨架）与 `murcko`（保留杂原子与键级）对比，执行 `GroupKFold` 或 `GroupShuffleSplit`，展示 Top 骨架 2D 结构与最大簇占比并导出 CSV。
    - **MOF 逆向生成与配体联用 (`EGMOF` / `egmof-rs`)**：通过子进程调度零 Python 依赖的独立 Rust ONNX 引擎 `egmof-rs` 条件生成高吸附 MOF（自动释放 ZAO GPU 显存），拆解并封端其中的已知（248 个目录）与全新 SELFIES 有机配体，一键送入 ZAO 做 4D 探索、溶解度筛选与骨架去重（并可选在隔离 Python 环境中组装 `.cif` 晶体）；按母体 MOF 金属节点的连接方式标注 `-COOH` 封端置信度，详见 [EGMOF 联合集成指南](docs/guides/EGMOF_INTEGRATION.md)。
+   - **原理与公式（v0.3 新增）**：17 节可搜索的原理页——构象与 MMFF94、EGNN / GIN、玻尔兹曼系综、PCA 与骨架划分、SVM + LightGBM、EGMOF 的 DDPM / DDIM 与 WMSE、`[Lr]` 封端……每个公式带「与代码一致 / 标准形式 / 依架构图整理」徽章，内含可拖动温度的玻尔兹曼权重交互演示，支持 `#theory` / `#th-<章节>` 深链接。
    - **环境与文件管理**：集中查看双引擎状态、EGMOF 引擎状态、本地模型列表与 `outputs/` 输出文件。
+
+3. **亮 / 暗色主题与界面打磨**
+   - 顶栏主题开关默认跟随系统，选择保存在浏览器本地；`?theme=dark` / `?theme=light` 可临时覆盖。
+   - 渐变顶栏、卡片悬停阴影与平滑的标签切换动画；遵循 `prefers-reduced-motion`，并带打印样式。
 
 ---
 
@@ -45,6 +58,74 @@
 支持 `generic` 与 `murcko` 骨架定义及 `GroupKFold` / `GroupShuffleSplit` 划分，直观展示高频分子骨架 2D 结构与最大簇占比：
 
 ![分子骨架划分工具](docs/screenshots/04-scaffold-split.png)
+
+---
+
+## 应用内「原理与公式」页（v0.3 新增）
+
+工作台的第六个标签页把每一步背后的数学讲清楚：50 余个公式块覆盖构象生成、EGNN / GIN、玻尔兹曼系综聚合，到 PCA、骨架划分、SVM + LightGBM、EGMOF 扩散采样与 `[Lr]` 封端的全部环节。**公式用浏览器原生 MathML 离线渲染**（无 CDN、无构建步骤），支持关键词搜索、目录滚动跟随和 `#theory` / `#th-<章节>` 深链接；同一份内容的 Markdown / LaTeX 版见 [`docs/THEORY.md`](docs/THEORY.md)。
+
+![原理与公式页总览：读图说明、章节目录与第 0 节](docs/screenshots/07-theory-overview.png)
+
+### 一图看懂流水线
+
+```mermaid
+flowchart LR
+    A["SMILES"] --> B["化学域过滤<br/>MW 100–1000 · ≤100 原子"]
+    B --> C["ETKDGv3 + MMFF94<br/>K = 10 个构象"]
+    C --> D["3D EGNN ⊕ 2D GIN"]
+    D --> E["64-Query 池化<br/>RBF 距离偏置 Transformer"]
+    E --> F["玻尔兹曼加权<br/>T = 1.0"]
+    F --> G["6 层 Transformer<br/>d = 2048"]
+    G --> H(["2,048 维 4D 向量"])
+    H --> I["SVM + LightGBM<br/>性质预测"]
+    H --> J["PCA · 骨架跃迁<br/>虚拟筛选"]
+    H --> K["EGMOF 配体<br/>ZAO 筛选"]
+```
+
+### 每个公式都标明来源可信度
+
+科研文档最怕「看起来像源码」的示意式，所以每个公式块右上角都有徽章，区分三种来源：
+
+| 徽章 | 含义 |
+| --- | --- |
+| 🟢 **与代码一致** | 与本仓库源码逐项对应，可在每节「源码定位」中核对（测试会校验被引用的函数确实存在） |
+| 🔵 **标准形式** | 教科书 / 原论文的标准写法，ZAO 或第三方库按此思路实现；具体参数化以其源码为准 |
+| 🟠 **依架构图整理** | 依据官方 2D 架构图与文档整理的示意，**不是** `zao` 源码的逐行转写 |
+
+### 17 节内容一览
+
+| § | 章节 | 主要公式 |
+| --- | --- | --- |
+| 0 | 从 SMILES 到 2,048 维 4D 表征：四级流水线 | 整体映射、2.23 亿参数分布、FP32 权重体积 |
+| 1 | 化学域硬约束与分子标准化 | 可编码判据 |
+| 2 | 构象生成与 MMFF94 力场能量 | MMFF94 各能量项、键伸缩（含三次 / 四次修正）、带缓冲静电项、重原子 RMSD |
+| 3 | 3D 几何分支：EGNN | 边消息、坐标更新（等变）、节点更新（不变）、等变性约束 |
+| 4 | 2D 拓扑分支：GIN | GIN 聚合（Xu et al., 2019） |
+| 5 | 64-Query 子结构交叉注意力与几何质心 | 交叉注意力池化、质心距离矩阵 |
+| 6 | RBF 距离偏置注意力与单构象向量 | 16 中心高斯 RBF 展开、距离偏置注意力 |
+| 7 | 玻尔兹曼能量加权与 6 层系综 Transformer | 能量加权 softmax、Post-Norm、GELU、逐层参数量核算（6 × 33,576,960 = 201,461,760）、**交互演示** |
+| 8 | 表征几何：L2 范数、余弦相似度与 PCA | 范数、余弦热力图、PCA 与解释方差比 |
+| 9 | Bemis–Murcko 骨架划分与数据泄漏控制 | 骨架定义、分组约束、最大簇占比 |
+| 10 | 下游建模：SVM + LightGBM 软投票与 Optuna | ε-SVR、RBF 核、二阶目标与分裂增益、软投票、TPE |
+| 11 | 评价指标定义 | R² / RMSE / MAE、准确率与加权 F1、ROC-AUC（CLI） |
+| 12 | 4D 骨架跃迁虚拟筛选判据 | Tanimoto、cos ≥ 0.70 ∧ Tanimoto ≤ 0.35、大库内存估算 |
+| 13 | EGMOF 条件扩散逆向生成与 WMSE 筛选 | DDPM 前向与闭式解、DDIM 采样、WMSE |
+| 14 | `[Lr]` 连接位点封端化学与置信度判定 | 封端规则、PORMAKE 连接点几何、置信度 |
+| 15 | 显存、精度与批大小的工程权衡 | 权重显存 P × b、BF16 / FP32 选择 |
+| 16 | 术语表与参考文献 | 术语速查、12 条参考文献 |
+
+### 交互演示：玻尔兹曼权重
+
+第 7 节内置一个可拖动的温度滑块：实时看到 10 个构象的权重与有效构象数 `N_eff = exp(H)` 如何随 T 变化（演示用能量为虚构数值；`T = 1.0` 对应官方架构图给出的默认值）。
+
+![玻尔兹曼温度交互演示](docs/screenshots/08-theory-boltzmann-demo.png)
+
+### 暗色主题
+
+顶栏新增主题开关：默认跟随系统 `prefers-color-scheme`，选择保存在浏览器本地；也可用 `?theme=dark` / `?theme=light` 临时覆盖。主题只改 CSS 变量，不影响任何已有功能。
+
+![暗色主题下的 EGNN 章节](docs/screenshots/09-theory-dark.png)
 
 ---
 
@@ -273,6 +354,8 @@ python smoke_test.py --device cpu    # 显式指定设备
 python -m unittest discover -s tests -v
 ```
 
+原理页另有专门的结构测试 [`tests/test_theory_panel.py`](tests/test_theory_panel.py)：用 Node（Ubuntu / Windows runner 自带）加载 `theory.js`，逐个解析 MathML，检查标签结构、徽章类型、锚点、跳转按钮，以及「源码定位」里引用的函数是否真实存在；本机没装 `node` 时这些用例会自动跳过，不会让测试失败。
+
 **真实编码冒烟**（需要 `torch` + `zao` + HF 权重）放在同一条 arm64 工作流的 `real-smoke` job：它安装依赖、下载约 890 MB 的 `syntheticgestalt/zao` 权重，并执行 `python smoke_test.py --device auto`（Apple Silicon 上自动选 MPS）。前提是仓库 secret `HF_TOKEN`，且该 token 所属账号已在 Hugging Face 接受 `SG-TVAR-1.0` 协议；**未配置时该 job 会打印明确的跳过提示，而不是让 CI 变红**。权重首次下载后会缓存，手动触发时可用 `device` 输入强制 `mps` / `cpu` 定位问题。
 
 ---
@@ -289,6 +372,7 @@ python -m unittest discover -s tests -v
 | 跑 CLI 进阶脚本 | [examples/ 速查](examples/README.md) |
 | 看版本变化 | [更新日志](CHANGELOG.md) |
 | 看 2D / 3D 交互式架构图 | [docs/architecture/](docs/architecture/) |
+| 查每一步背后的原理与公式 | 应用内「原理与公式」标签页 · [THEORY.md](docs/THEORY.md) |
 | 引用本项目 | [CITATION.cff](CITATION.cff) |
 
 发现链接失效或文档与代码不一致，欢迎按 [Issue 模板](.github/ISSUE_TEMPLATE/bug_report.md) 反馈；CI 会自动检查所有 Markdown 的相对链接。
