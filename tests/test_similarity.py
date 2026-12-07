@@ -65,6 +65,32 @@ class DiscoveryTests(unittest.TestCase):
         write_csv(self.out / "l.csv", ["name", "smiles", "zao0"], [["A", "CCO", "1"], ["B", "c1ccccc1", "2"]])
         self.assertEqual(sim.read_library_index(self.out / "l.csv"), (["A", "B"], ["CCO", "c1ccccc1"]))
 
+    def test_streaming_index_layout_is_usable(self):
+        """examples/stream_encode_library.py writes <prefix>.npy + <prefix>_index.csv."""
+        npy = self.out / "demo_lib_zao.npy"
+        # Hand-written v1 .npy header: shape (3, 4) float32, no numpy needed.
+        header = "{'descr': '<f4', 'fortran_order': False, 'shape': (3, 4), }"
+        header += " " * (63 - len(header) % 64) + "\n"
+        npy.write_bytes(b"\x93NUMPY\x01\x00" + len(header).to_bytes(2, "little") + header.encode() + b"\0" * 48)
+        write_csv(self.out / "demo_lib_zao_index.csv", ["index", "name", "smiles", "ok"],
+                  [["0", "A", "CCO", "1"], ["1", "B", "CCN", "0"], ["2", "C", "CCC", "1"]])
+        self.assertEqual(sim.npy_shape(npy), (3, 4))
+        info = sim.discover_libraries(self.out)[0]
+        self.assertTrue(info["usable"], info["reason"])
+        self.assertEqual((info["n_molecules"], info["dim"], info["layout"]), (3, 4, "index_csv"))
+        _, csv_path = sim.resolve_library(self.out, "demo_lib_zao")
+        self.assertEqual(sim.read_library_index(csv_path), (["A", "B", "C"], ["CCO", "CCN", "CCC"]))
+
+    def test_row_mismatch_is_flagged(self):
+        npy = self.out / "m.npy"
+        header = "{'descr': '<f4', 'fortran_order': False, 'shape': (5, 2), }"
+        header += " " * (63 - len(header) % 64) + "\n"
+        npy.write_bytes(b"\x93NUMPY\x01\x00" + len(header).to_bytes(2, "little") + header.encode())
+        write_csv(self.out / "m_index.csv", ["index", "name", "smiles", "ok"], [["0", "A", "C", "1"]])
+        info = sim.discover_libraries(self.out)[0]
+        self.assertFalse(info["usable"])
+        self.assertIn("不匹配", info["reason"])
+
     def test_round_or_none(self):
         self.assertIsNone(sim.round_or_none(float("nan")))
         self.assertIsNone(sim.round_or_none("x"))
