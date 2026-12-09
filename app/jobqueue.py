@@ -29,19 +29,35 @@ class _Ticket:
         self.started_at: float | None = None
 
 
+class QueueFullError(RuntimeError):
+    """Raised by ``FifoJobLock.submit`` when the queue has reached ``max_queue_size``."""
+
+
 class FifoJobLock:
     """Mutual exclusion with first-come-first-served ordering and introspection."""
 
-    def __init__(self) -> None:
+    def __init__(self, max_queue_size: int | None = 32) -> None:
+        if max_queue_size is not None and max_queue_size < 1:
+            raise ValueError("max_queue_size must be >= 1 or None")
         self._cv = threading.Condition()
         self._queue: list[_Ticket] = []  # index 0 holds the lock once started
         self._seq = 0
+        self._max_queue_size = max_queue_size
+
+    @property
+    def max_queue_size(self) -> int | None:
+        """Maximum number of running + waiting jobs allowed in the queue (``None`` = unbounded)."""
+        return self._max_queue_size
 
     # -- submission ---------------------------------------------------------
 
     def submit(self, job_id: str, kind: str, label: str = "") -> _Ticket:
         """Take a place in line. Call this from the request thread, before the worker starts."""
         with self._cv:
+            if self._max_queue_size is not None and len(self._queue) >= self._max_queue_size:
+                raise QueueFullError(
+                    f"Job queue is full ({len(self._queue)}/{self._max_queue_size})"
+                )
             self._seq += 1
             ticket = _Ticket(job_id, kind, label or kind, self._seq)
             self._queue.append(ticket)
