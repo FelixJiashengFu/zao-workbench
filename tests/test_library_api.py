@@ -234,6 +234,95 @@ class LibraryApiTests(unittest.TestCase):
         self.assertIn("running", snap)
         self.assertIsInstance(snap["queued"], list)
 
+    def test_library_molecules_default_and_filtered_pagination(self):
+        # Default call (no query params) returns all rows and total metadata.
+        full = self.client.get(f"/api/libraries/{self.stem}/molecules").json()
+        self.assertEqual(full["library"], self.stem)
+        self.assertEqual(full["total"], len(LIBRARY) + 1)
+        self.assertEqual(len(full["molecules"]), len(LIBRARY) + 1)
+        self.assertTrue(full["molecules"][0]["ok"])
+        self.assertFalse(full["molecules"][-1]["ok"])
+
+        # Pagination with offset and limit.
+        page = self.client.get(f"/api/libraries/{self.stem}/molecules", params={"offset": 2, "limit": 3}).json()
+        self.assertEqual(page["total"], len(LIBRARY) + 1)
+        self.assertEqual(page["offset"], 2)
+        self.assertEqual(page["limit"], 3)
+        self.assertEqual([m["index"] for m in page["molecules"]], [2, 3, 4])
+
+        # Case-insensitive filter by name with pagination.
+        filtered = self.client.get(
+            f"/api/libraries/{self.stem}/molecules",
+            params={"q": "zepam", "offset": 1, "limit": 1},
+        ).json()
+        self.assertEqual(filtered["total"], 3)
+        self.assertEqual(len(filtered["molecules"]), 1)
+        self.assertEqual(filtered["molecules"][0]["name"], "Lorazepam")
+
+        # Empty match returns empty list and total=0.
+        empty = self.client.get(f"/api/libraries/{self.stem}/molecules", params={"q": "no-such-mol"}).json()
+        self.assertEqual(empty["total"], 0)
+        self.assertEqual(empty["molecules"], [])
+
+
+class LibraryMoleculeFilterTests(unittest.TestCase):
+    """Dependency-free tests for the /api/libraries/{stem}/molecules filter/slice logic."""
+
+    def setUp(self):
+        from app import similarity as sim
+
+        self.sim = sim
+        self.names = [n for n, _ in LIBRARY] + ["Broken"]
+        self.smiles = [s for _, s in LIBRARY] + ["not_a_smiles"]
+        self.valid_idx = list(range(len(LIBRARY)))
+
+    def test_default_returns_all_molecules(self):
+        page, total = self.sim.filter_library_molecules(self.names, self.smiles, self.valid_idx)
+        self.assertEqual(total, len(LIBRARY) + 1)
+        self.assertEqual(len(page), len(LIBRARY) + 1)
+        self.assertEqual(page[0]["name"], "Aspirin")
+        self.assertTrue(page[0]["ok"])
+        self.assertFalse(page[-1]["ok"])
+
+    def test_offset_and_limit_slice(self):
+        page, total = self.sim.filter_library_molecules(
+            self.names, self.smiles, self.valid_idx, offset=3, limit=2
+        )
+        self.assertEqual(total, len(LIBRARY) + 1)
+        self.assertEqual([m["name"] for m in page], ["Ibuprofen", "Naproxen"])
+        self.assertEqual([m["index"] for m in page], [3, 4])
+
+        past_end, total2 = self.sim.filter_library_molecules(
+            self.names, self.smiles, self.valid_idx, offset=999, limit=10
+        )
+        self.assertEqual(total2, len(LIBRARY) + 1)
+        self.assertEqual(past_end, [])
+
+    def test_query_matches_name_smiles_and_index(self):
+        by_name, total = self.sim.filter_library_molecules(
+            self.names, self.smiles, self.valid_idx, q="ZEPAM", offset=1, limit=2
+        )
+        self.assertEqual(total, 3)
+        self.assertEqual([m["name"] for m in by_name], ["Lorazepam", "Nordazepam"])
+
+        by_smiles, smi_total = self.sim.filter_library_molecules(
+            self.names, self.smiles, self.valid_idx, q="Cn1cnc2"
+        )
+        self.assertEqual(smi_total, 2)
+        self.assertEqual({m["name"] for m in by_smiles}, {"Caffeine", "Theobromine"})
+
+        by_idx, idx_total = self.sim.filter_library_molecules(
+            self.names, self.smiles, self.valid_idx, q="#1"
+        )
+        self.assertEqual(idx_total, 1)
+        self.assertEqual(by_idx[0]["name"], "Aspirin")
+
+        empty, empty_total = self.sim.filter_library_molecules(
+            self.names, self.smiles, self.valid_idx, q="nonexistent"
+        )
+        self.assertEqual(empty_total, 0)
+        self.assertEqual(empty, [])
+
 
 if __name__ == "__main__":
     unittest.main()

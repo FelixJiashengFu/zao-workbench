@@ -201,5 +201,153 @@ class TheorySectionsTests(unittest.TestCase):
                 self.assertRegex(block[:60], r'display="(block|inline)"')
 
 
+class LazyTheoryRenderTests(unittest.TestCase):
+    """Verify theory.js defers DOM construction while #panel-theory is hidden."""
+
+    def test_lazy_render_on_tab_activation_and_sync_hash_navigation(self):
+        node = shutil.which("node")
+        if node is None:
+            raise unittest.SkipTest("node is not installed")
+
+        script = r"""
+const fs = require("fs");
+const vm = require("vm");
+const code = fs.readFileSync(process.argv[1], "utf8");
+
+function makeEl(id, active = false) {
+  const listeners = {};
+  const classes = new Set(active ? ["active"] : []);
+  let inner = "";
+  const el = {
+    id,
+    dataset: {},
+    value: "",
+    textContent: "",
+    scrolled: false,
+    classList: {
+      add: (c) => classes.add(c),
+      remove: (c) => classes.delete(c),
+      toggle: (c, force) => (force ? classes.add(c) : classes.delete(c)),
+      contains: (c) => classes.has(c),
+    },
+    addEventListener: (ev, fn) => {
+      (listeners[ev] = listeners[ev] || []).push(fn);
+    },
+    click: () => {
+      (listeners.click || []).forEach((fn) => fn({ preventDefault() {} }));
+    },
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    scrollIntoView: () => {
+      el.scrolled = true;
+    },
+  };
+  Object.defineProperty(el, "innerHTML", {
+    get: () => inner,
+    set: (v) => {
+      inner = String(v);
+      el.renderCount = (el.renderCount || 0) + 1;
+    },
+  });
+  return el;
+}
+
+function runScenario(initialHash) {
+  const winListeners = {};
+  const panel = makeEl("panel-theory", false);
+  const body = makeEl("theory-body");
+  const toc = makeEl("theory-toc");
+  const search = makeEl("theory-search");
+  const count = makeEl("theory-match-count");
+  const tabBtn = makeEl("tab-btn-theory");
+  const sectionTargets = {};
+  tabBtn.addEventListener("click", () => panel.classList.add("active"));
+
+  const elements = {
+    "panel-theory": panel,
+    "theory-body": body,
+    "theory-toc": toc,
+    "theory-search": search,
+    "theory-match-count": count,
+    "tab-btn-theory": tabBtn,
+  };
+
+  let lang = "zh";
+  const sandbox = {
+    location: { hash: initialHash },
+    window: {
+      ZAO_I18N: { getLang: () => lang, t: (k) => k },
+      addEventListener: (ev, fn) => {
+        (winListeners[ev] = winListeners[ev] || []).push(fn);
+      },
+      dispatch: (ev, detail) => {
+        (winListeners[ev] || []).forEach((fn) => fn({ detail }));
+      },
+    },
+    document: {
+      readyState: "complete",
+      getElementById: (id) => {
+        if (elements[id]) return elements[id];
+        if (id.startsWith("th-") && body.innerHTML.includes(`id="${id}"`)) {
+          return (sectionTargets[id] = sectionTargets[id] || makeEl(id));
+        }
+        return null;
+      },
+      querySelector: () => null,
+    },
+    requestAnimationFrame: (fn) => fn(),
+  };
+  sandbox.globalThis = sandbox;
+  vm.runInNewContext(code, sandbox);
+
+  return { panel, body, toc, tabBtn, sectionTargets, setLang: (l) => { lang = l; }, dispatch: sandbox.window.dispatch };
+}
+
+// Scenario 1: inactive on load -> stays empty even after zao-lang-change, renders on tab click.
+const s1 = runScenario("");
+const initialRenderCount = s1.body.renderCount || 0;
+s1.setLang("en");
+s1.dispatch("zao-lang-change");
+const afterHiddenLangCount = s1.body.renderCount || 0;
+s1.tabBtn.click();
+const afterTabClickCount = s1.body.renderCount || 0;
+const hasContentAfterClick = s1.body.innerHTML.includes("theory-section") && s1.toc.innerHTML.includes("toc-item");
+
+// Scenario 2: deep link #th-ensemble -> activates tab, synchronously renders before scrollIntoView.
+const s2 = runScenario("#th-ensemble");
+const hashActive = s2.panel.classList.contains("active");
+const hashRendered = (s2.body.renderCount || 0) === 1;
+const hashScrolled = Boolean(s2.sectionTargets["th-ensemble"] && s2.sectionTargets["th-ensemble"].scrolled);
+
+console.log(JSON.stringify({
+  initialRenderCount,
+  afterHiddenLangCount,
+  afterTabClickCount,
+  hasContentAfterClick,
+  hashActive,
+  hashRendered,
+  hashScrolled,
+}));
+"""
+        proc = subprocess.run(
+            [node, "-e", script, str(THEORY_JS)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=30,
+            check=False,
+        )
+        if proc.returncode != 0:
+            self.fail(f"lazy theory node check failed:\n{proc.stderr}")
+        res = json.loads(proc.stdout)
+        self.assertEqual(res["initialRenderCount"], 0)
+        self.assertEqual(res["afterHiddenLangCount"], 0)
+        self.assertEqual(res["afterTabClickCount"], 1)
+        self.assertTrue(res["hasContentAfterClick"])
+        self.assertTrue(res["hashActive"])
+        self.assertTrue(res["hashRendered"])
+        self.assertTrue(res["hashScrolled"])
+
+
 if __name__ == "__main__":
     unittest.main()

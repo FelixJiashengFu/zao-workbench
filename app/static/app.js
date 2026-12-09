@@ -30,6 +30,13 @@
     lastClusterResult: null,
     lastQueue: null,
     lastHistory: null,
+    encodePage: 1,
+    molQuery: "",
+    molOffset: 0,
+    molTotal: 0,
+    molSelected: null,
+    molFilterTimer: null,
+    molLoadSeq: 0,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -60,10 +67,18 @@
     return [0, 2, 4].map((i) => parseInt(full.slice(i, i + 2), 16) || 0);
   }
 
-  function heatColor(t) {
+  function getHeatEndpoints() {
     const css = getComputedStyle(document.documentElement);
-    const lo = hexToRgb(css.getPropertyValue("--heat-lo") || "#eef2f6");
-    const hi = hexToRgb(css.getPropertyValue("--heat-hi") || "#0f766e");
+    return [
+      hexToRgb(css.getPropertyValue("--heat-lo") || "#eef2f6"),
+      hexToRgb(css.getPropertyValue("--heat-hi") || "#0f766e"),
+    ];
+  }
+
+  function heatColor(t, lo, hi) {
+    if (!lo || !hi) {
+      [lo, hi] = getHeatEndpoints();
+    }
     const k = Math.max(0, Math.min(1, t));
     const mix = lo.map((v, i) => Math.round(v + (hi[i] - v) * k));
     return `rgb(${mix[0]},${mix[1]},${mix[2]})`;
@@ -109,6 +124,26 @@
   // Navigation & Engine Switcher
   // ---------------------------------------------------------------------------
 
+  const ALL_APP_PANELS = [
+    "panel-encode",
+    "panel-train",
+    "panel-scaffold",
+    "panel-egmof",
+    "panel-search",
+    "panel-cluster",
+    "panel-history",
+    "panel-system",
+  ];
+
+  const dirtyTabs = {
+    lang: new Set(),
+    theme: new Set(),
+  };
+
+  function activePanelId() {
+    return document.querySelector(".tab-panel.active")?.id || "panel-encode";
+  }
+
   function activateTab(tabBtnId) {
     const btn = $(tabBtnId);
     if (!btn) return;
@@ -119,7 +154,21 @@
     document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
     btn.classList.add("active");
     btn.setAttribute("aria-selected", "true");
-    $(btn.getAttribute("aria-controls")).classList.add("active");
+    const panelId = btn.getAttribute("aria-controls");
+    $(panelId).classList.add("active");
+
+    if (dirtyTabs.lang.has(panelId)) {
+      dirtyTabs.lang.delete(panelId);
+      dirtyTabs.theme.delete(panelId);
+      rerenderPanelForLang(panelId);
+    } else if (dirtyTabs.theme.has(panelId)) {
+      dirtyTabs.theme.delete(panelId);
+      if (panelId === "panel-encode" && state.lastEncodeResult) {
+        renderCosineHeatmap(state.lastEncodeResult.cosine);
+      }
+    }
+
+    window.dispatchEvent(new CustomEvent("zao-tab-change", { detail: { panelId, tabBtnId } }));
   }
 
   document.querySelectorAll(".nav-item").forEach((btn) => {
@@ -493,21 +542,17 @@
     }
   });
 
-  function renderEncodeResults(res) {
-    $("encode-results").classList.remove("hidden");
-    $("res-enc-valid").textContent = `${res.valid_count} / ${res.total_count}`;
-    $("res-enc-dim").textContent = String(res.dim);
-    $("res-enc-time").textContent = `${res.elapsed_sec}s`;
-    $("res-enc-vram").textContent = `${res.peak_vram_mib} MiB`;
-    $("res-enc-backend").textContent = `${engineLabel(res.engine)} (${res.conformer_backend.toUpperCase()})`;
-    $("dl-enc-npy").href = `/api/download/outputs/${encodeURIComponent(res.output_npy_name)}`;
-    $("dl-enc-csv").href = `/api/download/outputs/${encodeURIComponent(res.output_csv_name)}`;
+  const ENCODE_PAGE_SIZE = 100;
 
-    state.lastEncodeResult = res;
-    renderCosineHeatmap(res.cosine);
-    renderPcaPlot(res.pca);
+  function renderEncodeTablePage() {
+    const rows = state.lastEncodeResult?.rows || [];
+    const total = rows.length;
+    const totalPages = Math.max(1, Math.ceil(total / ENCODE_PAGE_SIZE));
+    state.encodePage = Math.max(1, Math.min(state.encodePage, totalPages));
+    const start = (state.encodePage - 1) * ENCODE_PAGE_SIZE;
+    const slice = rows.slice(start, start + ENCODE_PAGE_SIZE);
 
-    $("encode-result-tbody").innerHTML = res.rows
+    $("encode-result-tbody").innerHTML = slice
       .map((r) => {
         const st = r.ok ? `<span class="badge badge-ok">${escapeHtml(t("common.success"))}</span>` : `<span class="badge badge-err">NaN</span>`;
         const prev = r.preview.length ? r.preview.join(", ") : "-";
@@ -521,6 +566,51 @@
         </tr>`;
       })
       .join("");
+
+    const bar = $("encode-pagination");
+    if (bar) {
+      bar.classList.toggle("hidden", total <= ENCODE_PAGE_SIZE);
+      $("encode-page-info").textContent = t("encode.page_info", {
+        page: state.encodePage,
+        pages: totalPages,
+        total,
+      });
+      $("btn-encode-prev").disabled = state.encodePage <= 1;
+      $("btn-encode-next").disabled = state.encodePage >= totalPages;
+    }
+  }
+
+  $("btn-encode-prev")?.addEventListener("click", () => {
+    if (state.encodePage > 1) {
+      state.encodePage -= 1;
+      renderEncodeTablePage();
+    }
+  });
+
+  $("btn-encode-next")?.addEventListener("click", () => {
+    const total = state.lastEncodeResult?.rows?.length || 0;
+    const totalPages = Math.max(1, Math.ceil(total / ENCODE_PAGE_SIZE));
+    if (state.encodePage < totalPages) {
+      state.encodePage += 1;
+      renderEncodeTablePage();
+    }
+  });
+
+  function renderEncodeResults(res, { resetPage = true } = {}) {
+    $("encode-results").classList.remove("hidden");
+    $("res-enc-valid").textContent = `${res.valid_count} / ${res.total_count}`;
+    $("res-enc-dim").textContent = String(res.dim);
+    $("res-enc-time").textContent = `${res.elapsed_sec}s`;
+    $("res-enc-vram").textContent = `${res.peak_vram_mib} MiB`;
+    $("res-enc-backend").textContent = `${engineLabel(res.engine)} (${res.conformer_backend.toUpperCase()})`;
+    $("dl-enc-npy").href = `/api/download/outputs/${encodeURIComponent(res.output_npy_name)}`;
+    $("dl-enc-csv").href = `/api/download/outputs/${encodeURIComponent(res.output_csv_name)}`;
+
+    state.lastEncodeResult = res;
+    if (resetPage) state.encodePage = 1;
+    renderCosineHeatmap(res.cosine);
+    renderPcaPlot(res.pca);
+    renderEncodeTablePage();
   }
 
   function renderCosineHeatmap(cosine) {
@@ -537,6 +627,7 @@
     const cell = Math.max(12, Math.min(34, Math.floor(280 / n)));
     const w = padLeft + n * cell + 20;
     const h = padTop + n * cell + 76;
+    const [lo, hi] = getHeatEndpoints();
 
     let rects = "";
     let labels = "";
@@ -546,19 +637,22 @@
       labels += `<text x="${padLeft + i * cell + cell / 2}" y="${padTop + n * cell + 12}" text-anchor="end" transform="rotate(-40 ${padLeft + i * cell + cell / 2} ${padTop + n * cell + 12})" font-size="10.5" class="chart-label">${escapeHtml(shortName)}</text>`;
       for (let j = 0; j < n; j++) {
         const val = mat[i][j];
-        const t = Math.max(0, Math.min(1, (val + 0.1) / 1.1));
-        rects += `<rect x="${padLeft + j * cell}" y="${padTop + i * cell}" width="${cell - 1}" height="${cell - 1}" rx="3" fill="${heatColor(t)}" data-i="${i}" data-j="${j}" data-v="${val.toFixed(4)}"></rect>`;
+        const tVal = Math.max(0, Math.min(1, (val + 0.1) / 1.1));
+        rects += `<rect x="${padLeft + j * cell}" y="${padTop + i * cell}" width="${cell - 1}" height="${cell - 1}" rx="3" fill="${heatColor(tVal, lo, hi)}" data-i="${i}" data-j="${j}" data-v="${val.toFixed(4)}"></rect>`;
       }
     }
 
     wrap.innerHTML = `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${rects}${labels}</svg>`;
-    wrap.querySelectorAll("rect").forEach((rect) => {
-      rect.addEventListener("mouseenter", () => {
+    const svg = wrap.querySelector("svg");
+    if (svg) {
+      svg.addEventListener("mouseover", (e) => {
+        const rect = e.target.closest("rect");
+        if (!rect || !svg.contains(rect) || rect.dataset.i === undefined) return;
         const i = Number(rect.dataset.i);
         const j = Number(rect.dataset.j);
         $("cos-hover-info").textContent = `${names[i]} vs ${names[j]} : cos = ${rect.dataset.v}`;
       });
-    });
+    }
   }
 
   function renderPcaPlot(pca) {
@@ -614,11 +708,14 @@
         ${circles}
       </svg>`;
 
-    wrap.querySelectorAll("circle").forEach((c) => {
-      c.addEventListener("mouseenter", () => {
+    const svg = wrap.querySelector("svg");
+    if (svg) {
+      svg.addEventListener("mouseover", (e) => {
+        const c = e.target.closest("circle");
+        if (!c || !svg.contains(c)) return;
         $("pca-hover-info").textContent = `${c.dataset.name} (L2=${c.dataset.norm})`;
       });
-    });
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -1532,34 +1629,90 @@
       : "";
   }
 
+  const LIB_MOL_PAGE_SIZE = 100;
+
+  function formatMolOption(m) {
+    return `<option value="${m.index}" ${m.ok ? "" : "disabled"}>#${m.index + 1}  ${escapeHtml(m.name)}${m.ok ? "" : escapeHtml(t("search.mol_failed"))}</option>`;
+  }
+
   function renderLibraryMolecules(data) {
     state.lastLibraryMolecules = data;
     const sel = $("search-query-index");
-    const prev = sel.value;
-    sel.innerHTML = data.molecules
-      .map(
-        (m) =>
-          `<option value="${m.index}" ${m.ok ? "" : "disabled"}>#${m.index + 1}  ${escapeHtml(m.name)}${m.ok ? "" : escapeHtml(t("search.mol_failed"))}</option>`
-      )
-      .join("");
-    if (prev && data.molecules.some((m) => String(m.index) === prev && m.ok)) {
-      sel.value = prev;
+    const mols = data.molecules || [];
+    const total = typeof data.total === "number" ? data.total : mols.length;
+    const offset = typeof data.offset === "number" ? data.offset : state.molOffset;
+    state.molTotal = total;
+
+    const currentLib = data.library || $("search-library").value;
+    if (state.molSelected && state.molSelected.library !== currentLib) {
+      state.molSelected = null;
+    }
+
+    // If nothing is selected yet, remember the first valid molecule on initial load.
+    if (!state.molSelected) {
+      const firstOk = mols.find((m) => m.ok);
+      if (firstOk) {
+        state.molSelected = { library: currentLib, index: firstOk.index, name: firstOk.name, ok: true };
+      }
+    }
+
+    const opts = [];
+    const preserved = state.molSelected;
+    const preservedInPage = preserved && mols.some((m) => m.index === preserved.index);
+    if (preserved && !preservedInPage) {
+      opts.push(formatMolOption(preserved));
+    }
+
+    if (mols.length) {
+      mols.forEach((m) => opts.push(formatMolOption(m)));
+    } else {
+      opts.push(`<option value="" disabled>${escapeHtml(t("search.mol_no_match"))}</option>`);
+    }
+
+    sel.innerHTML = opts.join("");
+    if (preserved) {
+      sel.value = String(preserved.index);
+    } else if (!mols.length) {
+      sel.value = "";
+    }
+
+    const bar = $("search-query-pagination");
+    if (bar) {
+      const showBar = total > LIB_MOL_PAGE_SIZE || Boolean(state.molQuery);
+      bar.classList.toggle("hidden", !showBar);
+      const start = total ? offset + 1 : 0;
+      const end = total ? Math.min(total, offset + mols.length) : 0;
+      $("search-mol-page-info").textContent = t("search.mol_page_info", { start, end, total });
+      $("btn-mol-prev").disabled = offset <= 0;
+      $("btn-mol-next").disabled = offset + LIB_MOL_PAGE_SIZE >= total;
     }
   }
 
   async function loadLibraryMolecules() {
     const stem = $("search-library").value;
     const sel = $("search-query-index");
+    const bar = $("search-query-pagination");
     if (!stem) {
       state.lastLibraryMolecules = null;
+      state.molSelected = null;
+      state.molTotal = 0;
       sel.innerHTML = "";
+      if (bar) bar.classList.add("hidden");
       return;
     }
+    const seq = ++state.molLoadSeq;
+    const params = new URLSearchParams();
+    if (state.molQuery) params.set("q", state.molQuery);
+    params.set("offset", String(state.molOffset));
+    params.set("limit", String(LIB_MOL_PAGE_SIZE));
     try {
-      const data = await apiJson(`/api/libraries/${encodeURIComponent(stem)}/molecules`);
+      const data = await apiJson(`/api/libraries/${encodeURIComponent(stem)}/molecules?${params.toString()}`);
+      if (seq !== state.molLoadSeq) return;
       renderLibraryMolecules(data);
     } catch (err) {
+      if (seq !== state.molLoadSeq) return;
       sel.innerHTML = `<option value="">${escapeHtml(err.message)}</option>`;
+      if (bar) bar.classList.add("hidden");
     }
   }
 
@@ -1587,7 +1740,48 @@
   $("search-mode-new").addEventListener("click", () => setSearchMode("new"));
   $("search-library").addEventListener("change", () => {
     updateLibraryMeta("search");
+    state.molQuery = "";
+    state.molOffset = 0;
+    state.molSelected = null;
+    const filterEl = $("search-query-filter");
+    if (filterEl) filterEl.value = "";
     loadLibraryMolecules();
+  });
+  $("search-query-index")?.addEventListener("change", () => {
+    const val = $("search-query-index").value;
+    if (val === "") return;
+    const idx = Number(val);
+    const mols = state.lastLibraryMolecules?.molecules || [];
+    const found = mols.find((m) => m.index === idx);
+    if (found) {
+      state.molSelected = {
+        library: state.lastLibraryMolecules?.library || $("search-library").value,
+        index: found.index,
+        name: found.name,
+        ok: found.ok,
+      };
+    }
+  });
+  $("search-query-filter")?.addEventListener("input", (e) => {
+    const q = e.target.value.trim();
+    clearTimeout(state.molFilterTimer);
+    state.molFilterTimer = setTimeout(() => {
+      state.molQuery = q;
+      state.molOffset = 0;
+      loadLibraryMolecules();
+    }, 200);
+  });
+  $("btn-mol-prev")?.addEventListener("click", () => {
+    if (state.molOffset > 0) {
+      state.molOffset = Math.max(0, state.molOffset - LIB_MOL_PAGE_SIZE);
+      loadLibraryMolecules();
+    }
+  });
+  $("btn-mol-next")?.addEventListener("click", () => {
+    if (state.molOffset + LIB_MOL_PAGE_SIZE < state.molTotal) {
+      state.molOffset += LIB_MOL_PAGE_SIZE;
+      loadLibraryMolecules();
+    }
   });
   $("cluster-library").addEventListener("change", () => updateLibraryMeta("cluster"));
   $("btn-refresh-libraries").addEventListener("click", () => loadLibraries());
@@ -1709,20 +1903,36 @@
   tip.className = "chart-tip hidden";
   document.body.appendChild(tip);
 
-  function showTip(evt, htmlText) {
-    tip.innerHTML = htmlText;
-    tip.classList.remove("hidden");
+  let tipActiveKey = null;
+  let tipWidth = 0;
+  let tipHeight = 0;
+  let tipRafId = 0;
+
+  function showTip(evt, htmlText, key) {
+    const nextKey = key !== undefined ? key : htmlText;
+    if (tip.classList.contains("hidden") || tipActiveKey !== nextKey) {
+      tipActiveKey = nextKey;
+      tip.innerHTML = htmlText;
+      tip.classList.remove("hidden");
+      const rect = tip.getBoundingClientRect();
+      tipWidth = rect.width;
+      tipHeight = rect.height;
+    }
     const pad = 14;
-    const rect = tip.getBoundingClientRect();
     let x = evt.clientX + pad;
     let y = evt.clientY + pad;
-    if (x + rect.width > window.innerWidth - 8) x = evt.clientX - rect.width - pad;
-    if (y + rect.height > window.innerHeight - 8) y = evt.clientY - rect.height - pad;
+    if (x + tipWidth > window.innerWidth - 8) x = evt.clientX - tipWidth - pad;
+    if (y + tipHeight > window.innerHeight - 8) y = evt.clientY - tipHeight - pad;
     tip.style.left = `${x}px`;
     tip.style.top = `${y}px`;
   }
 
   function hideTip() {
+    if (tipRafId) {
+      cancelAnimationFrame(tipRafId);
+      tipRafId = 0;
+    }
+    tipActiveKey = null;
     tip.classList.add("hidden");
   }
 
@@ -1768,16 +1978,41 @@
         ${dots}
       </svg>`;
 
+    hideTip();
     const svg = wrap.querySelector("svg");
-    svg.querySelectorAll("circle").forEach((c) => {
-      // Hit target larger than the mark.
-      c.addEventListener("mousemove", (e) => {
-        const p = pts[Number(c.dataset.i)];
-        showTip(e, `<b>${escapeHtml(p.name)}</b><br><small>${escapeHtml(clusterName(p.c))}</small>`);
-        $("cluster-hover-info").textContent = `${p.name} · ${clusterName(p.c)}`;
+    if (svg) {
+      let pendingMove = null;
+      svg.addEventListener("mousemove", (e) => {
+        const c = e.target.closest("circle");
+        if (!c || !svg.contains(c)) {
+          pendingMove = null;
+          hideTip();
+          return;
+        }
+        const idx = Number(c.dataset.i);
+        pendingMove = { clientX: e.clientX, clientY: e.clientY, idx };
+        if (!tipRafId) {
+          tipRafId = requestAnimationFrame(() => {
+            tipRafId = 0;
+            if (!pendingMove) return;
+            const { clientX, clientY, idx: i } = pendingMove;
+            const p = pts[i];
+            if (!p) return;
+            const label = clusterName(p.c);
+            showTip(
+              { clientX, clientY },
+              `<b>${escapeHtml(p.name)}</b><br><small>${escapeHtml(label)}</small>`,
+              `${i}:${label}`
+            );
+            $("cluster-hover-info").textContent = `${p.name} · ${label}`;
+          });
+        }
       });
-      c.addEventListener("mouseleave", hideTip);
-    });
+      svg.addEventListener("mouseleave", () => {
+        pendingMove = null;
+        hideTip();
+      });
+    }
 
     // Legend: one entry per non-empty cluster, in cluster-id order (colour follows the entity).
     const ids = [...new Set(res.clusters.map((c) => c.id))].sort((a, b) => a - b);
@@ -1932,8 +2167,7 @@
     return m < 60 ? `${m}m ${s}s` : `${Math.floor(m / 60)}h ${m % 60}m`;
   }
 
-  function renderQueue(snap) {
-    state.lastQueue = snap;
+  function renderQueueHeader(snap) {
     const busy = Boolean(snap.running);
     const waiting = snap.queued.length;
     const pill = $("btn-queue-pill");
@@ -1944,6 +2178,13 @@
     const badge = $("nav-queue-badge");
     badge.textContent = String(snap.total);
     badge.classList.toggle("hidden", snap.total === 0);
+  }
+
+  function renderQueue(snap) {
+    state.lastQueue = snap;
+    renderQueueHeader(snap);
+    const busy = Boolean(snap.running);
+    const waiting = snap.queued.length;
 
     $("queue-meta").textContent = busy ? t("history.queue_busy", { waiting }) : t("history.idle");
     const now = $("queue-now");
@@ -2098,89 +2339,121 @@
     loadHistory();
   });
 
-  function refreshStatusBadgesOnLangChange() {
-    if (state.lastEncodeStatus) {
+  function refreshPanelStatusBadge(panelId) {
+    if (panelId === "panel-encode" && state.lastEncodeStatus) {
       const map = { running: "common.running", done: "common.done", error: "common.failed" };
       if (map[state.lastEncodeStatus]) $("encode-status-badge").textContent = t(map[state.lastEncodeStatus]);
-    }
-    if (state.lastTrainStatus) {
+    } else if (panelId === "panel-train" && state.lastTrainStatus) {
       const map = { running: "train.status_training", done: "train.status_done", error: "common.failed" };
       if (map[state.lastTrainStatus]) $("train-status-badge").textContent = t(map[state.lastTrainStatus]);
-    }
-    if (state.lastSearchStatus) {
+    } else if (panelId === "panel-search" && state.lastSearchStatus) {
       const map = { running: "common.running", done: "common.complete", error: "common.failed" };
       if (map[state.lastSearchStatus]) $("search-status-badge").textContent = t(map[state.lastSearchStatus]);
-    }
-    if (state.lastClusterStatus) {
+    } else if (panelId === "panel-cluster" && state.lastClusterStatus) {
       const map = { running: "common.running", done: "common.complete", error: "common.failed" };
       if (map[state.lastClusterStatus]) $("cluster-status-badge").textContent = t(map[state.lastClusterStatus]);
-    }
-    if (state.lastEgmofGenStatus) {
+    } else if (panelId === "panel-egmof" && state.lastEgmofGenStatus) {
       const map = { running: "common.running", done: "common.done", error: "common.failed", cancelled: "common.cancelled" };
       if (map[state.lastEgmofGenStatus]) $("egmof-gen-status-badge").textContent = t(map[state.lastEgmofGenStatus]);
     }
   }
 
+  function rerenderPanelForLang(panelId) {
+    if (panelId === "panel-encode") {
+      if (state.lastEncodeCsvInfo) {
+        $("encode-csv-info").textContent = t("encode.csv_loaded", {
+          name: state.lastEncodeCsvInfo.fileName,
+          rows: state.lastEncodeCsvInfo.rowCount,
+        });
+        const autoOpt = $("encode-csv-name-col")?.querySelector('option[value=""]');
+        if (autoOpt) autoOpt.textContent = t("encode.auto_number");
+      }
+      if (state.lastInspect) {
+        renderInspectResult(state.lastInspect);
+      } else {
+        $("inspect-summary").textContent = t("encode.inspect_waiting");
+        $("inspect-grid").innerHTML = `<div class="empty-state">${escapeHtml(t("encode.inspect_empty"))}</div>`;
+      }
+      if (state.lastEncodeResult) {
+        renderEncodeResults(state.lastEncodeResult, { resetPage: false });
+      }
+    } else if (panelId === "panel-train") {
+      if (state.lastSystem && state.lastSystemOk) {
+        renderModelsDropdown(state.lastSystem.models || []);
+      }
+      if (state.lastTrainDatasetInfo) {
+        const info = state.lastTrainDatasetInfo;
+        if (info.mode === "esol") {
+          $("train-dataset-status").textContent = t("train.esol_loaded", { n: info.count });
+        } else if (info.mode === "csv_loaded") {
+          $("train-dataset-status").textContent = t("train.csv_loaded", { name: info.fileName, rows: info.rowCount });
+        } else if (info.mode === "ready") {
+          $("train-dataset-status").textContent = t("train.data_ready", { n: info.count, sCol: info.sCol, tCol: info.tCol });
+        }
+      }
+      if (state.lastTrainResult) renderTrainResults(state.lastTrainResult);
+      if (state.lastPredictResult) renderPredictResults(state.lastPredictResult);
+    } else if (panelId === "panel-scaffold") {
+      updateScaffoldParamLabel();
+      if (state.lastScaffoldResult) renderScaffoldResults(state.lastScaffoldResult);
+    } else if (panelId === "panel-egmof") {
+      if (state.egmofStatus) renderEgmofStatus(state.egmofStatus);
+      if (state.egmofExtracted) {
+        renderEgmofExtraction(state.egmofExtracted, state.lastEgmofMetrics, state.egmofMofCsvName);
+      } else if (state.egmofMofs.length) {
+        renderEgmofMofs(state.egmofMofs, state.lastEgmofMetrics, state.egmofMofCsvName);
+      }
+    } else if (panelId === "panel-search") {
+      if (state.libraries) renderLibraryDropdowns();
+      if (state.lastLibraryMolecules) renderLibraryMolecules(state.lastLibraryMolecules);
+      updateSearchMinScoreVal();
+      if (state.lastSearchResult) renderSearchResults(state.lastSearchResult);
+    } else if (panelId === "panel-cluster") {
+      if (state.libraries) renderLibraryDropdowns();
+      if (state.lastClusterResult) renderClusterResults(state.lastClusterResult);
+    } else if (panelId === "panel-history") {
+      if (state.lastQueue) renderQueue(state.lastQueue);
+      if (state.lastHistory) renderHistoryData(state.lastHistory);
+    } else if (panelId === "panel-system") {
+      if (state.lastSystem && state.lastSystemOk) {
+        renderSystemTab(state.lastSystem);
+      }
+    }
+    refreshPanelStatusBadge(panelId);
+  }
+
   function rerenderOnLangChange() {
     if (state.lastSystem && state.lastSystemOk) {
       renderSystemTelemetry(state.lastSystem);
-      renderSystemTab(state.lastSystem);
-      renderModelsDropdown(state.lastSystem.models || []);
     } else if (state.lastSystemOk === false) {
       $("pill-vram").textContent = t("gpu.disconnected");
     }
-    if (state.lastEncodeCsvInfo) {
-      $("encode-csv-info").textContent = t("encode.csv_loaded", {
-        name: state.lastEncodeCsvInfo.fileName,
-        rows: state.lastEncodeCsvInfo.rowCount,
-      });
-      const autoOpt = $("encode-csv-name-col")?.querySelector('option[value=""]');
-      if (autoOpt) autoOpt.textContent = t("encode.auto_number");
+    if (state.lastQueue) {
+      renderQueueHeader(state.lastQueue);
     }
-    if (state.lastInspect) {
-      renderInspectResult(state.lastInspect);
-    } else {
-      $("inspect-summary").textContent = t("encode.inspect_waiting");
-      $("inspect-grid").innerHTML = `<div class="empty-state">${escapeHtml(t("encode.inspect_empty"))}</div>`;
-    }
-    if (state.lastEncodeResult) {
-      renderEncodeResults(state.lastEncodeResult);
-    }
-    if (state.lastTrainDatasetInfo) {
-      const info = state.lastTrainDatasetInfo;
-      if (info.mode === "esol") {
-        $("train-dataset-status").textContent = t("train.esol_loaded", { n: info.count });
-      } else if (info.mode === "csv_loaded") {
-        $("train-dataset-status").textContent = t("train.csv_loaded", { name: info.fileName, rows: info.rowCount });
-      } else if (info.mode === "ready") {
-        $("train-dataset-status").textContent = t("train.data_ready", { n: info.count, sCol: info.sCol, tCol: info.tCol });
+
+    const current = activePanelId();
+    for (const panelId of ALL_APP_PANELS) {
+      if (panelId === current) {
+        dirtyTabs.lang.delete(panelId);
+        if (panelId === "panel-encode") dirtyTabs.theme.delete(panelId);
+        rerenderPanelForLang(panelId);
+      } else {
+        dirtyTabs.lang.add(panelId);
       }
     }
-    if (state.lastTrainResult) renderTrainResults(state.lastTrainResult);
-    if (state.lastPredictResult) renderPredictResults(state.lastPredictResult);
-    updateScaffoldParamLabel();
-    if (state.lastScaffoldResult) renderScaffoldResults(state.lastScaffoldResult);
-    if (state.egmofStatus) renderEgmofStatus(state.egmofStatus);
-    if (state.egmofExtracted) {
-      renderEgmofExtraction(state.egmofExtracted, state.lastEgmofMetrics, state.egmofMofCsvName);
-    } else if (state.egmofMofs.length) {
-      renderEgmofMofs(state.egmofMofs, state.lastEgmofMetrics, state.egmofMofCsvName);
-    }
-    if (state.libraries) renderLibraryDropdowns();
-    if (state.lastLibraryMolecules) renderLibraryMolecules(state.lastLibraryMolecules);
-    updateSearchMinScoreVal();
-    if (state.lastSearchResult) renderSearchResults(state.lastSearchResult);
-    if (state.lastClusterResult) renderClusterResults(state.lastClusterResult);
-    if (state.lastQueue) renderQueue(state.lastQueue);
-    if (state.lastHistory) renderHistoryData(state.lastHistory);
-    refreshStatusBadgesOnLangChange();
   }
 
   window.addEventListener("zao-lang-change", rerenderOnLangChange);
 
   // Re-paint theme-dependent chart colours when the theme toggle flips.
   new MutationObserver(() => {
-    if (state.lastEncodeResult) renderCosineHeatmap(state.lastEncodeResult.cosine);
+    if (activePanelId() === "panel-encode") {
+      dirtyTabs.theme.delete("panel-encode");
+      if (state.lastEncodeResult) renderCosineHeatmap(state.lastEncodeResult.cosine);
+    } else if (state.lastEncodeResult) {
+      dirtyTabs.theme.add("panel-encode");
+    }
   }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 
   // ---------------------------------------------------------------------------

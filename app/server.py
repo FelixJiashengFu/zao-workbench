@@ -22,7 +22,7 @@ import joblib
 import numpy as np
 import torch
 import zao as zao_pkg
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -1622,19 +1622,31 @@ def list_libraries():
 
 
 @app.get("/api/libraries/{stem}/molecules")
-def library_molecules(stem: str):
-    """Names of every row in a library, flagging rows whose encoding failed."""
+def library_molecules(
+    stem: str,
+    q: str = Query(default=""),
+    offset: int = Query(default=0, ge=0),
+    limit: int | None = Query(default=None, ge=1, le=1000),
+):
+    """Names of rows in a library (optionally filtered/paged), flagging failed encodings."""
     try:
         entry = get_library(stem)
     except sim.LibraryError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    ok = set(entry["valid_idx"])
+    page, total = sim.filter_library_molecules(
+        entry["names"],
+        entry["smiles"],
+        entry["valid_idx"],
+        q=q,
+        offset=offset,
+        limit=limit,
+    )
     return {
         "library": stem,
-        "molecules": [
-            {"index": i, "name": name or f"Mol_{i + 1}", "smiles": smi, "ok": i in ok}
-            for i, (name, smi) in enumerate(zip(entry["names"], entry["smiles"]))
-        ],
+        "total": total,
+        "offset": offset,
+        "limit": limit,
+        "molecules": page,
     }
 
 

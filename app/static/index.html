@@ -264,7 +264,14 @@
             </div>
 
             <div class="card">
-              <h3 data-i18n="encode.table_title">编码明细表</h3>
+              <div class="card-header-row">
+                <h3 data-i18n="encode.table_title">编码明细表</h3>
+                <div class="pagination-bar hidden" id="encode-pagination">
+                  <button type="button" class="btn btn-secondary btn-sm" id="btn-encode-prev" data-i18n="common.prev_page">上一页</button>
+                  <span class="muted-text pagination-info" id="encode-page-info"></span>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btn-encode-next" data-i18n="common.next_page">下一页</button>
+                </div>
+              </div>
               <div class="table-wrap">
                 <table class="data-table">
                   <thead>
@@ -723,7 +730,15 @@
             <div class="control-grid" style="margin-top: 14px;">
               <div class="control-stack span-2" id="search-query-lib-wrap">
                 <label for="search-query-index" data-i18n="search.query_mol">查询分子</label>
-                <select id="search-query-index" class="input-select"></select>
+                <div class="mol-selector-stack">
+                  <input id="search-query-filter" type="search" class="input-text" placeholder="按名称、SMILES 或序号筛选…" data-i18n-placeholder="search.query_filter_ph" spellcheck="false" />
+                  <select id="search-query-index" class="input-select"></select>
+                  <div class="pagination-bar hidden" id="search-query-pagination">
+                    <button type="button" class="btn btn-secondary btn-sm" id="btn-mol-prev" data-i18n="common.prev_page">上一页</button>
+                    <span class="muted-text pagination-info" id="search-mol-page-info"></span>
+                    <button type="button" class="btn btn-secondary btn-sm" id="btn-mol-next" data-i18n="common.next_page">下一页</button>
+                  </div>
+                </div>
               </div>
               <div class="control-stack span-2 hidden" id="search-query-new-wrap">
                 <label for="search-query-smiles" data-i18n="search.query_smiles">查询 SMILES（使用本机引擎编码，约数秒）</label>

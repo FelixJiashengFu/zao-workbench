@@ -467,3 +467,46 @@ def write_rows_csv(path: Path, header: list[str], rows: list[list[Any]]) -> None
 
 def dump_json(path: Path, payload: dict[str, Any]) -> None:
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def filter_library_molecules(
+    names: list[str],
+    smiles: list[str],
+    valid_idx: list[int],
+    q: str = "",
+    offset: int = 0,
+    limit: int | None = None,
+) -> tuple[list[dict[str, Any]], int]:
+    """Filter and slice library molecules without materializing skipped rows."""
+    ok = set(valid_idx)
+    q_norm = q.strip().lower()
+    if not q_norm:
+        total = len(names)
+        start = min(offset, total)
+        end = total if limit is None else min(total, start + limit)
+        page = [
+            {
+                "index": i,
+                "name": names[i] or f"Mol_{i + 1}",
+                "smiles": smiles[i],
+                "ok": i in ok,
+            }
+            for i in range(start, end)
+        ]
+        return page, total
+
+    page: list[dict[str, Any]] = []
+    matched = 0
+    end_limit = None if limit is None else offset + limit
+    for i, (raw_name, smi) in enumerate(zip(names, smiles)):
+        display_name = raw_name or f"Mol_{i + 1}"
+        if (
+            q_norm in display_name.lower()
+            or q_norm in smi.lower()
+            or q_norm == str(i + 1)
+            or q_norm == f"#{i + 1}"
+        ):
+            if matched >= offset and (end_limit is None or matched < end_limit):
+                page.append({"index": i, "name": display_name, "smiles": smi, "ok": i in ok})
+            matched += 1
+    return page, matched

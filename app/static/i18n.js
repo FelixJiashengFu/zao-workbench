@@ -81,6 +81,8 @@
       "common.cannot_draw": "无法绘制",
       "common.job_failed": "任务执行失败",
       "common.job_cancelled": "任务已取消",
+      "common.prev_page": "上一页",
+      "common.next_page": "下一页",
 
       "encode.eyebrow": "Encode · 4D Conformers",
       "encode.title": "分子 4D 构象编码与空间分析",
@@ -129,6 +131,7 @@
       "encode.table_title": "编码明细表",
       "encode.col_norm": "L2 范数",
       "encode.col_preview": "前 4 维预览",
+      "encode.page_info": "第 {page} / {pages} 页 · 共 {total} 条",
 
       "search.eyebrow": "Search · Virtual Screening",
       "search.title": "相似性检索与虚拟筛选",
@@ -141,6 +144,9 @@
       "search.mode_lib": "库内分子",
       "search.mode_new": "新分子 SMILES",
       "search.query_mol": "查询分子",
+      "search.query_filter_ph": "按名称、SMILES 或序号筛选…",
+      "search.mol_page_info": "第 {start}–{end} / 共 {total} 个",
+      "search.mol_no_match": "无匹配分子",
       "search.query_smiles": "查询 SMILES（使用本机引擎编码，约数秒）",
       "search.query_smiles_ph": "例如 CC(=O)Nc1ccc(O)cc1",
       "search.topk": "返回 Top-K",
@@ -570,6 +576,8 @@
       "common.cannot_draw": "N/A",
       "common.job_failed": "Job failed",
       "common.job_cancelled": "Job cancelled",
+      "common.prev_page": "Previous",
+      "common.next_page": "Next",
 
       "encode.eyebrow": "Encode · 4D Conformers",
       "encode.title": "4D Molecular Conformer Encoding & Space Analysis",
@@ -618,6 +626,7 @@
       "encode.table_title": "Encoding Details",
       "encode.col_norm": "L2 Norm",
       "encode.col_preview": "First 4 Dims",
+      "encode.page_info": "Page {page} / {pages} · {total} rows",
 
       "search.eyebrow": "Search · Virtual Screening",
       "search.title": "Similarity Search & Virtual Screening",
@@ -630,6 +639,9 @@
       "search.mode_lib": "In-Library Molecule",
       "search.mode_new": "New Molecule SMILES",
       "search.query_mol": "Query Molecule",
+      "search.query_filter_ph": "Filter by name, SMILES, or index…",
+      "search.mol_page_info": "{start}–{end} of {total}",
+      "search.mol_no_match": "No matching molecules",
       "search.query_smiles": "Query SMILES (encoded with local engine, a few seconds)",
       "search.query_smiles_ph": "e.g. CC(=O)Nc1ccc(O)cc1",
       "search.topk": "Top-K Results",

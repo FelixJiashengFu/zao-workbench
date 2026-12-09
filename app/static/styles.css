@@ -1770,6 +1770,25 @@ math {
   }
 }
 
+.pagination-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pagination-info {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.mol-selector-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
 @media print {
   .topbar, .sidebar, .theory-toc, .theory-search-box, .theory-jump {
     display: none !important;
