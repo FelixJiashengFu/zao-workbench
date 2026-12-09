@@ -17,21 +17,29 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 
-def _import_server_with_stubs():
+def _import_server_with_stubs() -> tuple[types.ModuleType, dict[str, object | None], object | None, bool]:
     """Import ``app.server`` even in bare-Python CI without torch/rdkit/fastapi."""
-    if "app.server" in sys.modules:
-        return sys.modules["app.server"]
+    saved_server = sys.modules.get("app.server")
+    if saved_server is not None:
+        return saved_server, {}, saved_server, False
+
+    saved_modules: dict[str, object | None] = {}
+    injected_any = False
 
     def _is_installed(root_pkg: str) -> bool:
         return root_pkg in sys.modules or importlib.util.find_spec(root_pkg) is not None
 
     def _ensure_mod(name: str, attrs: dict | None = None) -> types.ModuleType:
+        nonlocal injected_any
         if name in sys.modules:
             return sys.modules[name]
+        if name not in saved_modules:
+            saved_modules[name] = sys.modules.get(name)
         mod = types.ModuleType(name)
         for k, v in (attrs or {}).items():
             setattr(mod, k, v)
         sys.modules[name] = mod
+        injected_any = True
         return mod
 
     # Stub heavy optional dependencies only when genuinely absent.
@@ -108,7 +116,7 @@ def _import_server_with_stubs():
     if not _is_installed("fastapi"):
         class _DummyFastAPI:
             def __init__(self, *a, **kw):
-                pass
+                self.routes = {}
 
             def add_middleware(self, *a, **kw):
                 pass
@@ -116,10 +124,21 @@ def _import_server_with_stubs():
             def mount(self, *a, **kw):
                 pass
 
-            def _route(self, *a, **kw):
-                return lambda fn: fn
+            def _route(self, method: str, path: str):
+                def dec(fn):
+                    self.routes[(method, path)] = fn
+                    return fn
 
-            get = post = delete = _route
+                return dec
+
+            def get(self, path: str, **kw):
+                return self._route("GET", path)
+
+            def post(self, path: str, **kw):
+                return self._route("POST", path)
+
+            def delete(self, path: str, **kw):
+                return self._route("DELETE", path)
 
         _ensure_mod(
             "fastapi",
@@ -143,13 +162,31 @@ def _import_server_with_stubs():
 
         _ensure_mod("pydantic", {"BaseModel": _DummyBaseModel, "Field": lambda *a, **kw: None})
 
-    return importlib.import_module("app.server")
+    return importlib.import_module("app.server"), saved_modules, saved_server, injected_any
 
 
 class ServerCacheTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.server = _import_server_with_stubs()
+        (
+            cls.server,
+            cls._saved_modules,
+            cls._saved_server,
+            cls._injected,
+        ) = _import_server_with_stubs()
+
+    @classmethod
+    def tearDownClass(cls):
+        if cls._injected:
+            if cls._saved_server is None:
+                sys.modules.pop("app.server", None)
+            else:
+                sys.modules["app.server"] = cls._saved_server
+            for name, orig in cls._saved_modules.items():
+                if orig is None:
+                    sys.modules.pop(name, None)
+                else:
+                    sys.modules[name] = orig
 
     def setUp(self):
         self.server._system_probe_cache.invalidate()
