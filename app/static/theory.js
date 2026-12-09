@@ -1192,7 +1192,12 @@
     );
     body.querySelectorAll(".theory-jump").forEach((btn) =>
       btn.addEventListener("click", () => {
-        document.getElementById(btn.dataset.jump)?.click();
+        const targetId = btn.dataset.jump;
+        if (window.ZaoNav && typeof window.ZaoNav.activateTab === "function") {
+          window.ZaoNav.activateTab(targetId, { focusTarget: "panel" });
+        } else {
+          document.getElementById(targetId)?.click();
+        }
         scroller?.scrollTo({ top: 0, behavior: "smooth" });
       })
     );
@@ -1211,7 +1216,12 @@
       const openFromHash = () => {
         const m = /^#(theory|th-[a-z0-9-]+)$/.exec(location.hash);
         if (!m) return;
-        document.getElementById("tab-btn-theory")?.click();
+        const focusTarget = m[1] === "theory" ? "panel" : "none";
+        if (window.ZaoNav && typeof window.ZaoNav.activateTab === "function") {
+          window.ZaoNav.activateTab("tab-btn-theory", { focusTarget });
+        } else {
+          document.getElementById("tab-btn-theory")?.click();
+        }
         if (m[1] !== "theory") requestAnimationFrame(() => goto(m[1]));
       };
       window.addEventListener("hashchange", openFromHash);

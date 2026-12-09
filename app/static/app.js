@@ -109,22 +109,94 @@
   // Navigation & Engine Switcher
   // ---------------------------------------------------------------------------
 
-  function activateTab(tabBtnId) {
+  const tabLoaderInFlight = {
+    libraries: false,
+    history: false,
+    queue: false,
+  };
+
+  function runTabLazyLoaders(tabBtnId) {
+    if (tabBtnId === "tab-btn-search" || tabBtnId === "tab-btn-cluster") {
+      if (!tabLoaderInFlight.libraries) {
+        tabLoaderInFlight.libraries = true;
+        Promise.resolve(loadLibraries()).finally(() => {
+          tabLoaderInFlight.libraries = false;
+        });
+      }
+    } else if (tabBtnId === "tab-btn-history") {
+      if (!tabLoaderInFlight.queue) {
+        tabLoaderInFlight.queue = true;
+        Promise.resolve(refreshQueue()).finally(() => {
+          tabLoaderInFlight.queue = false;
+        });
+      }
+      if (!tabLoaderInFlight.history) {
+        tabLoaderInFlight.history = true;
+        Promise.resolve(loadHistory()).finally(() => {
+          tabLoaderInFlight.history = false;
+        });
+      }
+    }
+  }
+
+  function activateTab(tabBtnId, options = {}) {
     const btn = $(tabBtnId);
     if (!btn) return;
+    const { focusTarget = "none" } = options;
     document.querySelectorAll(".nav-item").forEach((b) => {
       b.classList.remove("active");
       b.setAttribute("aria-selected", "false");
+      b.setAttribute("tabindex", "-1");
     });
     document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
     btn.classList.add("active");
     btn.setAttribute("aria-selected", "true");
-    $(btn.getAttribute("aria-controls")).classList.add("active");
+    btn.setAttribute("tabindex", "0");
+    const panel = $(btn.getAttribute("aria-controls"));
+    if (panel) {
+      panel.classList.add("active");
+    }
+    runTabLazyLoaders(tabBtnId);
+    if (focusTarget === "tab") {
+      btn.focus();
+    } else if (focusTarget === "panel" && panel) {
+      panel.focus();
+    }
   }
 
+  window.ZaoNav = { activateTab };
+
+  const navList = document.querySelector(".nav-list");
   document.querySelectorAll(".nav-item").forEach((btn) => {
     btn.addEventListener("click", () => activateTab(btn.id));
   });
+
+  if (navList) {
+    navList.addEventListener("keydown", (event) => {
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      const currentTab = event.target.closest(".nav-item");
+      if (!currentTab || !navList.contains(currentTab)) return;
+      const tabs = Array.from(navList.querySelectorAll('.nav-item[role="tab"]'));
+      const currentIndex = tabs.indexOf(currentTab);
+      if (currentIndex === -1) return;
+
+      let nextIndex = -1;
+      if (event.key === "ArrowDown") {
+        nextIndex = (currentIndex + 1) % tabs.length;
+      } else if (event.key === "ArrowUp") {
+        nextIndex = (currentIndex - 1 + tabs.length) % tabs.length;
+      } else if (event.key === "Home") {
+        nextIndex = 0;
+      } else if (event.key === "End") {
+        nextIndex = tabs.length - 1;
+      } else {
+        return;
+      }
+
+      event.preventDefault();
+      activateTab(tabs[nextIndex].id, { focusTarget: "tab" });
+    });
+  }
 
   function setEngine(eng) {
     state.engine = eng;
@@ -1453,16 +1525,16 @@
       $("encode-smiles-input").value = lines;
       $("encode-csv-mapper").classList.add("hidden");
       $("enc-prefix").value = "egmof_linkers_zao";
-      activateTab("tab-btn-encode");
+      window.ZaoNav.activateTab("tab-btn-encode", { focusTarget: "panel" });
       runInspect();
       showToast(t("egmof.toast_sent_encode", { n: filtered.length }));
     } else if (targetMode === "predict") {
       $("pred-smiles-input").value = lines;
-      activateTab("tab-btn-train");
+      window.ZaoNav.activateTab("tab-btn-train", { focusTarget: "panel" });
       showToast(t("egmof.toast_sent_predict", { n: filtered.length }));
     } else if (targetMode === "scaffold") {
       $("scaffold-smiles-input").value = lines;
-      activateTab("tab-btn-scaffold");
+      window.ZaoNav.activateTab("tab-btn-scaffold", { focusTarget: "panel" });
       showToast(t("egmof.toast_sent_scaffold", { n: filtered.length }));
     }
   }
@@ -2086,16 +2158,7 @@
     }
   });
   $("btn-queue-pill").addEventListener("click", () => {
-    activateTab("tab-btn-history");
-    loadHistory();
-  });
-
-  // Lazy-load data the first time (and every time) a new tab is opened.
-  $("tab-btn-search").addEventListener("click", () => loadLibraries());
-  $("tab-btn-cluster").addEventListener("click", () => loadLibraries());
-  $("tab-btn-history").addEventListener("click", () => {
-    refreshQueue();
-    loadHistory();
+    window.ZaoNav.activateTab("tab-btn-history", { focusTarget: "panel" });
   });
 
   function refreshStatusBadgesOnLangChange() {

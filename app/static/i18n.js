@@ -44,6 +44,7 @@
       "toast.unloaded": "已卸载本机模型",
       "toast.no_model_loaded": "当前无驻留模型",
 
+      "nav.skip_to_main": "跳至主内容",
       "nav.aria": "工作台功能模块",
       "nav.group.workflow": "工作流 · Workflow",
       "nav.group.extensions": "拓展 · Extensions",
@@ -533,6 +534,7 @@
       "toast.unloaded": "Local model unloaded",
       "toast.no_model_loaded": "No model currently loaded",
 
+      "nav.skip_to_main": "Skip to main content",
       "nav.aria": "Workbench modules",
       "nav.group.workflow": "Workflow",
       "nav.group.extensions": "Extensions",

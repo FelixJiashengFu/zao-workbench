@@ -791,6 +791,23 @@ a:focus-visible {
   outline-offset: 2px;
 }
 
+.skip-link {
+  background: var(--glass-strong);
+  color: var(--text-primary);
+  border: 1.5px solid var(--accent);
+  border-radius: var(--radius-pill);
+  backdrop-filter: blur(var(--glass-blur)) saturate(160%);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(160%);
+  box-shadow: var(--glass-shadow-lg), inset 0 1px 0 var(--glass-edge);
+}
+
+.skip-link:focus,
+.skip-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  box-shadow: var(--glass-shadow-lg), var(--ring), inset 0 1px 0 var(--glass-edge);
+}
+
 /* Segmented control, as in 页间's 背景 / 纸墨 / 清晰 tabs */
 .segmented {
   display: inline-flex;
