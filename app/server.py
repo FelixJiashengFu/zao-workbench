@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import ctypes
 import gc
+import html
 import io
 import json
 import math
@@ -16,9 +17,8 @@ import threading
 import time
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
-import joblib
 import numpy as np
 import torch
 import zao as zao_pkg
@@ -54,6 +54,7 @@ from .egmof_bridge import (
 )
 from .jobqueue import FifoJobLock
 from .local_guard import LocalOnlyGuard
+from .model_io import load_verified_model, save_signed_model
 
 WORKSPACE_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -384,14 +385,33 @@ def get_windows_transformer(num_conformers: int, batch_size: int, chunk_size: in
     return _win_transformer
 
 
-def mol_to_svg(mol: Chem.Mol, width: int = 190, height: int = 125) -> str:
+_SVG_OPEN_RE = re.compile(r"<svg\b[^>]*>", re.IGNORECASE)
+_SVG_LEADING_TITLE_RE = re.compile(r"\s*<title>.*?</title>", re.IGNORECASE | re.DOTALL)
+
+
+def annotate_svg_label(svg_text: str, label: str | None = None) -> str:
+    """Inject accessible role, aria-label, and <title> onto the root <svg> element."""
+    if not svg_text or not label or not label.strip():
+        return svg_text
+    escaped = html.escape(label.strip(), quote=True)
+    match = _SVG_OPEN_RE.search(svg_text)
+    if not match:
+        return svg_text
+    open_tag = match.group(0)
+    open_tag = re.sub(r'\s+(?:role|aria-label)\s*=\s*"[^"]*"', "", open_tag, flags=re.IGNORECASE)
+    open_tag = open_tag[:-1] + f' role="img" aria-label="{escaped}">'
+    rest = _SVG_LEADING_TITLE_RE.sub("", svg_text[match.end():], count=1)
+    return f"{svg_text[:match.start()]}{open_tag}<title>{escaped}</title>{rest}"
+
+
+def mol_to_svg(mol: Chem.Mol, width: int = 190, height: int = 125, label: str | None = None) -> str:
     drawer = rdMolDraw2D.MolDraw2DSVG(width, height)
     opts = drawer.drawOptions()
     opts.clearBackground = False
     opts.padding = 0.08
     rdMolDraw2D.PrepareAndDrawMolecule(drawer, mol)
     drawer.FinishDrawing()
-    return drawer.GetDrawingText()
+    return annotate_svg_label(drawer.GetDrawingText(), label=label)
 
 
 def inspect_single_molecule(smi: str, name: str) -> dict[str, Any]:
@@ -409,7 +429,7 @@ def inspect_single_molecule(smi: str, name: str) -> dict[str, Any]:
             "svg": None,
         }
 
-    svg = mol_to_svg(raw_mol)
+    svg = mol_to_svg(raw_mol, label=name or smi)
     mw_raw = Descriptors.MolWt(raw_mol)
     formula = rdMolDescriptors.CalcMolFormula(raw_mol)
     std = standardize_smiles(smi)
@@ -469,7 +489,12 @@ def compute_cosine_matrix(valid_emb: np.ndarray) -> list[list[float]]:
 def list_recent_files(folder: Path, limit: int = 25) -> list[dict[str, Any]]:
     items = []
     for p in sorted(folder.iterdir(), key=lambda x: x.stat().st_mtime, reverse=True):
-        if p.is_file() and not p.name.startswith("._") and not p.name.endswith(".meta.json"):
+        if (
+            p.is_file()
+            and not p.name.startswith("._")
+            and not p.name.endswith(".meta.json")
+            and not p.name.endswith(".sig")
+        ):
             st = p.stat()
             items.append(
                 {
@@ -629,6 +654,7 @@ def get_library(stem: str) -> dict[str, Any]:
         "names": names,
         "smiles": smiles,
         "valid_idx": valid_idx,
+        "valid_mask": mask,
         "unit": sim.normalize_rows(matrix[mask]),
         "dim": int(matrix.shape[1]),
     }
@@ -653,7 +679,7 @@ def library_hit(entry: dict[str, Any], row: int, score: float, rank: int, with_s
     }
     if with_svg:
         mol = Chem.MolFromSmiles(smi) if smi else None
-        hit["svg"] = mol_to_svg(mol, 170, 110) if mol is not None else None
+        hit["svg"] = mol_to_svg(mol, 170, 110, label=hit["name"]) if mol is not None else None
     return hit
 
 
@@ -762,10 +788,13 @@ class PredictRequest(BaseModel):
     names: list[str] | None = None
 
 
+VALID_SCAFFOLD_TYPES = ("generic", "murcko")
+
+
 class ScaffoldRequest(BaseModel):
     smiles: list[str]
     names: list[str] | None = None
-    scaffold_type: str = "generic"
+    scaffold_type: Literal["generic", "murcko"] = "generic"
     split_mode: str = "kfold"
     n_splits: int = Field(default=5, ge=2, le=20)
     test_size: float = Field(default=0.2, gt=0.05, lt=0.95)
@@ -1277,7 +1306,7 @@ def start_train(req: TrainRequest):
                         torch.cuda.max_memory_allocated() / (1024 ** 2) if torch.cuda.is_available() else 0.0
                     )
 
-                    joblib.dump(est, model_path)
+                    save_signed_model(est, model_path)
                     cv_scores = {
                         name: round(float(learner.best_score_), 4)
                         for name, learner in zip(
@@ -1426,7 +1455,7 @@ def start_predict(req: PredictRequest):
                 else:
                     append_job_log(job_id, f"本机引擎开始预测，模型={model_stem}，分子数={len(req.smiles)}")
                     t0 = time.perf_counter()
-                    est = joblib.load(model_path)
+                    est = load_verified_model(model_path)
                     pred = est.predict(req.smiles)
                     elapsed = time.perf_counter() - t0
 
@@ -1517,6 +1546,11 @@ def cancel_job(job_id: str):
 def split_scaffolds(req: ScaffoldRequest):
     if not req.smiles:
         raise HTTPException(status_code=400, detail="请至少输入一个 SMILES")
+    if req.scaffold_type not in VALID_SCAFFOLD_TYPES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"不支持的骨架类型：{req.scaffold_type}（仅支持 generic 或 murcko）",
+        )
     names = req.names or [f"Mol_{i + 1}" for i in range(len(req.smiles))]
     if len(names) != len(req.smiles):
         names = [f"Mol_{i + 1}" for i in range(len(req.smiles))]
@@ -1559,12 +1593,15 @@ def split_scaffolds(req: ScaffoldRequest):
             label = "无环分子 (Acyclic)"
         else:
             m = Chem.MolFromSmiles(scaf)
-            svg = mol_to_svg(m, width=170, height=110) if m is not None else None
+            svg = mol_to_svg(m, width=170, height=110, label=scaf) if m is not None else None
             label = scaf
         top_scaffolds.append({"scaffold": scaf, "label": label, "count": cnt, "svg": svg})
 
     ts = time.strftime("%Y%m%d_%H%M%S")
-    out_csv = OUTPUTS_DIR / f"scaffold_{req.scaffold_type}_{ts}.csv"
+    safe_scaffold = safe_filename(req.scaffold_type, "generic")
+    out_csv = OUTPUTS_DIR / f"scaffold_{safe_scaffold}_{ts}.csv"
+    if not out_csv.resolve().is_relative_to(OUTPUTS_DIR.resolve()):
+        raise HTTPException(status_code=400, detail="非法输出路径")
     with out_csv.open("w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
         writer.writerow(["name", "smiles", "scaffold", "split"])
@@ -1609,19 +1646,70 @@ def list_libraries():
 
 
 @app.get("/api/libraries/{stem}/molecules")
-def library_molecules(stem: str):
-    """Names of every row in a library, flagging rows whose encoding failed."""
+def library_molecules(
+    stem: str,
+    q: str = "",
+    offset: int = 0,
+    limit: int = 200,
+    include_smiles: bool = False,
+):
+    """Paged, filterable rows in a library, flagging rows whose encoding failed."""
+    if offset < 0:
+        raise HTTPException(status_code=400, detail="offset 不能为负数")
+    if limit <= 0:
+        raise HTTPException(status_code=400, detail="limit 必须大于 0")
+    limit = min(limit, 1000)
+
     try:
         entry = get_library(stem)
     except sim.LibraryError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    ok = set(entry["valid_idx"])
+
+    names = entry["names"]
+    smiles = entry["smiles"]
+    total = len(names)
+    valid_mask = entry.get("valid_mask")
+    ok_set = None if valid_mask is not None else set(entry["valid_idx"])
+    q_norm = q.strip().lower()
+
+    molecules: list[dict[str, Any]] = []
+    if not q_norm:
+        filtered_total = total
+        end = min(offset + limit, total)
+        for i in range(offset, end):
+            item: dict[str, Any] = {
+                "index": i,
+                "name": names[i] or f"Mol_{i + 1}",
+                "ok": bool(valid_mask[i]) if valid_mask is not None else (i in ok_set),
+            }
+            if include_smiles:
+                item["smiles"] = smiles[i]
+            molecules.append(item)
+    else:
+        filtered_total = 0
+        window_end = offset + limit
+        for i, raw_name in enumerate(names):
+            display_name = raw_name or f"Mol_{i + 1}"
+            if q_norm in display_name.lower() or q_norm in f"#{i + 1}":
+                if offset <= filtered_total < window_end:
+                    item = {
+                        "index": i,
+                        "name": display_name,
+                        "ok": bool(valid_mask[i]) if valid_mask is not None else (i in ok_set),
+                    }
+                    if include_smiles:
+                        item["smiles"] = smiles[i]
+                    molecules.append(item)
+                filtered_total += 1
+
     return {
         "library": stem,
-        "molecules": [
-            {"index": i, "name": name or f"Mol_{i + 1}", "smiles": smi, "ok": i in ok}
-            for i, (name, smi) in enumerate(zip(entry["names"], entry["smiles"]))
-        ],
+        "molecules": molecules,
+        "total": total,
+        "filtered_total": filtered_total,
+        "offset": offset,
+        "limit": limit,
+        "has_more": offset + len(molecules) < filtered_total,
     }
 
 
@@ -1675,7 +1763,7 @@ def start_search(req: SearchRequest):
             query_label = entry["names"][int(req.query_index)] or f"Mol_{int(req.query_index) + 1}"
             query_smi = entry["smiles"][int(req.query_index)]
             mol = Chem.MolFromSmiles(query_smi) if query_smi else None
-            query_svg = mol_to_svg(mol, 170, 110) if mol is not None else None
+            query_svg = mol_to_svg(mol, 170, 110, label=query_label) if mol is not None else None
             if req.exclude_self:
                 exclude.add(row)
 
@@ -1900,9 +1988,12 @@ def get_queue():
 @app.get("/api/history")
 def get_history(limit: int = 50, kind: str | None = None, status: str | None = None):
     limit = max(1, min(int(limit), 300))
+    records, summary = job_history.list_records_with_stats(
+        JOBS_DIR, limit=limit, kind=kind, status=status
+    )
     return {
-        "records": job_history.list_records(JOBS_DIR, limit=limit, kind=kind, status=status),
-        "stats": job_history.stats(JOBS_DIR),
+        "records": records,
+        "stats": summary,
     }
 
 

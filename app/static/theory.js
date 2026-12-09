@@ -89,9 +89,10 @@
     </figure>`;
   }
 
-  function symbols(rows) {
+  function symbols(rows, captionText = "符号与含义对照表") {
     return `<div class="sym-table"><table class="data-table">
-      <thead><tr><th>符号</th><th>含义</th><th>工作台中的取值 / 位置</th></tr></thead>
+      <caption class="sr-only">${captionText}</caption>
+      <thead><tr><th scope="col">符号</th><th scope="col">含义</th><th scope="col">工作台中的取值 / 位置</th></tr></thead>
       <tbody>${rows
         .map((r) => `<tr><td class="sym-cell">${r[0]}</td><td>${r[1]}</td><td class="sym-src">${r[2] || "—"}</td></tr>`)
         .join("")}</tbody>

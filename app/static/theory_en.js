@@ -72,9 +72,10 @@
     </figure>`;
   }
 
-  function symbols(rows) {
+  function symbols(rows, captionText = "Symbol and definition legend") {
     return `<div class="sym-table"><table class="data-table">
-      <thead><tr><th>Symbol</th><th>Meaning</th><th>Value / Location in Workbench</th></tr></thead>
+      <caption class="sr-only">${captionText}</caption>
+      <thead><tr><th scope="col">Symbol</th><th scope="col">Meaning</th><th scope="col">Value / Location in Workbench</th></tr></thead>
       <tbody>${rows
         .map((r) => `<tr><td class="sym-cell">${r[0]}</td><td>${r[1]}</td><td class="sym-src">${r[2] || "—"}</td></tr>`)
         .join("")}</tbody>
