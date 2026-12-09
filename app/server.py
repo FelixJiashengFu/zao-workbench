@@ -54,7 +54,7 @@ from .egmof_bridge import (
     validate_egmof_config,
 )
 from .jobqueue import FifoJobLock, QueueFullError
-from .local_guard import LocalOnlyGuard
+from .local_guard import ALLOW_REMOTE_EGMOF_CONFIG_ENV, LocalOnlyGuard, is_egmof_http_config_allowed
 from .model_io import load_verified_model, save_signed_model
 
 WORKSPACE_DIR = Path(__file__).resolve().parent.parent
@@ -606,16 +606,18 @@ def list_recent_files(folder: Path, limit: int = 25) -> list[dict[str, Any]]:
         return []
     entries: list[tuple[str, os.stat_result]] = []
     try:
-        for p in folder.iterdir():
-            if p.name.startswith("._") or p.name.endswith(".meta.json") or p.name.endswith(".sig"):
-                continue
-            try:
-                if not p.is_file():
+        with os.scandir(folder) as it:
+            for entry in it:
+                name = entry.name
+                if name.startswith("._") or name.endswith(".meta.json") or name.endswith(".sig"):
                     continue
-                st = p.stat()
-            except OSError:
-                continue
-            entries.append((p.name, st))
+                try:
+                    if not entry.is_file():
+                        continue
+                    st = entry.stat()
+                except OSError:
+                    continue
+                entries.append((name, st))
     except OSError:
         return []
 
@@ -669,19 +671,27 @@ def list_saved_models() -> list[dict[str, Any]]:
         return []
 
     raw_entries: list[tuple[Path, os.stat_result, Path, os.stat_result | None]] = []
-    for p in MODELS_DIR.glob("*.joblib"):
-        if p.name.startswith("._"):
-            continue
-        try:
-            st = p.stat()
-        except OSError:
-            continue
-        meta_path = p.with_suffix(".meta.json")
-        try:
-            meta_st: os.stat_result | None = meta_path.stat()
-        except OSError:
-            meta_st = None
-        raw_entries.append((p, st, meta_path, meta_st))
+    try:
+        with os.scandir(MODELS_DIR) as it:
+            for entry in it:
+                name = entry.name
+                if name.startswith("._") or not name.endswith(".joblib"):
+                    continue
+                try:
+                    if not entry.is_file():
+                        continue
+                    st = entry.stat()
+                except OSError:
+                    continue
+                p = Path(entry.path)
+                meta_path = p.with_suffix(".meta.json")
+                try:
+                    meta_st: os.stat_result | None = meta_path.stat()
+                except OSError:
+                    meta_st = None
+                raw_entries.append((p, st, meta_path, meta_st))
+    except OSError:
+        return []
 
     raw_entries.sort(key=lambda item: item[1].st_mtime_ns, reverse=True)
     sig = (
@@ -1271,6 +1281,17 @@ def favicon():
 @app.get("/api/health")
 def health():
     return {"status": "ok", "pid": os.getpid()}
+
+
+@app.get("/api/system/telemetry")
+def system_telemetry():
+    return {
+        "gpu": get_gpu_info(),
+        "ram": get_ram_info(),
+        "windows": {
+            "model_loaded": _win_transformer is not None and getattr(_win_transformer, "_model", None) is not None,
+        },
+    }
 
 
 @app.get("/api/system")
@@ -2348,6 +2369,14 @@ def egmof_status():
 
 @app.post("/api/egmof/config")
 def egmof_update_config(req: EgmofConfigRequest):
+    if not is_egmof_http_config_allowed():
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                "当前服务已通过 ZAO_ALLOWED_HOSTS 允许非本机访问，已禁用通过 HTTP 修改 EGMOF 路径配置。"
+                f"如确需启用，请设置环境变量 {ALLOW_REMOTE_EGMOF_CONFIG_ENV}=1。"
+            ),
+        )
     cfg = req.model_dump()
     errors = validate_egmof_config(cfg)
     if errors:

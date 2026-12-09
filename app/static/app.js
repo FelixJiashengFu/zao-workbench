@@ -8,7 +8,7 @@
     inspectTimer: null,
     systemTimer: null,
     queueTimer: null,
-    shuttingDown: false,
+    isShutdown: false,
     activeTab: "tab-btn-encode",
     librariesLoaded: false,
     librariesLoadedAt: 0,
@@ -99,6 +99,7 @@
   const $ = (id) => document.getElementById(id);
   const t = (key, vars) => (window.ZAO_I18N ? window.ZAO_I18N.t(key, vars) : key);
   const tx = (str) => (window.ZAO_I18N ? window.ZAO_I18N.translateBackendText(str) : str);
+  const currentLang = () => (window.ZAO_I18N ? window.ZAO_I18N.getLang() : "zh");
 
   const announceFrames = new WeakMap();
   const savedAriaLive = new WeakMap();
@@ -434,24 +435,35 @@
       clearTimeout(state.queueTimer);
       state.queueTimer = null;
     }
-    if (document.hidden || state.shuttingDown) return;
+    if (document.hidden || state.isShutdown) return;
     const delay = isBusy ? QUEUE_POLL_BUSY_MS : QUEUE_POLL_IDLE_MS;
     state.queueTimer = setTimeout(() => {
       state.queueTimer = null;
-      if (!document.hidden && !state.shuttingDown) {
+      if (!document.hidden && !state.isShutdown) {
         refreshQueue();
       }
     }, delay);
   }
 
   function startPolling() {
-    if (document.hidden || state.shuttingDown) return;
+    if (document.hidden || state.isShutdown) return;
     if (state.systemTimer === null) {
       state.systemTimer = setInterval(() => {
-        if (!document.hidden && !state.shuttingDown) {
-          refreshSystem(false);
+        if (!document.hidden && !state.isShutdown) {
+          refreshTelemetry();
         }
       }, SYSTEM_POLL_MS);
+    }
+  }
+
+  function handleVisibilityChange() {
+    if (state.isShutdown) return;
+    if (document.hidden) {
+      stopPolling();
+    } else {
+      startPolling();
+      refreshTelemetry();
+      refreshQueue();
     }
   }
 
@@ -654,8 +666,13 @@
     }
     state.activeTab = tabBtnId;
 
-    if (panelId === "panel-system" && state.lastSystem && state.lastSystemOk) {
-      renderSystemTab(state.lastSystem);
+    if (panelId === "panel-system") {
+      if (state.lastSystem && state.lastSystemOk) {
+        renderSystemTab(state.lastSystem);
+      }
+      if (persist !== false) {
+        refreshSystem(false);
+      }
     } else if (panelId === "panel-history" && state.lastQueue) {
       renderQueue(state.lastQueue);
     }
@@ -726,7 +743,9 @@
   // ---------------------------------------------------------------------------
 
   function renderSystemTelemetry(data) {
-    $("zao-version-pill").textContent = `v${data.windows.zao}`;
+    if (data.windows?.zao != null) {
+      $("zao-version-pill").textContent = `v${data.windows.zao}`;
+    }
 
     if (data.gpu?.apple_mps === true) {
       $("pill-vram").textContent = t("gpu.mps");
@@ -740,6 +759,38 @@
 
     if (data.ram) {
       $("pill-ram").textContent = t("ram.pill", { avail: data.ram.avail_gb, total: data.ram.total_gb });
+    }
+  }
+
+  async function refreshTelemetry() {
+    if (state.isShutdown || document.hidden) return;
+    if (!state.lastSystem) {
+      return refreshSystem(false);
+    }
+    try {
+      const data = await apiJson("/api/system/telemetry");
+      state.lastSystem = {
+        ...state.lastSystem,
+        gpu: data.gpu,
+        ram: data.ram,
+        windows: {
+          ...(state.lastSystem.windows || {}),
+          ...(data.windows || {}),
+        },
+      };
+      state.lastSystemOk = true;
+      renderSystemTelemetry(state.lastSystem);
+      if ($("panel-system")?.classList.contains("active")) {
+        renderSystemCards(state.lastSystem);
+      }
+    } catch (err) {
+      const wasDisconnected = state.lastSystemOk === false;
+      state.lastSystemOk = false;
+      const msg = t("gpu.disconnected");
+      $("pill-vram").textContent = msg;
+      if (!wasDisconnected) {
+        ZAO_ANNOUNCE.alert(msg);
+      }
     }
   }
 
@@ -776,32 +827,34 @@
     }
   }
 
-  function renderSystemTab(data) {
+  function renderSystemCards(data, force = false) {
     const panel = $("panel-system");
     if (!panel || !panel.classList.contains("active")) return;
 
     const cardsSig = JSON.stringify({
+      lang: currentLang(),
       gpu: data.gpu,
       ram: data.ram,
       windows: data.windows,
       wsl2: data.wsl2,
       egmof: data.egmof,
     });
-    if (cardsSig !== state.domSigs.systemCards) {
-      let gpuStr = t("system.gpu_none");
-      if (data.gpu?.apple_mps === true) {
-        gpuStr = t("gpu.mps");
-      } else if (data.gpu?.available) {
-        gpuStr = `${data.gpu.name} · ${data.gpu.vram_used_mib}/${data.gpu.vram_total_mib} MiB · ${t("system.driver")} ${data.gpu.driver}`;
-      }
-      const wslStr = data.wsl2?.available
-        ? t("system.wsl_ok", { nv: data.wsl2.nvmolkit, zao: data.wsl2.zao })
-        : t("system.wsl_no", { err: data.wsl2?.error ? tx(data.wsl2.error) : t("system.wsl_not_found") });
-      const egStr = data.egmof?.binary_found
-        ? t("system.egmof_ok", { models: data.egmof.models_ready ? t("system.egmof_models_ok") : t("system.egmof_models_no") })
-        : t("system.egmof_no");
+    if (!force && cardsSig === state.domSigs.systemCards) return;
 
-      $("system-cards-body").innerHTML = `
+    let gpuStr = t("system.gpu_none");
+    if (data.gpu?.apple_mps === true) {
+      gpuStr = t("gpu.mps");
+    } else if (data.gpu?.available) {
+      gpuStr = `${data.gpu.name} · ${data.gpu.vram_used_mib}/${data.gpu.vram_total_mib} MiB · ${t("system.driver")} ${data.gpu.driver}`;
+    }
+    const wslStr = data.wsl2?.available
+      ? t("system.wsl_ok", { nv: data.wsl2.nvmolkit, zao: data.wsl2.zao })
+      : t("system.wsl_no", { err: data.wsl2?.error ? tx(data.wsl2.error) : t("system.wsl_not_found") });
+    const egStr = data.egmof?.binary_found
+      ? t("system.egmof_ok", { models: data.egmof.models_ready ? t("system.egmof_models_ok") : t("system.egmof_models_no") })
+      : t("system.egmof_no");
+
+    $("system-cards-body").innerHTML = `
       <div class="sys-kv"><span>${escapeHtml(t("system.kv_gpu"))}</span><span>${escapeHtml(gpuStr)}</span></div>
       <div class="sys-kv"><span>${escapeHtml(t("system.kv_ram"))}</span><span>${escapeHtml(t("system.ram_val", { avail: data.ram.avail_gb, total: data.ram.total_gb, pct: data.ram.used_percent }))}</span></div>
       <div class="sys-kv"><span>${escapeHtml(t("system.kv_local"))}</span><span>${escapeHtml(t("system.local_val", { torch: data.windows.torch, cuda: data.windows.cuda_available, loaded: data.windows.model_loaded ? t("system.yes") : t("system.no") }))}</span></div>
@@ -809,12 +862,19 @@
       <div class="sys-kv"><span>${escapeHtml(t("system.kv_egmof"))}</span><span>${escapeHtml(egStr)}</span></div>
       <div class="sys-kv"><span>${escapeHtml(t("system.kv_hf"))}</span><span>${escapeHtml(data.windows.weights_cached ? t("system.hf_cached") : t("system.hf_uncached"))}</span></div>
     `;
-      state.domSigs.systemCards = cardsSig;
-    }
+    state.domSigs.systemCards = cardsSig;
+  }
 
+  function renderSystemTab(data, force = false) {
+    const panel = $("panel-system");
+    if (!panel || !panel.classList.contains("active")) return;
+
+    renderSystemCards(data, force);
+
+    const lang = currentLang();
     const models = data.models || [];
-    const modelsSig = JSON.stringify(models);
-    if (modelsSig !== state.domSigs.systemModels) {
+    const modelsSig = JSON.stringify({ lang, models });
+    if (force || modelsSig !== state.domSigs.systemModels) {
       $("sys-models-tbody").innerHTML = models.length
         ? models
             .map((m) => {
@@ -835,8 +895,8 @@
     }
 
     const outputs = data.outputs || [];
-    const outputsSig = JSON.stringify(outputs);
-    if (outputsSig !== state.domSigs.systemOutputs) {
+    const outputsSig = JSON.stringify({ lang, outputs });
+    if (force || outputsSig !== state.domSigs.systemOutputs) {
       $("sys-outputs-tbody").innerHTML = outputs.length
         ? outputs
             .map(
@@ -853,9 +913,13 @@
     }
   }
 
-  function renderModelsDropdown(models) {
-    const sig = JSON.stringify(models.map((m) => [m.name, m.task_type, m.engine]));
-    if (sig === state.domSigs.modelsDropdown) return;
+  function renderModelsDropdown(models, force = false) {
+    const sig = JSON.stringify({
+      lang: currentLang(),
+      models: models.map((m) => [m.name, m.task_type, m.engine]),
+    });
+    if (!force && sig === state.domSigs.modelsDropdown) return;
+
     const sel = $("pred-model-select");
     const prev = sel.value;
     if (!models.length) {
@@ -891,8 +955,9 @@
     if (!confirm(t("confirm.shutdown"))) return;
     try {
       await apiJson("/api/shutdown", { method: "POST" });
-      state.shuttingDown = true;
+      state.isShutdown = true;
       stopPolling();
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
       document.body.innerHTML = `
         <div style="display:flex;align-items:center;justify-content:center;height:100vh;background:var(--bg-canvas,#f6f8fa);font-family:var(--font-sans,'Segoe UI',sans-serif);">
           <div style="background:var(--bg-surface,#fff);border:1px solid var(--border-default,#dde3ea);border-radius:12px;padding:28px 36px;text-align:center;max-width:420px;">
@@ -2998,6 +3063,7 @@
       clearTimeout(state.queueTimer);
       state.queueTimer = null;
     }
+    if (state.isShutdown || document.hidden) return;
     let snap;
     try {
       snap = await apiJson("/api/queue");
@@ -3290,8 +3356,8 @@
       updateSessionStatusIndicator();
       if (state.lastSystem && state.lastSystemOk) {
         renderSystemTelemetry(state.lastSystem);
-        renderSystemTab(state.lastSystem);
-        renderModelsDropdown(state.lastSystem.models || []);
+        renderSystemTab(state.lastSystem, true);
+        renderModelsDropdown(state.lastSystem.models || [], true);
       } else if (state.lastSystemOk === false) {
         $("pill-vram").textContent = t("gpu.disconnected");
       }
@@ -3336,17 +3402,6 @@
     if (state.lastEncodeResult) renderCosineHeatmap(state.lastEncodeResult.cosine);
   }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 
-  document.addEventListener("visibilitychange", () => {
-    if (state.shuttingDown) return;
-    if (document.hidden) {
-      stopPolling();
-    } else {
-      startPolling();
-      refreshSystem(false);
-      refreshQueue();
-    }
-  });
-
   // ---------------------------------------------------------------------------
   // Init
   // ---------------------------------------------------------------------------
@@ -3370,7 +3425,8 @@
     }
     await refreshSystem(false);
     await refreshEgmofStatus();
-    if (!document.hidden && !state.shuttingDown) {
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    if (!document.hidden && !state.isShutdown) {
       startPolling();
       refreshQueue();
     }
