@@ -227,7 +227,14 @@
           <div id="encode-progress-card" class="card hidden">
             <div class="card-header-row">
               <h3 data-i18n="encode.log_title">编码执行日志</h3>
-              <span class="badge badge-running" id="encode-status-badge">运行中</span>
+              <div class="job-header-actions">
+                <span class="badge badge-running" id="encode-status-badge">运行中</span>
+                <button type="button" class="btn btn-danger-outline btn-sm hidden" id="btn-cancel-encode" data-i18n="common.cancel_job">取消任务</button>
+              </div>
+            </div>
+            <div id="encode-progress-meta" class="job-progress-wrap hidden">
+              <div class="job-progress-track"><div id="encode-progress-bar" class="job-progress-fill" style="width: 0%"></div></div>
+              <div id="encode-progress-text" class="job-progress-caption"></div>
             </div>
             <pre id="encode-log-box" class="log-box"></pre>
           </div>
@@ -352,7 +359,14 @@
               <div id="train-progress-wrap" class="hidden" style="margin-top: 12px;">
                 <div class="card-header-row">
                   <span class="field-label" data-i18n="train.log_label">训练日志</span>
-                  <span class="badge badge-running" id="train-status-badge">训练中</span>
+                  <div class="job-header-actions">
+                    <span class="badge badge-running" id="train-status-badge">训练中</span>
+                    <button type="button" class="btn btn-danger-outline btn-sm hidden" id="btn-cancel-train" data-i18n="common.cancel_job">取消任务</button>
+                  </div>
+                </div>
+                <div id="train-progress-meta" class="job-progress-wrap hidden">
+                  <div class="job-progress-track"><div id="train-progress-bar" class="job-progress-fill" style="width: 0%"></div></div>
+                  <div id="train-progress-text" class="job-progress-caption"></div>
                 </div>
                 <pre id="train-log-box" class="log-box"></pre>
               </div>
@@ -387,6 +401,17 @@
               </div>
 
               <div id="pred-progress-wrap" class="hidden" style="margin-top: 12px;">
+                <div class="card-header-row">
+                  <span class="field-label" data-i18n="predict.log_label">预测日志</span>
+                  <div class="job-header-actions">
+                    <span class="badge badge-running" id="pred-status-badge">运行中</span>
+                    <button type="button" class="btn btn-danger-outline btn-sm hidden" id="btn-cancel-predict" data-i18n="common.cancel_job">取消任务</button>
+                  </div>
+                </div>
+                <div id="pred-progress-meta" class="job-progress-wrap hidden">
+                  <div class="job-progress-track"><div id="pred-progress-bar" class="job-progress-fill" style="width: 0%"></div></div>
+                  <div id="pred-progress-text" class="job-progress-caption"></div>
+                </div>
                 <pre id="pred-log-box" class="log-box"></pre>
               </div>
 
@@ -752,7 +777,14 @@
           <div id="search-progress-card" class="card hidden">
             <div class="card-header-row">
               <h3 data-i18n="search.log_title">检索日志</h3>
-              <span class="badge badge-running" id="search-status-badge">运行中</span>
+              <div class="job-header-actions">
+                <span class="badge badge-running" id="search-status-badge">运行中</span>
+                <button type="button" class="btn btn-danger-outline btn-sm hidden" id="btn-cancel-search" data-i18n="common.cancel_job">取消任务</button>
+              </div>
+            </div>
+            <div id="search-progress-meta" class="job-progress-wrap hidden">
+              <div class="job-progress-track"><div id="search-progress-bar" class="job-progress-fill" style="width: 0%"></div></div>
+              <div id="search-progress-text" class="job-progress-caption"></div>
             </div>
             <pre id="search-log-box" class="log-box"></pre>
           </div>
@@ -815,7 +847,14 @@
           <div id="cluster-progress-card" class="card hidden">
             <div class="card-header-row">
               <h3 data-i18n="cluster.log_title">聚类日志</h3>
-              <span class="badge badge-running" id="cluster-status-badge">运行中</span>
+              <div class="job-header-actions">
+                <span class="badge badge-running" id="cluster-status-badge">运行中</span>
+                <button type="button" class="btn btn-danger-outline btn-sm hidden" id="btn-cancel-cluster" data-i18n="common.cancel_job">取消任务</button>
+              </div>
+            </div>
+            <div id="cluster-progress-meta" class="job-progress-wrap hidden">
+              <div class="job-progress-track"><div id="cluster-progress-bar" class="job-progress-fill" style="width: 0%"></div></div>
+              <div id="cluster-progress-text" class="job-progress-caption"></div>
             </div>
             <pre id="cluster-log-box" class="log-box"></pre>
           </div>
