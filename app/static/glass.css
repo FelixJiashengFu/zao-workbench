@@ -164,17 +164,23 @@ body {
     linear-gradient(180deg, var(--sky-1) 0%, var(--sky-0) 70%);
 }
 
-/* Two drifting star layers, generated from radial dots (no images). */
+/* Two static star layers for dark mode, generated from radial dots (no images). */
 .sky::before,
 .sky::after {
+  display: none;
+}
+
+:root[data-theme="dark"] .sky::before,
+:root[data-theme="dark"] .sky::after {
   content: "";
+  display: block;
   position: absolute;
-  inset: -50%;
+  inset: 0;
   background-repeat: repeat;
   opacity: 0.9;
 }
 
-.sky::before {
+:root[data-theme="dark"] .sky::before {
   background-image:
     radial-gradient(1px 1px at 20px 30px, var(--star), transparent 60%),
     radial-gradient(1px 1px at 140px 80px, var(--star), transparent 60%),
@@ -183,10 +189,9 @@ body {
     radial-gradient(1px 1px at 90px 260px, var(--star), transparent 60%),
     radial-gradient(1.2px 1.2px at 400px 300px, var(--star), transparent 60%);
   background-size: 420px 340px;
-  animation: drift 240s linear infinite;
 }
 
-.sky::after {
+:root[data-theme="dark"] .sky::after {
   background-image:
     radial-gradient(1px 1px at 60px 120px, var(--star), transparent 60%),
     radial-gradient(1.6px 1.6px at 210px 20px, var(--star), transparent 60%),
@@ -194,12 +199,6 @@ body {
     radial-gradient(1px 1px at 520px 140px, var(--star), transparent 60%);
   background-size: 600px 420px;
   opacity: 0.55;
-  animation: drift 420s linear infinite reverse;
-}
-
-@keyframes drift {
-  from { transform: translate3d(0, 0, 0); }
-  to { transform: translate3d(-420px, -340px, 0); }
 }
 
 .app-shell {
@@ -505,16 +504,20 @@ html[data-lang="en"] .lang-toggle [data-opt="en"] {
   position: absolute;
   top: 0;
   bottom: 0;
+  left: 0;
   width: 34%;
   border-radius: 3px;
   background: var(--accent-grad);
   box-shadow: 0 0 12px var(--accent);
+}
+
+.queue-progress.active::after {
   animation: indeterminate 1.8s cubic-bezier(0.45, 0, 0.25, 1) infinite;
 }
 
 @keyframes indeterminate {
-  from { left: -34%; }
-  to { left: 100%; }
+  from { transform: translateX(-100%); }
+  to { transform: translateX(295%); }
 }
 
 /* -------------------------------------------------------------------------
@@ -1604,9 +1607,7 @@ input[type="range"].slider::-moz-range-thumb {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sky::before,
-  .sky::after,
-  .queue-progress::after,
+  .queue-progress.active::after,
   .queue-pill.busy .q-dot {
     animation: none;
   }

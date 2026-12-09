@@ -322,6 +322,7 @@ class SystemTelemetryTests(unittest.TestCase):
             folder = Path(tmp)
             (folder / "._hidden.csv").write_text("skip", encoding="utf-8")
             (folder / "model.meta.json").write_text("{}", encoding="utf-8")
+            (folder / "model.joblib.sig").write_text("sig", encoding="utf-8")
             (folder / "subdir").mkdir()
 
             files = []
@@ -351,6 +352,7 @@ class SystemTelemetryTests(unittest.TestCase):
             self.assertEqual(items[0]["size_kb"], 4.0)
             self.assertNotIn("._hidden.csv", stat_counts)
             self.assertNotIn("model.meta.json", stat_counts)
+            self.assertNotIn("model.joblib.sig", stat_counts)
             for name, count in stat_counts.items():
                 self.assertEqual(count, 1, f"expected single stat() for {name}, got {count}")
 
