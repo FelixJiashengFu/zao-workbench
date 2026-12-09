@@ -353,27 +353,36 @@ def silhouette_cosine(mat, labels) -> float | None:
     """Mean silhouette over cosine distance, or ``None`` when it is not defined."""
     import numpy as np
 
+    if mat.ndim != 2:
+        return None
     n = int(mat.shape[0])
-    uniq = np.unique(labels)
+    labels_arr = np.asarray(labels)
+    if labels_arr.ndim != 1 or labels_arr.shape[0] != n:
+        return None
+    uniq, inv, counts = np.unique(labels_arr, return_inverse=True, return_counts=True)
     if n > SILHOUETTE_MAX_ROWS or uniq.size < 2 or n <= uniq.size:
         return None
+
     dist = np.clip(1.0 - (mat @ mat.T), 0.0, 2.0)
     np.fill_diagonal(dist, 0.0)
+
+    one_hot = np.zeros((n, uniq.size), dtype=np.float64)
+    rows = np.arange(n)
+    one_hot[rows, inv] = 1.0
+
+    cluster_sums = dist @ one_hot
+    cluster_means = cluster_sums / counts[None, :]
+    cluster_means[rows, inv] = np.inf
+    b = cluster_means.min(axis=1)
+
+    own_counts = counts[inv] - 1
+    own_sums = cluster_sums[rows, inv]
+    a = np.divide(own_sums, own_counts, out=np.zeros(n, dtype=np.float64), where=own_counts > 0)
+
+    denom = np.maximum(a, b)
     scores = np.zeros(n, dtype=np.float64)
-    for i in range(n):
-        own = labels == labels[i]
-        own_count = int(own.sum()) - 1
-        if own_count <= 0:
-            scores[i] = 0.0
-            continue
-        a = float(dist[i][own].sum()) / own_count
-        b = min(
-            float(dist[i][labels == c].mean())
-            for c in uniq
-            if c != labels[i] and int((labels == c).sum()) > 0
-        )
-        denom = max(a, b)
-        scores[i] = 0.0 if denom <= 1e-12 else (b - a) / denom
+    valid = (own_counts > 0) & (denom > 1e-12)
+    np.divide(b - a, denom, out=scores, where=valid)
     return float(scores.mean())
 
 

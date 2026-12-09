@@ -151,6 +151,80 @@ class NumericTests(unittest.TestCase):
 
     def test_silhouette_undefined_cases(self):
         self.assertIsNone(sim.silhouette_cosine(self.U, self.np.zeros(60, dtype=int)))
+        # n == uniq.size (every row is its own cluster)
+        self.assertIsNone(sim.silhouette_cosine(self.U[:5], self.np.arange(5)))
+        # n > SILHOUETTE_MAX_ROWS
+        too_big = self.np.ones((sim.SILHOUETTE_MAX_ROWS + 1, 2), dtype=self.np.float32)
+        too_big_labels = self.np.arange(sim.SILHOUETTE_MAX_ROWS + 1) % 2
+        self.assertIsNone(sim.silhouette_cosine(too_big, too_big_labels))
+        # Invalid shapes
+        self.assertIsNone(sim.silhouette_cosine(self.np.ones(4, dtype=self.np.float32), self.np.array([0, 0, 1, 1])))
+        self.assertIsNone(sim.silhouette_cosine(self.U[:4], self.np.array([0, 1, 1])))
+        self.assertIsNone(sim.silhouette_cosine(self.U[:4], self.np.array([[0, 0], [1, 1]])))
+
+    def _reference_silhouette_cosine(self, mat, labels):
+        np = self.np
+        n = int(mat.shape[0])
+        uniq = np.unique(labels)
+        dist = np.clip(1.0 - (mat @ mat.T), 0.0, 2.0)
+        np.fill_diagonal(dist, 0.0)
+        scores = np.zeros(n, dtype=np.float64)
+        for i in range(n):
+            own = labels == labels[i]
+            own_count = int(own.sum()) - 1
+            if own_count <= 0:
+                scores[i] = 0.0
+                continue
+            a = float(dist[i][own].sum()) / own_count
+            b = min(
+                float(dist[i][labels == c].mean())
+                for c in uniq
+                if c != labels[i] and int((labels == c).sum()) > 0
+            )
+            denom = max(a, b)
+            scores[i] = 0.0 if denom <= 1e-12 else (b - a) / denom
+        return float(scores.mean())
+
+    def test_silhouette_matches_reference_formula(self):
+        rng = self.np.random.default_rng(123)
+        mat = sim.normalize_rows(rng.normal(size=(80, 16)).astype(self.np.float32))
+        labels = rng.integers(0, 7, size=80, dtype=self.np.int32)
+        expected = self._reference_silhouette_cosine(mat, labels)
+        actual = sim.silhouette_cosine(mat, labels)
+        self.assertIsNotNone(actual)
+        self.assertAlmostEqual(actual, expected, places=6)
+
+    def test_silhouette_singleton_and_zero_denominator(self):
+        import warnings
+
+        # Includes a singleton cluster (label 2)
+        rng = self.np.random.default_rng(99)
+        mat = sim.normalize_rows(rng.normal(size=(7, 8)).astype(self.np.float32))
+        labels = self.np.array([0, 0, 0, 1, 1, 1, 2], dtype=self.np.int32)
+        expected = self._reference_silhouette_cosine(mat, labels)
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            actual = sim.silhouette_cosine(mat, labels)
+        self.assertEqual(caught, [])
+        self.assertIsNotNone(actual)
+        self.assertAlmostEqual(actual, expected, places=6)
+
+        # Identical unit vectors across two clusters -> a == 0, b == 0, denom <= 1e-12
+        ident = self.np.tile(self.np.array([1.0, 0.0, 0.0, 0.0], dtype=self.np.float32), (6, 1))
+        ident_labels = self.np.array([0, 0, 0, 1, 1, 1], dtype=self.np.int32)
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            zero_score = sim.silhouette_cosine(ident, ident_labels)
+        self.assertEqual(caught, [])
+        self.assertEqual(zero_score, 0.0)
+
+    def test_silhouette_non_contiguous_and_negative_labels(self):
+        remapped = self.np.where(self.truth == 0, -10, self.np.where(self.truth == 1, 5, 999))
+        base = sim.silhouette_cosine(self.U, self.truth)
+        alt = sim.silhouette_cosine(self.U, remapped)
+        self.assertIsNotNone(base)
+        self.assertIsNotNone(alt)
+        self.assertAlmostEqual(alt, base, places=12)
 
     def test_maxmin_spans_all_blobs_and_is_deterministic(self):
         picks = sim.maxmin_pick(self.U, 3)
