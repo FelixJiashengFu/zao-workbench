@@ -762,11 +762,27 @@ def _split_mof_tokens(name: str) -> list[str]:
     return tokens
 
 
-def decode_selfies_to_smiles_lr(selfies_str: str) -> str:
-    """Decode a SELFIES string (with ``[Lr]`` attachment markers) to SMILES."""
+@functools.lru_cache(maxsize=1)
+def _load_selfies() -> Any:
     if importlib.util.find_spec("selfies") is None:
         raise RuntimeError("缺少 selfies 库，请运行 `uv pip install selfies>=2.2.0` 后重试")
     import selfies as sf
+
+    return sf
+
+
+@functools.lru_cache(maxsize=1)
+def _load_rdkit_chem() -> Any:
+    if importlib.util.find_spec("rdkit") is None:
+        raise RuntimeError("缺少 RDKit 库，无法对有机配体封端")
+    from rdkit import Chem
+
+    return Chem
+
+
+def decode_selfies_to_smiles_lr(selfies_str: str) -> str:
+    """Decode a SELFIES string (with ``[Lr]`` attachment markers) to SMILES."""
+    sf = _load_selfies()
 
     decoded = sf.decoder(selfies_str)
     if not decoded:
@@ -794,10 +810,7 @@ def cap_lr_smiles(smiles_lr: str, mode: str = "auto") -> dict[str, Any]:
     """
     if mode not in CAPPING_MODES:
         raise ValueError(f"Unsupported capping mode '{mode}', expected one of {CAPPING_MODES}")
-    if importlib.util.find_spec("rdkit") is None:
-        raise RuntimeError("缺少 RDKit 库，无法对有机配体封端")
-
-    from rdkit import Chem
+    Chem = _load_rdkit_chem()
 
     mol = Chem.MolFromSmiles(smiles_lr)
     if mol is None:
@@ -1010,6 +1023,8 @@ def extract_organic_linkers(
     linker_groups: dict[str, dict[str, Any]] = {}
     ordered_keys: list[str] = []
     errors: list[dict[str, str]] = []
+    decode_cache: dict[str, tuple[bool, Any]] = {}
+    cap_cache: dict[tuple[str, str], tuple[bool, Any]] = {}
 
     for mof_idx, row in enumerate(normalized_rows):
         parsed = parse_mof_name(row["filename"], catalog=cat)
@@ -1031,8 +1046,37 @@ def extract_organic_linkers(
             mof_organic_labels.append(linker_id)
 
             try:
-                smiles_lr = comp["smiles_lr"] or decode_impl(comp["selfies"])
-                capped = cap_impl(smiles_lr, capping_mode)
+                smiles_lr = comp["smiles_lr"]
+                if not smiles_lr:
+                    selfies_str = comp["selfies"]
+                    cached_decode = decode_cache.get(selfies_str)
+                    if cached_decode is None:
+                        try:
+                            smiles_lr = decode_impl(selfies_str)
+                        except Exception as exc:
+                            decode_cache[selfies_str] = (False, exc)
+                            raise
+                        decode_cache[selfies_str] = (True, smiles_lr)
+                    else:
+                        ok, payload = cached_decode
+                        if not ok:
+                            raise payload
+                        smiles_lr = payload
+
+                cap_key = (smiles_lr, capping_mode)
+                cached_cap = cap_cache.get(cap_key)
+                if cached_cap is None:
+                    try:
+                        capped = cap_impl(smiles_lr, capping_mode)
+                    except Exception as exc:
+                        cap_cache[cap_key] = (False, exc)
+                        raise
+                    cap_cache[cap_key] = (True, capped)
+                else:
+                    ok, payload = cached_cap
+                    if not ok:
+                        raise payload
+                    capped = payload
             except Exception as exc:
                 errors.append({"filename": row["filename"], "token": linker_id, "error": str(exc)})
                 continue

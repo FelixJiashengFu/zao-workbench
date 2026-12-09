@@ -89,9 +89,10 @@
     </figure>`;
   }
 
-  function symbols(rows) {
+  function symbols(rows, captionText = "符号与含义对照表") {
     return `<div class="sym-table"><table class="data-table">
-      <thead><tr><th>符号</th><th>含义</th><th>工作台中的取值 / 位置</th></tr></thead>
+      <caption class="sr-only">${captionText}</caption>
+      <thead><tr><th scope="col">符号</th><th scope="col">含义</th><th scope="col">工作台中的取值 / 位置</th></tr></thead>
       <tbody>${rows
         .map((r) => `<tr><td class="sym-cell">${r[0]}</td><td>${r[1]}</td><td class="sym-src">${r[2] || "—"}</td></tr>`)
         .join("")}</tbody>
@@ -1137,8 +1138,10 @@
 
   let theoryObserver = null;
   let globalListenersWired = false;
+  let theoryCountTimer = null;
 
-  function applyTheoryFilter() {
+  function applyTheoryFilter(opts = {}) {
+    const { debounceCount = false, silent = false } = opts;
     const search = document.getElementById("theory-search");
     const count = document.getElementById("theory-match-count");
     const toc = document.getElementById("theory-toc");
@@ -1153,13 +1156,29 @@
       if (hit) shown += 1;
     });
     if (count) {
-      count.textContent = q
+      const nextText = q
         ? trTheory("theory.count_match", { shown, total: list.length }, `匹配 ${shown} / ${list.length} 节`)
         : total;
+      clearTimeout(theoryCountTimer);
+      const writeCount = () => {
+        if (count.textContent === nextText) return;
+        if (silent && window.ZAO_ANNOUNCE && typeof window.ZAO_ANNOUNCE.muteDuring === "function") {
+          window.ZAO_ANNOUNCE.muteDuring(() => {
+            count.textContent = nextText;
+          });
+        } else {
+          count.textContent = nextText;
+        }
+      };
+      if (debounceCount) {
+        theoryCountTimer = setTimeout(writeCount, 300);
+      } else {
+        writeCount();
+      }
     }
   }
 
-  function render() {
+  function render(opts = {}) {
     const body = document.getElementById("theory-body");
     const toc = document.getElementById("theory-toc");
     if (!body || !toc) return;
@@ -1192,32 +1211,42 @@
     );
     body.querySelectorAll(".theory-jump").forEach((btn) =>
       btn.addEventListener("click", () => {
-        document.getElementById(btn.dataset.jump)?.click();
+        const targetId = btn.dataset.jump;
+        if (window.ZaoNav && typeof window.ZaoNav.activateTab === "function") {
+          window.ZaoNav.activateTab(targetId, { focusTarget: "panel" });
+        } else {
+          document.getElementById(targetId)?.click();
+        }
         scroller?.scrollTo({ top: 0, behavior: "smooth" });
       })
     );
 
-    applyTheoryFilter();
+    applyTheoryFilter({ silent: Boolean(opts.silent) });
     bindBoltzmannDemo();
 
     if (!globalListenersWired) {
       globalListenersWired = true;
       const search = document.getElementById("theory-search");
       if (search) {
-        search.addEventListener("input", applyTheoryFilter);
+        search.addEventListener("input", () => applyTheoryFilter({ debounceCount: true }));
       }
 
       // 深链：#theory 打开本页签，#th-<章节id> 直达某一节（便于在 Issue / 论文里引用）。
       const openFromHash = () => {
         const m = /^#(theory|th-[a-z0-9-]+)$/.exec(location.hash);
         if (!m) return;
-        document.getElementById("tab-btn-theory")?.click();
+        const focusTarget = m[1] === "theory" ? "panel" : "none";
+        if (window.ZaoNav && typeof window.ZaoNav.activateTab === "function") {
+          window.ZaoNav.activateTab("tab-btn-theory", { focusTarget });
+        } else {
+          document.getElementById("tab-btn-theory")?.click();
+        }
         if (m[1] !== "theory") requestAnimationFrame(() => goto(m[1]));
       };
       window.addEventListener("hashchange", openFromHash);
       openFromHash();
 
-      window.addEventListener("zao-lang-change", () => render());
+      window.addEventListener("zao-lang-change", () => render({ silent: true }));
     }
 
     if (theoryObserver) {
