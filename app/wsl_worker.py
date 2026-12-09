@@ -15,6 +15,11 @@ from sklearn.metrics import accuracy_score, f1_score, mean_absolute_error, r2_sc
 from zao import ZAOClassifier, ZAORegressor, ZAOTransformer
 from zao.predictors.estimator import default_features
 
+try:
+    from .similarity import pca_2d as _pca_2d
+except ImportError:
+    from similarity import pca_2d as _pca_2d
+
 
 def log_line(log_file: Path, msg: str) -> None:
     ts = time.strftime("%H:%M:%S")
@@ -24,21 +29,7 @@ def log_line(log_file: Path, msg: str) -> None:
 
 
 def compute_pca_2d(valid_emb: np.ndarray) -> tuple[list[list[float]], list[float]]:
-    n = valid_emb.shape[0]
-    if n == 0:
-        return [], [0.0, 0.0]
-    if n == 1:
-        return [[0.0, 0.0]], [1.0, 0.0]
-    centered = valid_emb - valid_emb.mean(axis=0, keepdims=True)
-    _, s, vt = np.linalg.svd(centered, full_matrices=False)
-    coords = centered @ vt[:2].T
-    if coords.shape[1] < 2:
-        pad = np.zeros((n, 2 - coords.shape[1]), dtype=np.float32)
-        coords = np.hstack([coords, pad])
-    var = (s ** 2)
-    total_var = float(var.sum()) if float(var.sum()) > 1e-12 else 1.0
-    ratio = [float(var[i] / total_var) if i < len(var) else 0.0 for i in range(2)]
-    return coords.tolist(), ratio
+    return _pca_2d(valid_emb)
 
 
 def compute_cosine_matrix(valid_emb: np.ndarray) -> list[list[float]]:
