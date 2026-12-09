@@ -203,9 +203,8 @@ def prune_records(jobs_dir: Path, keep: int = DEFAULT_KEEP) -> int:
     return removed
 
 
-def stats(jobs_dir: Path) -> dict[str, Any]:
-    """Counts by kind and status across the whole history."""
-    records = list_records(jobs_dir, limit=DEFAULT_KEEP)
+def _compute_stats(records: list[dict[str, Any]]) -> dict[str, Any]:
+    """Aggregate counts and runtime across a list of history records."""
     by_kind: dict[str, int] = {}
     by_status: dict[str, int] = {}
     total_sec = 0.0
@@ -220,3 +219,27 @@ def stats(jobs_dir: Path) -> dict[str, Any]:
         "by_status": by_status,
         "total_runtime_sec": round(total_sec, 1),
     }
+
+
+def stats(jobs_dir: Path) -> dict[str, Any]:
+    """Counts by kind and status across the whole history."""
+    return _compute_stats(list_records(jobs_dir, limit=DEFAULT_KEEP))
+
+
+def list_records_with_stats(
+    jobs_dir: Path,
+    limit: int = 50,
+    kind: str | None = None,
+    status: str | None = None,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Scan history once to return both filtered records and overall stats."""
+    all_records = list_records(jobs_dir, limit=DEFAULT_KEEP)
+    summary = _compute_stats(all_records)
+    cap = max(int(limit), 0)
+    filtered = [
+        rec
+        for rec in all_records
+        if (not kind or rec.get("kind") == kind)
+        and (not status or rec.get("status") == status)
+    ][:cap]
+    return filtered, summary
