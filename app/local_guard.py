@@ -19,6 +19,7 @@ on ``0.0.0.0``) can be allowed with ``ZAO_ALLOWED_HOSTS=host1,host2``.
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
 from collections.abc import Awaitable, Callable, Iterable, Mapping
@@ -32,6 +33,7 @@ UNSAFE_METHODS: frozenset[str] = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 ALLOWED_HOSTS_ENV = "ZAO_ALLOWED_HOSTS"
 ALLOW_REMOTE_EGMOF_CONFIG_ENV = "ZAO_ALLOW_REMOTE_EGMOF_CONFIG"
 _TRUTHY_ENV_VALUES: frozenset[str] = frozenset({"1", "true", "yes", "on"})
+_INVALID_HOST_CHARS = frozenset("/\\@?#")
 
 Scope = dict[str, Any]
 Receive = Callable[[], Awaitable[dict[str, Any]]]
@@ -59,49 +61,129 @@ def is_egmof_http_config_allowed(env: Mapping[str, str] | None = None) -> bool:
     return source.get(ALLOW_REMOTE_EGMOF_CONFIG_ENV, "").strip().lower() in _TRUTHY_ENV_VALUES
 
 
-def host_from_header(value: str) -> str | None:
-    """Extract the lower-cased host name from a ``Host`` header (port and IPv6 brackets removed)."""
+def _parse_port(port_str: str) -> int | None:
+    """Parse a strict TCP port number (1-65535), or return ``None`` if invalid."""
+    if not port_str or not port_str.isascii() or not port_str.isdigit():
+        return None
+    port = int(port_str)
+    if not (1 <= port <= 65535):
+        return None
+    return port
+
+
+def _default_port_for_scheme(scheme: str) -> int:
+    return 443 if scheme.lower() in ("https", "wss") else 80
+
+
+def parse_host_header(value: str) -> tuple[str, int | None] | None:
+    """Parse ``(lower_host, explicit_port)`` from a ``Host`` header, or ``None`` if malformed."""
     value = value.strip().lower()
-    if not value:
+    if not value or any(ch.isspace() or ch in _INVALID_HOST_CHARS for ch in value):
         return None
     if value.startswith("["):
         end = value.find("]")
-        return value[1:end] if end > 1 else None
+        if end <= 1:
+            return None
+        host = value[1:end]
+        try:
+            ipaddress.IPv6Address(host)
+        except ValueError:
+            return None
+        rest = value[end + 1 :]
+        if not rest:
+            return (host, None)
+        if not rest.startswith(":"):
+            return None
+        port = _parse_port(rest[1:])
+        return (host, port) if port is not None else None
+    if "[" in value or "]" in value:
+        return None
     if value.count(":") > 1:  # bare IPv6 literal without brackets
-        return value
-    return value.split(":", 1)[0] or None
+        try:
+            ipaddress.IPv6Address(value)
+        except ValueError:
+            return None
+        return (value, None)
+    if ":" in value:
+        host, port_str = value.split(":", 1)
+        if not host:
+            return None
+        port = _parse_port(port_str)
+        return (host, port) if port is not None else None
+    return (value, None)
+
+
+def host_from_header(value: str) -> str | None:
+    """Extract the lower-cased host name from a ``Host`` header (port and IPv6 brackets removed)."""
+    parsed = parse_host_header(value)
+    return parsed[0] if parsed is not None else None
+
+
+def parse_origin(origin: str) -> tuple[str, str, int] | None:
+    """Parse ``(scheme, lower_host, effective_port)`` from an ``Origin`` header, or ``None``."""
+    stripped = origin.strip()
+    if not stripped:
+        return None
+    try:
+        parsed = urlsplit(stripped)
+    except ValueError:
+        return None
+    scheme = parsed.scheme.lower()
+    if scheme not in ("http", "https"):
+        return None
+    if parsed.path or parsed.query or parsed.fragment or parsed.username is not None or parsed.password is not None:
+        return None
+    parsed_host = parse_host_header(parsed.netloc)
+    if parsed_host is None:
+        return None
+    host, explicit_port = parsed_host
+    effective_port = explicit_port if explicit_port is not None else _default_port_for_scheme(scheme)
+    return (scheme, host, effective_port)
 
 
 def origin_host(origin: str) -> str | None:
     """Host name of an ``Origin`` header, or ``None`` for ``null`` / non-HTTP origins."""
-    try:
-        parsed = urlsplit(origin.strip())
-    except ValueError:
-        return None
-    if parsed.scheme not in ("http", "https"):
-        return None
-    return parsed.hostname
+    parsed = parse_origin(origin)
+    return parsed[1] if parsed is not None else None
 
 
-def check_request(method: str, headers: Mapping[str, str], allowed_hosts: Iterable[str]) -> str | None:
+def check_request(
+    method: str,
+    headers: Mapping[str, str],
+    allowed_hosts: Iterable[str],
+    *,
+    scheme: str = "http",
+    is_websocket: bool = False,
+) -> str | None:
     """Return why a request must be rejected, or ``None`` when it is allowed.
 
     Args:
         method: HTTP method.
         headers: Request headers with lower-cased names.
         allowed_hosts: Lower-cased host names that may be used to reach the server.
+        scheme: Request URL scheme (used to resolve omitted default port in ``Host``).
+        is_websocket: Whether the request is a WebSocket handshake (always enforces Origin / Sec-Fetch-Site).
     """
-    allowed = frozenset(allowed_hosts)
+    allowed = frozenset(h.lower() for h in allowed_hosts)
     host_header = headers.get("host")
-    if host_header is not None and host_from_header(host_header) not in allowed:
+    if not host_header or not host_header.strip():
+        return "缺少 Host 请求头"
+    parsed_host = parse_host_header(host_header)
+    if parsed_host is None or parsed_host[0] not in allowed:
         return f"Host {host_header!r} 不是本机地址"
-    if method.upper() in UNSAFE_METHODS:
+    if is_websocket or method.upper() in UNSAFE_METHODS:
+        if headers.get("sec-fetch-site", "").strip().lower() == "cross-site":
+            return "跨站请求"
         origin = headers.get("origin")
         if origin is not None:
-            if origin_host(origin) not in allowed:
+            parsed_origin = parse_origin(origin)
+            if parsed_origin is None:
                 return f"来自 {origin!r} 的跨站请求"
-        elif headers.get("sec-fetch-site", "").lower() == "cross-site":
-            return "跨站请求"
+            _, origin_hostname, origin_port = parsed_origin
+            host_name, host_port = parsed_host
+            host_effective_port = host_port if host_port is not None else _default_port_for_scheme(scheme)
+            if origin_hostname not in allowed or (origin_hostname, origin_port) != (host_name, host_effective_port):
+                return f"来自 {origin!r} 的跨站请求"
     return None
 
 
@@ -115,12 +197,15 @@ class LocalOnlyGuard:
         )
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope.get("type") not in ("http", "websocket"):
+        scope_type = scope.get("type")
+        if scope_type not in ("http", "websocket"):
             await self.app(scope, receive, send)
             return
         headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
-        method = scope.get("method", "GET") if scope["type"] == "http" else "GET"
-        reason = check_request(method, headers, self.allowed_hosts)
+        is_websocket = scope_type == "websocket"
+        method = scope.get("method", "GET") if not is_websocket else "GET"
+        scheme = scope.get("scheme") or ("ws" if is_websocket else "http")
+        reason = check_request(method, headers, self.allowed_hosts, scheme=scheme, is_websocket=is_websocket)
         if reason is None:
             await self.app(scope, receive, send)
             return
