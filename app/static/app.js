@@ -24,6 +24,13 @@
     lastEgmofMetrics: null,
     lastEgmofGenStatus: null,
     lastLibraryMolecules: null,
+    molQuery: "",
+    molOffset: 0,
+    molLimit: 200,
+    molFilterTimer: null,
+    molAbortController: null,
+    molRequestSeq: 0,
+    selectedQueryIndex: null,
     lastSearchStatus: null,
     lastSearchResult: null,
     lastClusterStatus: null,
@@ -1511,7 +1518,7 @@
     updateLibraryMeta("cluster");
   }
 
-  async function loadLibraries(selectedStem) {
+  async function loadLibraries(selectedStem, { loadMolecules = true } = {}) {
     let data;
     try {
       data = await apiJson("/api/libraries");
@@ -1521,7 +1528,9 @@
     }
     state.libraries = data.libraries || [];
     renderLibraryDropdowns(selectedStem);
-    await loadLibraryMolecules();
+    if (loadMolecules) {
+      await loadLibraryMolecules();
+    }
   }
 
   function updateLibraryMeta(prefix) {
@@ -1532,10 +1541,45 @@
       : "";
   }
 
+  function updateMoleculePager(data) {
+    const summaryEl = $("search-mol-summary");
+    const prevBtn = $("search-mol-prev");
+    const nextBtn = $("search-mol-next");
+    if (!summaryEl || !prevBtn || !nextBtn) return;
+    if (!data) {
+      summaryEl.textContent = "";
+      prevBtn.disabled = true;
+      nextBtn.disabled = true;
+      return;
+    }
+    const total = Number(data.total ?? data.molecules.length);
+    const filtered = Number(data.filtered_total ?? data.molecules.length);
+    const offset = Number(data.offset ?? 0);
+    const count = data.molecules.length;
+    if (count === 0) {
+      summaryEl.textContent = total > 0 ? t("search.mol_summary_empty", { total }) : "";
+    } else {
+      const start = offset + 1;
+      const end = offset + count;
+      const isFiltered = Boolean(state.molQuery) || filtered !== total;
+      summaryEl.textContent = isFiltered
+        ? t("search.mol_summary_filtered", { start, end, filtered, total })
+        : t("search.mol_summary", { start, end, total });
+    }
+    prevBtn.disabled = offset <= 0;
+    nextBtn.disabled = !data.has_more;
+  }
+
   function renderLibraryMolecules(data) {
     state.lastLibraryMolecules = data;
     const sel = $("search-query-index");
-    const prev = sel.value;
+    const prev = sel.value || (state.selectedQueryIndex !== null ? String(state.selectedQueryIndex) : "");
+    if (!data.molecules.length) {
+      sel.innerHTML = `<option value="" disabled selected>${escapeHtml(t("search.mol_no_match"))}</option>`;
+      sel.value = "";
+      updateMoleculePager(data);
+      return;
+    }
     sel.innerHTML = data.molecules
       .map(
         (m) =>
@@ -1544,22 +1588,67 @@
       .join("");
     if (prev && data.molecules.some((m) => String(m.index) === prev && m.ok)) {
       sel.value = prev;
+      state.selectedQueryIndex = Number(prev);
+    } else {
+      const firstOk = data.molecules.find((m) => m.ok);
+      if (firstOk) {
+        sel.value = String(firstOk.index);
+        state.selectedQueryIndex = firstOk.index;
+      } else {
+        sel.value = "";
+      }
     }
+    updateMoleculePager(data);
   }
 
-  async function loadLibraryMolecules() {
+  async function loadLibraryMolecules({ resetOffset = false } = {}) {
+    if (resetOffset) state.molOffset = 0;
     const stem = $("search-library").value;
     const sel = $("search-query-index");
+    if (state.molAbortController) {
+      state.molAbortController.abort();
+      state.molAbortController = null;
+    }
+    const reqId = ++state.molRequestSeq;
     if (!stem) {
       state.lastLibraryMolecules = null;
       sel.innerHTML = "";
+      updateMoleculePager(null);
       return;
     }
+    const controller = new AbortController();
+    state.molAbortController = controller;
+    const params = new URLSearchParams({
+      offset: String(state.molOffset),
+      limit: String(state.molLimit),
+    });
+    if (state.molQuery) {
+      params.set("q", state.molQuery);
+    }
     try {
-      const data = await apiJson(`/api/libraries/${encodeURIComponent(stem)}/molecules`);
+      const data = await apiJson(
+        `/api/libraries/${encodeURIComponent(stem)}/molecules?${params.toString()}`,
+        { signal: controller.signal }
+      );
+      if (reqId !== state.molRequestSeq || stem !== $("search-library").value) {
+        return;
+      }
+      if (data.molecules.length === 0 && data.offset > 0 && data.filtered_total > 0) {
+        state.molOffset = 0;
+        await loadLibraryMolecules();
+        return;
+      }
+      state.molOffset = Number(data.offset ?? state.molOffset);
       renderLibraryMolecules(data);
     } catch (err) {
+      if (err && err.name === "AbortError") return;
+      if (reqId !== state.molRequestSeq) return;
       sel.innerHTML = `<option value="">${escapeHtml(err.message)}</option>`;
+      updateMoleculePager(null);
+    } finally {
+      if (state.molAbortController === controller) {
+        state.molAbortController = null;
+      }
     }
   }
 
@@ -1587,6 +1676,35 @@
   $("search-mode-new").addEventListener("click", () => setSearchMode("new"));
   $("search-library").addEventListener("change", () => {
     updateLibraryMeta("search");
+    clearTimeout(state.molFilterTimer);
+    state.molQuery = "";
+    state.molOffset = 0;
+    state.selectedQueryIndex = null;
+    const filterEl = $("search-query-filter");
+    if (filterEl) filterEl.value = "";
+    loadLibraryMolecules({ resetOffset: true });
+  });
+  $("search-query-index").addEventListener("change", () => {
+    const raw = $("search-query-index").value;
+    state.selectedQueryIndex = raw === "" ? null : Number(raw);
+  });
+  $("search-query-filter").addEventListener("input", (e) => {
+    const nextQuery = e.target.value.trim();
+    clearTimeout(state.molFilterTimer);
+    state.molFilterTimer = setTimeout(() => {
+      state.molQuery = nextQuery;
+      state.molOffset = 0;
+      loadLibraryMolecules({ resetOffset: true });
+    }, 200);
+  });
+  $("search-mol-prev").addEventListener("click", () => {
+    if (state.molOffset <= 0) return;
+    state.molOffset = Math.max(0, state.molOffset - state.molLimit);
+    loadLibraryMolecules();
+  });
+  $("search-mol-next").addEventListener("click", () => {
+    if (!state.lastLibraryMolecules || !state.lastLibraryMolecules.has_more) return;
+    state.molOffset = state.molOffset + state.molLimit;
     loadLibraryMolecules();
   });
   $("cluster-library").addEventListener("change", () => updateLibraryMeta("cluster"));
@@ -1655,7 +1773,12 @@
       }
       payload.query_smiles = smi;
     } else {
-      payload.query_index = Number($("search-query-index").value);
+      const rawIdx = $("search-query-index").value;
+      if (rawIdx === "" || !Number.isFinite(Number(rawIdx))) {
+        showToast(t("search.toast_no_mol"), "error");
+        return;
+      }
+      payload.query_index = Number(rawIdx);
     }
     if (payload.min_score < 0) payload.min_score = -1;
 
@@ -2092,7 +2215,7 @@
 
   // Lazy-load data the first time (and every time) a new tab is opened.
   $("tab-btn-search").addEventListener("click", () => loadLibraries());
-  $("tab-btn-cluster").addEventListener("click", () => loadLibraries());
+  $("tab-btn-cluster").addEventListener("click", () => loadLibraries(undefined, { loadMolecules: false }));
   $("tab-btn-history").addEventListener("click", () => {
     refreshQueue();
     loadHistory();
