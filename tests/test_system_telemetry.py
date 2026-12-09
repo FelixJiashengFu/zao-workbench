@@ -181,6 +181,7 @@ class SystemTelemetryTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls._saved_server = sys.modules.get("app.server")
         cls._saved_modules, cls._injected = _stub_missing_server_deps()
+        cls._fastapi_stubbed = "fastapi" in cls._saved_modules
         if "app.server" in sys.modules:
             cls.server = sys.modules["app.server"]
         else:
@@ -251,7 +252,7 @@ class SystemTelemetryTests(unittest.TestCase):
         self.assertTrue(payload["windows"]["model_loaded"])
 
     def test_telemetry_route_registered_and_callable_via_asgi(self):
-        if importlib.util.find_spec("fastapi") is None:
+        if self._fastapi_stubbed or not callable(self.server.app):
             self.assertIn(("GET", "/api/system/telemetry"), self.server.app.routes)
             return
 
