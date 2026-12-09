@@ -1,7 +1,8 @@
 """Build the bundled EGMOF organic building-block catalog for ZAO Molecular Workbench.
 
-Reads ``metal_node.txt``, ``metal_edge.txt``, and ``bb2selfies.pkl`` from a
-local ``EGMOF/src/egmof/desc2mof/data`` directory, decodes each organic
+Reads ``metal_node.txt``, ``metal_edge.txt``, and ``bb2selfies.json`` (falling
+back to a restricted-unpickler read of ``bb2selfies.pkl``) from a local
+``EGMOF/src/egmof/desc2mof/data`` directory, decodes each organic
 building-block SELFIES string into canonical ``smiles_lr`` via ``selfies`` and
 ``rdkit`` (retaining ``[Lr]`` dummy attachment points), and writes
 ``app/data/egmof_organic_bbs.json``.
@@ -126,6 +127,42 @@ def build_metal_links(names: list[str], bbs_dir: Path) -> dict[str, str]:
     return links
 
 
+class _RestrictedDictUnpickler(pickle.Unpickler):
+    """Unpickler that rejects every global symbol so only built-in primitives load."""
+
+    def find_class(self, module: str, name: str):
+        raise pickle.UnpicklingError(f"Forbidden global symbol in pickle stream: {module}.{name}")
+
+
+def _validate_bb2selfies(data: object, source: Path) -> dict[str, str]:
+    if not isinstance(data, dict):
+        raise ValueError(f"Expected a dict in {source}, got {type(data).__name__}")
+    validated: dict[str, str] = {}
+    for key, val in data.items():
+        if not isinstance(key, str) or not isinstance(val, str):
+            raise ValueError(
+                f"Expected str->str mapping in {source}, got {type(key).__name__}->{type(val).__name__}"
+            )
+        validated[key] = val
+    return validated
+
+
+def load_bb2selfies(data_dir: Path) -> dict[str, str]:
+    """Load the ``bb2selfies`` mapping from ``bb2selfies.json`` or restricted ``bb2selfies.pkl``."""
+    json_path = data_dir / "bb2selfies.json"
+    if json_path.is_file():
+        data = json.loads(json_path.read_text(encoding="utf-8"))
+        return _validate_bb2selfies(data, json_path)
+
+    pkl_path = data_dir / "bb2selfies.pkl"
+    if pkl_path.is_file():
+        with pkl_path.open("rb") as fh:
+            data = _RestrictedDictUnpickler(fh).load()
+        return _validate_bb2selfies(data, pkl_path)
+
+    raise FileNotFoundError(f"Neither {json_path} nor {pkl_path} found")
+
+
 def _clean_text_lines(path: Path) -> list[str]:
     return sorted({line.strip() for line in path.read_text(encoding="utf-8").splitlines() if line.strip()})
 
@@ -136,9 +173,7 @@ def build_catalog(data_dir: Path, pormake_bbs_dir: Path) -> dict[str, object]:
 
     metal_nodes = _clean_text_lines(data_dir / "metal_node.txt")
     metal_edges = _clean_text_lines(data_dir / "metal_edge.txt")
-
-    with (data_dir / "bb2selfies.pkl").open("rb") as fh:
-        bb2selfies: dict[str, str] = pickle.load(fh)
+    bb2selfies = load_bb2selfies(data_dir)
 
     organic_bbs: dict[str, dict[str, object]] = {}
     for bb_id in sorted(bb2selfies):
