@@ -44,7 +44,49 @@
     lastClusterResult: null,
     lastQueue: null,
     lastHistory: null,
+    storageAvailable: true,
+    savedPredModel: null,
+    saveTimer: null,
+    smilesImporters: [],
   };
+
+  const STATE_STORAGE_KEY = "zao-workbench-state";
+  const MAX_TEXTAREA_BYTES = 200 * 1024;
+  const PERSISTED_VALUE_IDS = [
+    "encode-preset-select",
+    "enc-conformers",
+    "enc-batch",
+    "enc-chunk",
+    "enc-jobs",
+    "enc-prefix",
+    "tr-model-name",
+    "tr-task-type",
+    "tr-trials",
+    "tr-cv",
+    "tr-jobs",
+    "tr-batch",
+    "pred-model-select",
+    "scaf-type",
+    "scaf-mode",
+    "scaf-param",
+    "search-topk",
+    "search-min-score",
+    "cluster-k",
+    "cluster-pick",
+    "cluster-seed",
+    "cluster-max",
+  ];
+  const PERSISTED_CHECK_IDS = [
+    "tr-use-zao",
+    "tr-search-blocks",
+    "tr-use-mordred",
+    "search-exclude-self",
+  ];
+  const PERSISTED_TEXTAREA_IDS = [
+    "encode-smiles-input",
+    "pred-smiles-input",
+    "scaffold-smiles-input",
+  ];
 
   const $ = (id) => document.getElementById(id);
   const t = (key, vars) => (window.ZAO_I18N ? window.ZAO_I18N.t(key, vars) : key);
@@ -120,7 +162,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Navigation & Engine Switcher
+  // Navigation, Engine Switcher & Workbench Persistence
   // ---------------------------------------------------------------------------
 
   const SYSTEM_POLL_MS = 5000;
@@ -173,7 +215,161 @@
     }
   }
 
-  function activateTab(tabBtnId) {
+  function utf8ByteLength(str) {
+    if (typeof TextEncoder !== "undefined") {
+      return new TextEncoder().encode(str).length;
+    }
+    return str.length * 2;
+  }
+
+  function updateSessionStatusIndicator() {
+    const wrap = $("session-save-status");
+    const textEl = $("session-save-text");
+    if (!wrap || !textEl) return;
+    wrap.classList.toggle("unavailable", !state.storageAvailable);
+    textEl.textContent = state.storageAvailable ? t("session.saved") : t("session.unavailable");
+  }
+
+  function readWorkbenchState() {
+    try {
+      const raw = localStorage.getItem(STATE_STORAGE_KEY);
+      state.storageAvailable = true;
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === "object" ? parsed : null;
+    } catch (_) {
+      state.storageAvailable = false;
+      return null;
+    }
+  }
+
+  function saveWorkbenchState() {
+    const activeBtn = document.querySelector(".nav-item.active");
+    const fields = {};
+    PERSISTED_VALUE_IDS.forEach((id) => {
+      const el = $(id);
+      if (el) fields[id] = el.value;
+    });
+    const checks = {};
+    PERSISTED_CHECK_IDS.forEach((id) => {
+      const el = $(id);
+      if (el) checks[id] = Boolean(el.checked);
+    });
+    const textareas = {};
+    let textareaBytes = 0;
+    PERSISTED_TEXTAREA_IDS.forEach((id) => {
+      const el = $(id);
+      if (!el) return;
+      const val = el.value || "";
+      const bytes = utf8ByteLength(val);
+      if (textareaBytes + bytes <= MAX_TEXTAREA_BYTES) {
+        textareas[id] = val;
+        textareaBytes += bytes;
+      }
+    });
+    const payload = {
+      activeTab: activeBtn ? activeBtn.id : "tab-btn-encode",
+      engine: state.engine,
+      fields,
+      checks,
+      textareas,
+    };
+    try {
+      localStorage.setItem(STATE_STORAGE_KEY, JSON.stringify(payload));
+      state.storageAvailable = true;
+    } catch (_) {
+      state.storageAvailable = false;
+    }
+    updateSessionStatusIndicator();
+  }
+
+  function scheduleSaveWorkbenchState() {
+    clearTimeout(state.saveTimer);
+    state.saveTimer = setTimeout(saveWorkbenchState, 250);
+  }
+
+  function syncScaffoldParamBounds() {
+    const isKfold = $("scaf-mode").value === "kfold";
+    if (isKfold) {
+      $("scaf-param").min = "2";
+      $("scaf-param").max = "20";
+      $("scaf-param").step = "1";
+    } else {
+      $("scaf-param").min = "0.1";
+      $("scaf-param").max = "0.8";
+      $("scaf-param").step = "0.05";
+    }
+  }
+
+  function restoreWorkbenchState() {
+    const saved = readWorkbenchState();
+    updateSessionStatusIndicator();
+    if (!saved) return;
+
+    if (saved.engine === "windows" || saved.engine === "wsl2") {
+      setEngine(saved.engine, { persist: false });
+    }
+    if (saved.fields && typeof saved.fields === "object") {
+      PERSISTED_VALUE_IDS.forEach((id) => {
+        const el = $(id);
+        if (!el || !Object.prototype.hasOwnProperty.call(saved.fields, id)) return;
+        const val = saved.fields[id];
+        if (typeof val !== "string") return;
+        if (id === "pred-model-select") {
+          state.savedPredModel = val;
+          return;
+        }
+        if (el.tagName === "SELECT") {
+          if (Array.from(el.options).some((opt) => opt.value === val)) {
+            el.value = val;
+          }
+        } else {
+          el.value = val;
+        }
+      });
+      syncScaffoldParamBounds();
+    }
+    if (saved.checks && typeof saved.checks === "object") {
+      PERSISTED_CHECK_IDS.forEach((id) => {
+        const el = $(id);
+        if (el && typeof saved.checks[id] === "boolean") {
+          el.checked = saved.checks[id];
+        }
+      });
+    }
+    if (saved.textareas && typeof saved.textareas === "object") {
+      PERSISTED_TEXTAREA_IDS.forEach((id) => {
+        const el = $(id);
+        if (el && typeof saved.textareas[id] === "string") {
+          el.value = saved.textareas[id];
+        }
+      });
+    }
+    const hash = location.hash || "";
+    const isTheoryDeepLink = hash === "#theory" || hash.startsWith("#th-");
+    if (!isTheoryDeepLink && typeof saved.activeTab === "string" && $(saved.activeTab)) {
+      activateTab(saved.activeTab, { persist: false });
+    }
+  }
+
+  function wirePersistenceListeners() {
+    PERSISTED_VALUE_IDS.forEach((id) => {
+      const el = $(id);
+      if (!el) return;
+      const evt = el.tagName === "SELECT" ? "change" : "input";
+      el.addEventListener(evt, scheduleSaveWorkbenchState);
+    });
+    PERSISTED_CHECK_IDS.forEach((id) => {
+      const el = $(id);
+      if (el) el.addEventListener("change", saveWorkbenchState);
+    });
+    PERSISTED_TEXTAREA_IDS.forEach((id) => {
+      const el = $(id);
+      if (el) el.addEventListener("input", scheduleSaveWorkbenchState);
+    });
+  }
+
+  function activateTab(tabBtnId, opts = {}) {
     const btn = $(tabBtnId);
     if (!btn) return;
     document.querySelectorAll(".nav-item").forEach((b) => {
@@ -192,17 +388,23 @@
     } else if (panelId === "panel-history" && state.lastQueue) {
       renderQueue(state.lastQueue);
     }
+    if (opts.persist !== false) {
+      saveWorkbenchState();
+    }
   }
 
   document.querySelectorAll(".nav-item").forEach((btn) => {
     btn.addEventListener("click", () => activateTab(btn.id));
   });
 
-  function setEngine(eng) {
+  function setEngine(eng, opts = {}) {
     state.engine = eng;
     $("eng-btn-windows").classList.toggle("active", eng === "windows");
     $("eng-btn-wsl2").classList.toggle("active", eng === "wsl2");
     $("enc-chunk").value = eng === "wsl2" ? "200" : "500";
+    if (opts.persist !== false) {
+      saveWorkbenchState();
+    }
   }
 
   function engineLabel(engine) {
@@ -355,10 +557,12 @@
           `<option value="${escapeHtml(m.name)}">${escapeHtml(m.name)} (${escapeHtml(m.task_type)} · ${escapeHtml(engineLabel(m.engine))})</option>`
       )
       .join("");
-    if (models.some((m) => m.name === prev)) {
-      sel.value = prev;
+    const targetModel = prev || state.savedPredModel;
+    if (targetModel && models.some((m) => m.name === targetModel)) {
+      sel.value = targetModel;
     }
     state.domSigs.modelsDropdown = sig;
+    state.savedPredModel = null;
   }
 
   $("btn-unload-vram").addEventListener("click", async () => {
@@ -484,57 +688,134 @@
     state.inspectTimer = setTimeout(runInspect, 450);
   });
 
+  function attachSmilesFileImport({
+    fileInputId,
+    mapperId,
+    infoId,
+    smilesColId,
+    nameColId,
+    textareaId,
+    infoKey,
+    alwaysShowMapper = false,
+    onApplied = null,
+  }) {
+    const fileInput = $(fileInputId);
+    const mapper = $(mapperId);
+    const infoEl = $(infoId);
+    const smilesSel = $(smilesColId);
+    const nameSel = $(nameColId);
+    const textarea = $(textareaId);
+    if (!fileInput || !mapper || !smilesSel || !nameSel || !textarea) {
+      return { reset() {} };
+    }
+
+    const ctx = { data: null, fileName: "", appliedCount: 0 };
+
+    function renderInfo() {
+      if (!ctx.data || !infoEl) return;
+      if (infoKey === "encode.csv_loaded") {
+        infoEl.textContent = t("encode.csv_loaded", { name: ctx.fileName, rows: ctx.data.row_count });
+      } else {
+        infoEl.textContent = t(infoKey, { name: ctx.fileName, n: ctx.appliedCount });
+      }
+      const autoOpt = nameSel.querySelector('option[value=""]');
+      if (autoOpt) autoOpt.textContent = t("encode.auto_number");
+    }
+
+    function applyColumns(notify = false) {
+      if (!ctx.data) return;
+      const sCol = smilesSel.value;
+      const nCol = nameSel.value;
+      const lines = ctx.data.rows
+        .map((r, i) => {
+          const smi = String(r[sCol] ?? "").trim();
+          if (!smi) return null;
+          const nm = nCol && r[nCol] ? String(r[nCol]).trim() : `Mol_${i + 1}`;
+          return `${nm},${smi}`;
+        })
+        .filter(Boolean);
+      ctx.appliedCount = lines.length;
+      textarea.value = lines.join("\n");
+      renderInfo();
+      if (typeof onApplied === "function") onApplied(lines.length, ctx.data);
+      saveWorkbenchState();
+      if (notify) {
+        showToast(t("encode.toast_imported", { n: lines.length }));
+      }
+    }
+
+    fileInput.addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const fd = new FormData();
+      fd.append("file", file);
+      try {
+        const data = await apiJson("/api/parse-csv", { method: "POST", body: fd });
+        ctx.data = data;
+        ctx.fileName = file.name;
+        smilesSel.innerHTML = data.columns
+          .map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`)
+          .join("");
+        smilesSel.value = data.smiles_col;
+        const nameOpts = [`<option value="">${escapeHtml(t("encode.auto_number"))}</option>`].concat(
+          data.columns.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`)
+        );
+        nameSel.innerHTML = nameOpts.join("");
+        const guessName = data.columns.find((c) => /name|id|compound|mol/i.test(c) && c !== data.smiles_col) || "";
+        nameSel.value = guessName;
+        if (alwaysShowMapper || data.columns.length > 1) {
+          mapper.classList.remove("hidden");
+        } else {
+          mapper.classList.add("hidden");
+        }
+        applyColumns(true);
+      } catch (err) {
+        showToast(err.message, "error");
+      } finally {
+        e.target.value = "";
+      }
+    });
+
+    smilesSel.addEventListener("change", () => applyColumns(false));
+    nameSel.addEventListener("change", () => applyColumns(false));
+
+    state.smilesImporters.push({ rerender: renderInfo });
+
+    return {
+      reset() {
+        ctx.data = null;
+        ctx.fileName = "";
+        ctx.appliedCount = 0;
+        mapper.classList.add("hidden");
+        if (infoEl) infoEl.textContent = "";
+      },
+    };
+  }
+
+  const encodeImporter = attachSmilesFileImport({
+    fileInputId: "encode-file-input",
+    mapperId: "encode-csv-mapper",
+    infoId: "encode-csv-info",
+    smilesColId: "encode-csv-smiles-col",
+    nameColId: "encode-csv-name-col",
+    textareaId: "encode-smiles-input",
+    infoKey: "encode.csv_loaded",
+    alwaysShowMapper: true,
+    onApplied: (_count, data) => {
+      state.encodeCsvData = data;
+      runInspect();
+    },
+  });
+
   $("btn-load-encode-preset").addEventListener("click", () => {
     if (!state.presets) return;
     const key = $("encode-preset-select").value;
     const preset = state.presets.encode_presets[key];
     if (!preset) return;
     $("encode-smiles-input").value = preset.items.map((x) => `${x.name},${x.smiles}`).join("\n");
-    $("encode-csv-mapper").classList.add("hidden");
+    encodeImporter.reset();
     runInspect();
-  });
-
-  $("encode-file-input").addEventListener("change", async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const fd = new FormData();
-    fd.append("file", file);
-    try {
-      const data = await apiJson("/api/parse-csv", { method: "POST", body: fd });
-      state.encodeCsvData = data;
-      state.lastEncodeCsvInfo = { fileName: file.name, rowCount: data.row_count };
-      $("encode-csv-info").textContent = t("encode.csv_loaded", { name: file.name, rows: data.row_count });
-      $("encode-csv-smiles-col").innerHTML = data.columns.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
-      $("encode-csv-smiles-col").value = data.smiles_col;
-      const nameOpts = [`<option value="">${escapeHtml(t("encode.auto_number"))}</option>`].concat(
-        data.columns.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`)
-      );
-      $("encode-csv-name-col").innerHTML = nameOpts.join("");
-      const guessName = data.columns.find((c) => /name|id|compound|mol/i.test(c) && c !== data.smiles_col) || "";
-      $("encode-csv-name-col").value = guessName;
-      $("encode-csv-mapper").classList.remove("hidden");
-    } catch (err) {
-      showToast(err.message, "error");
-    } finally {
-      e.target.value = "";
-    }
-  });
-
-  $("btn-apply-encode-csv").addEventListener("click", () => {
-    if (!state.encodeCsvData) return;
-    const sCol = $("encode-csv-smiles-col").value;
-    const nCol = $("encode-csv-name-col").value;
-    const lines = state.encodeCsvData.rows
-      .map((r, i) => {
-        const smi = (r[sCol] || "").trim();
-        if (!smi) return null;
-        const nm = nCol && r[nCol] ? String(r[nCol]).trim() : `Mol_${i + 1}`;
-        return `${nm},${smi}`;
-      })
-      .filter(Boolean);
-    $("encode-smiles-input").value = lines.join("\n");
-    runInspect();
-    showToast(t("encode.toast_imported", { n: lines.length }));
+    saveWorkbenchState();
   });
 
   $("btn-run-encode").addEventListener("click", async () => {
@@ -729,9 +1010,94 @@
   // Tab 2: Train & Predict
   // ---------------------------------------------------------------------------
 
+  function renderTrainDatasetStatus() {
+    const statusEl = $("train-dataset-status");
+    const info = state.lastTrainDatasetInfo;
+    if (!statusEl || !info) return;
+    statusEl.classList.remove("status-warn");
+    if (info.mode === "esol") {
+      statusEl.textContent = t("train.esol_loaded", { n: info.count });
+    } else if (info.mode === "csv_loaded") {
+      statusEl.textContent = t("train.csv_loaded", { name: info.fileName, rows: info.rowCount });
+    } else if (info.mode === "ready") {
+      if (info.skipped > 0) {
+        statusEl.textContent = t("train.data_ready_skipped", {
+          n: info.count,
+          skipped: info.skipped,
+          sCol: info.sCol,
+          tCol: info.tCol,
+        });
+        statusEl.classList.add("status-warn");
+      } else {
+        statusEl.textContent = t("train.data_ready", { n: info.count, sCol: info.sCol, tCol: info.tCol });
+      }
+    }
+  }
+
+  function rebuildTrainDataset({ autoDetectTask = false, notify = false } = {}) {
+    if (!state.trainCsvData) return;
+    const sCol = $("train-smiles-col").value;
+    const tCol = $("train-target-col").value;
+    const autodetectEl = $("tr-task-autodetect");
+    let autoSwitched = false;
+
+    if (autoDetectTask) {
+      let hasNonNumeric = false;
+      for (let i = 0; i < state.trainCsvData.rows.length; i++) {
+        const r = state.trainCsvData.rows[i];
+        const smi = String(r[sCol] ?? "").trim();
+        const rawY = String(r[tCol] ?? "").trim();
+        if (!smi || rawY === "") continue;
+        if (!Number.isFinite(Number(rawY))) {
+          hasNonNumeric = true;
+          break;
+        }
+      }
+      if (hasNonNumeric) {
+        $("tr-task-type").value = "classification";
+        if (autodetectEl) autodetectEl.classList.remove("hidden");
+        autoSwitched = true;
+        showToast(t("train.toast_autodetect_clf", { col: tCol }));
+      } else if (autodetectEl) {
+        autodetectEl.classList.add("hidden");
+      }
+    }
+
+    const smiles = [];
+    const y = [];
+    let skipped = 0;
+    const isReg = $("tr-task-type").value === "regression";
+    state.trainCsvData.rows.forEach((r) => {
+      const smi = String(r[sCol] ?? "").trim();
+      const rawY = String(r[tCol] ?? "").trim();
+      if (!smi || rawY === "") return;
+      if (isReg) {
+        const num = Number(rawY);
+        if (!Number.isFinite(num)) {
+          skipped += 1;
+          return;
+        }
+        smiles.push(smi);
+        y.push(num);
+      } else {
+        smiles.push(smi);
+        y.push(rawY);
+      }
+    });
+
+    state.trainDataset = { smiles, y, names: smiles.map((_, i) => `Row_${i + 1}`) };
+    state.lastTrainDatasetInfo = { mode: "ready", count: smiles.length, skipped, sCol, tCol };
+    renderTrainDatasetStatus();
+    saveWorkbenchState();
+    if (notify && !autoSwitched) {
+      showToast(t("train.data_ready_toast", { n: smiles.length }));
+    }
+  }
+
   $("btn-load-esol-demo").addEventListener("click", () => {
     if (!state.presets) return;
     const rows = state.presets.train_demo_esol;
+    state.trainCsvData = null;
     state.trainDataset = {
       smiles: rows.map((r) => r.smiles),
       y: rows.map((r) => r.logS),
@@ -741,8 +1107,11 @@
     $("tr-model-name").value = "esol_solubility_model";
     $("tr-cv").value = "5";
     $("train-csv-mapper").classList.add("hidden");
+    const autodetectEl = $("tr-task-autodetect");
+    if (autodetectEl) autodetectEl.classList.add("hidden");
     state.lastTrainDatasetInfo = { mode: "esol", count: rows.length };
-    $("train-dataset-status").textContent = t("train.esol_loaded", { n: rows.length });
+    renderTrainDatasetStatus();
+    saveWorkbenchState();
     showToast(t("train.esol_toast"));
   });
 
@@ -761,8 +1130,7 @@
         $("train-target-col").value = data.target_candidates[0];
       }
       $("train-csv-mapper").classList.remove("hidden");
-      state.lastTrainDatasetInfo = { mode: "csv_loaded", fileName: file.name, rowCount: data.row_count };
-      $("train-dataset-status").textContent = t("train.csv_loaded", { name: file.name, rows: data.row_count });
+      rebuildTrainDataset({ autoDetectTask: true, notify: true });
     } catch (err) {
       showToast(err.message, "error");
     } finally {
@@ -770,31 +1138,13 @@
     }
   });
 
-  $("btn-apply-train-csv").addEventListener("click", () => {
-    if (!state.trainCsvData) return;
-    const sCol = $("train-smiles-col").value;
-    const tCol = $("train-target-col").value;
-    const smiles = [];
-    const y = [];
-    const isReg = $("tr-task-type").value === "regression";
-    state.trainCsvData.rows.forEach((r) => {
-      const smi = (r[sCol] || "").trim();
-      const rawY = (r[tCol] || "").trim();
-      if (!smi || rawY === "") return;
-      if (isReg) {
-        const num = Number(rawY);
-        if (!Number.isFinite(num)) return;
-        smiles.push(smi);
-        y.push(num);
-      } else {
-        smiles.push(smi);
-        y.push(rawY);
-      }
-    });
-    state.trainDataset = { smiles, y, names: smiles.map((_, i) => `Row_${i + 1}`) };
-    state.lastTrainDatasetInfo = { mode: "ready", count: smiles.length, sCol, tCol };
-    $("train-dataset-status").textContent = t("train.data_ready", { n: smiles.length, sCol, tCol });
-    showToast(t("train.data_ready_toast", { n: smiles.length }));
+  $("train-smiles-col").addEventListener("change", () => rebuildTrainDataset({ autoDetectTask: false, notify: false }));
+  $("train-target-col").addEventListener("change", () => rebuildTrainDataset({ autoDetectTask: true, notify: false }));
+  $("tr-task-type").addEventListener("change", () => {
+    const autodetectEl = $("tr-task-autodetect");
+    if (autodetectEl) autodetectEl.classList.add("hidden");
+    rebuildTrainDataset({ autoDetectTask: false, notify: false });
+    saveWorkbenchState();
   });
 
   $("btn-run-train").addEventListener("click", async () => {
@@ -973,9 +1323,31 @@
     }
   });
 
+  attachSmilesFileImport({
+    fileInputId: "pred-file-input",
+    mapperId: "pred-csv-mapper",
+    infoId: "pred-file-status",
+    smilesColId: "pred-csv-smiles-col",
+    nameColId: "pred-csv-name-col",
+    textareaId: "pred-smiles-input",
+    infoKey: "predict.file_loaded",
+    alwaysShowMapper: false,
+  });
+
   // ---------------------------------------------------------------------------
   // Tab 3: Scaffold Split
   // ---------------------------------------------------------------------------
+
+  const scaffoldImporter = attachSmilesFileImport({
+    fileInputId: "scaffold-file-input",
+    mapperId: "scaffold-csv-mapper",
+    infoId: "scaffold-file-status",
+    smilesColId: "scaffold-csv-smiles-col",
+    nameColId: "scaffold-csv-name-col",
+    textareaId: "scaffold-smiles-input",
+    infoKey: "scaffold.file_loaded",
+    alwaysShowMapper: false,
+  });
 
   function updateScaffoldParamLabel() {
     const isKfold = $("scaf-mode").value === "kfold";
@@ -985,17 +1357,9 @@
   $("scaf-mode").addEventListener("change", () => {
     const isKfold = $("scaf-mode").value === "kfold";
     updateScaffoldParamLabel();
-    if (isKfold) {
-      $("scaf-param").min = "2";
-      $("scaf-param").max = "20";
-      $("scaf-param").step = "1";
-      $("scaf-param").value = "4";
-    } else {
-      $("scaf-param").min = "0.1";
-      $("scaf-param").max = "0.8";
-      $("scaf-param").step = "0.05";
-      $("scaf-param").value = "0.25";
-    }
+    syncScaffoldParamBounds();
+    $("scaf-param").value = isKfold ? "4" : "0.25";
+    saveWorkbenchState();
   });
 
   $("btn-load-scaffold-preset").addEventListener("click", () => {
@@ -1003,6 +1367,8 @@
     $("scaffold-smiles-input").value = state.presets.scaffold_preset
       .map((x) => `${x.name},${x.smiles}`)
       .join("\n");
+    scaffoldImporter.reset();
+    saveWorkbenchState();
     showToast(t("scaffold.preset_toast"));
   });
 
@@ -2250,8 +2616,136 @@
     }
   }
 
+  // ---------------------------------------------------------------------------
+  // Keyboard Shortcuts & Help Popover
+  // ---------------------------------------------------------------------------
+
+  const WORKFLOW_TAB_IDS = [
+    "tab-btn-encode",
+    "tab-btn-search",
+    "tab-btn-cluster",
+    "tab-btn-train",
+    "tab-btn-scaffold",
+  ];
+
+  function setShortcutPopoverOpen(open) {
+    const pop = $("shortcut-popover");
+    const btn = $("btn-shortcuts-help");
+    if (!pop || !btn) return;
+    pop.classList.toggle("hidden", !open);
+    btn.setAttribute("aria-expanded", open ? "true" : "false");
+  }
+
+  function isTextInputTarget(el) {
+    if (!el) return false;
+    const tag = el.tagName;
+    return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || Boolean(el.isContentEditable);
+  }
+
+  function getActivePrimaryRunButton() {
+    const panel = document.querySelector(".tab-panel.active");
+    if (!panel) return null;
+    switch (panel.id) {
+      case "panel-encode":
+        return $("btn-run-encode");
+      case "panel-search":
+        return $("btn-run-search");
+      case "panel-cluster":
+        return $("btn-run-cluster");
+      case "panel-train": {
+        const predCard = $("card-predict");
+        if (predCard && document.activeElement && predCard.contains(document.activeElement)) {
+          return $("btn-run-predict");
+        }
+        return $("btn-run-train");
+      }
+      case "panel-scaffold":
+        return $("btn-run-scaffold");
+      case "panel-egmof":
+        return $("btn-run-egmof-gen");
+      default:
+        return null;
+    }
+  }
+
+  $("btn-shortcuts-help")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const pop = $("shortcut-popover");
+    if (!pop) return;
+    setShortcutPopoverOpen(pop.classList.contains("hidden"));
+  });
+
+  $("btn-close-shortcuts")?.addEventListener("click", () => {
+    setShortcutPopoverOpen(false);
+    $("btn-shortcuts-help")?.focus();
+  });
+
+  document.addEventListener("click", (e) => {
+    const pop = $("shortcut-popover");
+    const btn = $("btn-shortcuts-help");
+    if (!pop || pop.classList.contains("hidden")) return;
+    if (!pop.contains(e.target) && (!btn || !btn.contains(e.target))) {
+      setShortcutPopoverOpen(false);
+    }
+  });
+
+  document.addEventListener("keydown", (e) => {
+    // Ctrl+Enter / Cmd+Enter triggers the active panel's primary run action (even inside inputs)
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key === "Enter") {
+      const targetBtn = getActivePrimaryRunButton();
+      if (targetBtn && !targetBtn.disabled) {
+        e.preventDefault();
+        targetBtn.click();
+      }
+      return;
+    }
+
+    // Escape closes the shortcut popover if open
+    if (e.key === "Escape") {
+      const pop = $("shortcut-popover");
+      if (pop && !pop.classList.contains("hidden")) {
+        e.preventDefault();
+        setShortcutPopoverOpen(false);
+        $("btn-shortcuts-help")?.focus();
+      }
+      return;
+    }
+
+    // Ignore remaining shortcuts while focused inside form controls
+    if (isTextInputTarget(e.target)) return;
+
+    // Alt+1 through Alt+5 switches workflow tabs
+    if (e.altKey && !e.ctrlKey && !e.metaKey) {
+      let idx = -1;
+      if (/^[1-5]$/.test(e.key)) {
+        idx = Number(e.key) - 1;
+      } else if (/^Digit[1-5]$/.test(e.code)) {
+        idx = Number(e.code.slice(5)) - 1;
+      }
+      if (idx >= 0 && idx < WORKFLOW_TAB_IDS.length) {
+        e.preventDefault();
+        const tabId = WORKFLOW_TAB_IDS[idx];
+        activateTab(tabId);
+        if (tabId === "tab-btn-search" || tabId === "tab-btn-cluster") {
+          loadLibraries();
+        }
+        return;
+      }
+    }
+
+    // ? toggles the shortcut help popover
+    if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key === "?") {
+      const pop = $("shortcut-popover");
+      if (pop) {
+        e.preventDefault();
+        setShortcutPopoverOpen(pop.classList.contains("hidden"));
+      }
+    }
+  });
+
   function rerenderOnLangChange() {
     clearDomSignatures();
+    updateSessionStatusIndicator();
     if (state.lastSystem && state.lastSystemOk) {
       renderSystemTelemetry(state.lastSystem);
       renderSystemTab(state.lastSystem);
@@ -2259,14 +2753,7 @@
     } else if (state.lastSystemOk === false) {
       $("pill-vram").textContent = t("gpu.disconnected");
     }
-    if (state.lastEncodeCsvInfo) {
-      $("encode-csv-info").textContent = t("encode.csv_loaded", {
-        name: state.lastEncodeCsvInfo.fileName,
-        rows: state.lastEncodeCsvInfo.rowCount,
-      });
-      const autoOpt = $("encode-csv-name-col")?.querySelector('option[value=""]');
-      if (autoOpt) autoOpt.textContent = t("encode.auto_number");
-    }
+    state.smilesImporters.forEach((imp) => imp.rerender());
     if (state.lastInspect) {
       renderInspectResult(state.lastInspect);
     } else {
@@ -2277,14 +2764,7 @@
       renderEncodeResults(state.lastEncodeResult);
     }
     if (state.lastTrainDatasetInfo) {
-      const info = state.lastTrainDatasetInfo;
-      if (info.mode === "esol") {
-        $("train-dataset-status").textContent = t("train.esol_loaded", { n: info.count });
-      } else if (info.mode === "csv_loaded") {
-        $("train-dataset-status").textContent = t("train.csv_loaded", { name: info.fileName, rows: info.rowCount });
-      } else if (info.mode === "ready") {
-        $("train-dataset-status").textContent = t("train.data_ready", { n: info.count, sCol: info.sCol, tCol: info.tCol });
-      }
+      renderTrainDatasetStatus();
     }
     if (state.lastTrainResult) renderTrainResults(state.lastTrainResult);
     if (state.lastPredictResult) renderPredictResults(state.lastPredictResult);
@@ -2329,6 +2809,8 @@
   // ---------------------------------------------------------------------------
 
   async function init() {
+    restoreWorkbenchState();
+    wirePersistenceListeners();
     const activeNav = document.querySelector(".nav-item.active");
     if (activeNav && activeNav.id) {
       state.activeTab = activeNav.id;
@@ -2340,6 +2822,9 @@
     }
     updateScaffoldParamLabel();
     updateSearchMinScoreVal();
+    if ($("encode-smiles-input")?.value.trim()) {
+      runInspect();
+    }
     await refreshSystem(false);
     await refreshEgmofStatus();
     if (!document.hidden && !state.shuttingDown) {

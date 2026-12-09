@@ -241,34 +241,28 @@ def compute_stats(records: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+_compute_stats = compute_stats
+
+
+def stats(jobs_dir: Path) -> dict[str, Any]:
+    """Counts by kind and status across the whole history."""
+    return compute_stats(list_records(jobs_dir, limit=DEFAULT_KEEP))
+
+
 def list_records_with_stats(
     jobs_dir: Path,
     limit: int = 50,
     kind: str | None = None,
     status: str | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Load history records once and return ``(filtered_records, stats)``."""
-    hist = history_dir(jobs_dir)
+    """Scan history once to return both filtered records and overall stats."""
     cap = max(int(limit), 0)
-    all_records: list[dict[str, Any]] = []
-    filtered: list[dict[str, Any]] = []
-    for path, st in _sorted_history_entries(hist):
-        data = _read_record_cached(path, st)
-        if data is None:
-            continue
-        if len(all_records) < DEFAULT_KEEP:
-            all_records.append(data)
-        if len(filtered) < cap:
-            if kind and data.get("kind") != kind:
-                continue
-            if status and data.get("status") != status:
-                continue
-            filtered.append(data)
-        elif len(all_records) >= DEFAULT_KEEP:
-            break
-    return filtered, compute_stats(all_records)
-
-
-def stats(jobs_dir: Path) -> dict[str, Any]:
-    """Counts by kind and status across the whole history."""
-    return compute_stats(list_records(jobs_dir, limit=DEFAULT_KEEP))
+    all_records = list_records(jobs_dir, limit=max(DEFAULT_KEEP, cap))
+    summary = compute_stats(all_records[:DEFAULT_KEEP])
+    filtered = [
+        rec
+        for rec in all_records
+        if (not kind or rec.get("kind") == kind)
+        and (not status or rec.get("status") == status)
+    ][:cap]
+    return filtered, summary

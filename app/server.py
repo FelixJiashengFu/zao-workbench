@@ -16,9 +16,8 @@ import threading
 import time
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
-import joblib
 import numpy as np
 import torch
 import zao as zao_pkg
@@ -54,6 +53,7 @@ from .egmof_bridge import (
 )
 from .jobqueue import FifoJobLock
 from .local_guard import LocalOnlyGuard
+from .model_io import load_verified_model, save_signed_model
 
 WORKSPACE_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -580,7 +580,7 @@ def list_recent_files(folder: Path, limit: int = 25) -> list[dict[str, Any]]:
     entries: list[tuple[str, os.stat_result]] = []
     try:
         for p in folder.iterdir():
-            if p.name.startswith("._") or p.name.endswith(".meta.json"):
+            if p.name.startswith("._") or p.name.endswith(".meta.json") or p.name.endswith(".sig"):
                 continue
             try:
                 if not p.is_file():
@@ -946,10 +946,13 @@ class PredictRequest(BaseModel):
     names: list[str] | None = None
 
 
+VALID_SCAFFOLD_TYPES = ("generic", "murcko")
+
+
 class ScaffoldRequest(BaseModel):
     smiles: list[str]
     names: list[str] | None = None
-    scaffold_type: str = "generic"
+    scaffold_type: Literal["generic", "murcko"] = "generic"
     split_mode: str = "kfold"
     n_splits: int = Field(default=5, ge=2, le=20)
     test_size: float = Field(default=0.2, gt=0.05, lt=0.95)
@@ -1461,7 +1464,7 @@ def start_train(req: TrainRequest):
                         torch.cuda.max_memory_allocated() / (1024 ** 2) if torch.cuda.is_available() else 0.0
                     )
 
-                    joblib.dump(est, model_path)
+                    save_signed_model(est, model_path)
                     cv_scores = {
                         name: round(float(learner.best_score_), 4)
                         for name, learner in zip(
@@ -1610,7 +1613,7 @@ def start_predict(req: PredictRequest):
                 else:
                     append_job_log(job_id, f"本机引擎开始预测，模型={model_stem}，分子数={len(req.smiles)}")
                     t0 = time.perf_counter()
-                    est = joblib.load(model_path)
+                    est = load_verified_model(model_path)
                     pred = est.predict(req.smiles)
                     elapsed = time.perf_counter() - t0
 
@@ -1701,6 +1704,11 @@ def cancel_job(job_id: str):
 def split_scaffolds(req: ScaffoldRequest):
     if not req.smiles:
         raise HTTPException(status_code=400, detail="请至少输入一个 SMILES")
+    if req.scaffold_type not in VALID_SCAFFOLD_TYPES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"不支持的骨架类型：{req.scaffold_type}（仅支持 generic 或 murcko）",
+        )
     names = req.names or [f"Mol_{i + 1}" for i in range(len(req.smiles))]
     if len(names) != len(req.smiles):
         names = [f"Mol_{i + 1}" for i in range(len(req.smiles))]
@@ -1748,7 +1756,10 @@ def split_scaffolds(req: ScaffoldRequest):
         top_scaffolds.append({"scaffold": scaf, "label": label, "count": cnt, "svg": svg})
 
     ts = time.strftime("%Y%m%d_%H%M%S")
-    out_csv = OUTPUTS_DIR / f"scaffold_{req.scaffold_type}_{ts}.csv"
+    safe_scaffold = safe_filename(req.scaffold_type, "generic")
+    out_csv = OUTPUTS_DIR / f"scaffold_{safe_scaffold}_{ts}.csv"
+    if not out_csv.resolve().is_relative_to(OUTPUTS_DIR.resolve()):
+        raise HTTPException(status_code=400, detail="非法输出路径")
     with out_csv.open("w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
         writer.writerow(["name", "smiles", "scaffold", "split"])
@@ -2084,10 +2095,12 @@ def get_queue():
 @app.get("/api/history")
 def get_history(limit: int = 50, kind: str | None = None, status: str | None = None):
     limit = max(1, min(int(limit), 300))
-    records, stats = job_history.list_records_with_stats(JOBS_DIR, limit=limit, kind=kind, status=status)
+    records, summary = job_history.list_records_with_stats(
+        JOBS_DIR, limit=limit, kind=kind, status=status
+    )
     return {
         "records": records,
-        "stats": stats,
+        "stats": summary,
     }
 
 
