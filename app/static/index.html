@@ -179,7 +179,9 @@
       <!-- Main Panels -->
       <main id="main-content" class="main-content" tabindex="-1">
         <!-- Global Banner -->
-        <div id="global-toast" class="toast hidden" role="status" aria-live="polite"></div>
+        <div id="global-toast" class="toast hidden"></div>
+        <div id="a11y-status-announcer" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+        <div id="a11y-alert-announcer" class="sr-only" role="alert" aria-live="assertive" aria-atomic="true"></div>
 
         <!-- TAB 1: Encode & Explore -->
         <section id="panel-encode" class="tab-panel active" role="tabpanel" aria-labelledby="tab-btn-encode" tabindex="-1">
@@ -202,8 +204,10 @@
                 <button type="button" class="btn btn-secondary btn-sm" id="btn-load-encode-preset" data-i18n="encode.load_preset">载入示例</button>
               </div>
               <div class="toolbar-group">
-                <label for="encode-file-input" class="btn btn-secondary btn-sm file-label" data-i18n="encode.import_file">导入 .csv / .smi 文件</label>
-                <input type="file" id="encode-file-input" accept=".csv,.smi,.txt" class="sr-only" />
+                <label for="encode-file-input" class="btn btn-secondary btn-sm file-label">
+                  <span data-i18n="encode.import_file">导入 .csv / .smi 文件</span>
+                  <input type="file" id="encode-file-input" accept=".csv,.smi,.txt" class="sr-only" />
+                </label>
               </div>
             </div>
 
@@ -253,7 +257,7 @@
           <div class="card">
             <div class="card-header-row">
               <h3 data-i18n="encode.preview_title">分子结构实时校验预览</h3>
-              <span class="muted-text" id="inspect-summary" data-i18n="encode.inspect_waiting">等待输入 SMILES…</span>
+              <span class="muted-text" id="inspect-summary" role="status" aria-live="polite" data-i18n="encode.inspect_waiting">等待输入 SMILES…</span>
             </div>
             <div id="inspect-grid" class="mol-grid">
               <div class="empty-state" data-i18n="encode.inspect_empty">在上方输入 SMILES 或点击「载入示例」，将自动渲染 2D 结构并校验分子量 (100~1000 Da)、原子数 (≤100) 与 MMFF94 力场兼容性。</div>
@@ -264,7 +268,7 @@
           <div id="encode-progress-card" class="card hidden">
             <div class="card-header-row">
               <h3 data-i18n="encode.log_title">编码执行日志</h3>
-              <span class="badge badge-running" id="encode-status-badge">运行中</span>
+              <span class="badge badge-running" id="encode-status-badge" role="status" aria-live="polite">运行中</span>
             </div>
             <pre id="encode-log-box" class="log-box"></pre>
           </div>
@@ -287,14 +291,14 @@
               <div class="card">
                 <div class="card-header-row">
                   <h3 data-i18n="encode.heatmap_title">表征余弦相似度热力图</h3>
-                  <span class="muted-text" id="cos-hover-info" data-i18n="encode.heatmap_hover">悬停格子查看数值</span>
+                  <span class="muted-text" id="cos-hover-info" aria-live="polite" aria-atomic="true" data-i18n="encode.heatmap_hover">悬停或聚焦格子查看数值</span>
                 </div>
                 <div id="cosine-svg-wrap" class="viz-wrap"></div>
               </div>
               <div class="card">
                 <div class="card-header-row">
                   <h3 data-i18n="encode.pca_title">2D PCA 化学空间投影</h3>
-                  <span class="muted-text" id="pca-hover-info" data-i18n="encode.pca_hover">悬停散点查看分子</span>
+                  <span class="muted-text" id="pca-hover-info" aria-live="polite" aria-atomic="true" data-i18n="encode.pca_hover">悬停或聚焦散点查看分子</span>
                 </div>
                 <div id="pca-svg-wrap" class="viz-wrap"></div>
               </div>
@@ -304,8 +308,9 @@
               <h3 data-i18n="encode.table_title">编码明细表</h3>
               <div class="table-wrap">
                 <table class="data-table">
+                  <caption class="sr-only" data-i18n="encode.table_caption">分子编码明细与向量范数表</caption>
                   <thead>
-                    <tr><th data-i18n="common.col_idx">#</th><th data-i18n="common.col_name">名称</th><th data-i18n="common.col_smiles">SMILES</th><th data-i18n="common.col_status">状态</th><th data-i18n="encode.col_norm">L2 范数</th><th data-i18n="encode.col_preview">前 4 维预览</th></tr>
+                    <tr><th scope="col" data-i18n="common.col_idx">#</th><th scope="col" data-i18n="common.col_name">名称</th><th scope="col" data-i18n="common.col_smiles">SMILES</th><th scope="col" data-i18n="common.col_status">状态</th><th scope="col" data-i18n="encode.col_norm">L2 范数</th><th scope="col" data-i18n="encode.col_preview">前 4 维预览</th></tr>
                   </thead>
                   <tbody id="encode-result-tbody"></tbody>
                 </table>
@@ -333,8 +338,10 @@
               </div>
 
               <div class="toolbar-row">
-                <label for="train-file-input" class="btn btn-secondary btn-sm file-label" data-i18n="train.import_csv">导入训练 CSV</label>
-                <input type="file" id="train-file-input" accept=".csv" class="sr-only" />
+                <label for="train-file-input" class="btn btn-secondary btn-sm file-label">
+                  <span data-i18n="train.import_csv">导入训练 CSV</span>
+                  <input type="file" id="train-file-input" accept=".csv" class="sr-only" />
+                </label>
                 <span class="muted-text" id="train-dataset-status" data-i18n="train.no_dataset">尚未载入数据集</span>
               </div>
 
@@ -395,7 +402,7 @@
               <div id="train-progress-wrap" class="hidden" style="margin-top: 12px;">
                 <div class="card-header-row">
                   <span class="field-label" data-i18n="train.log_label">训练日志</span>
-                  <span class="badge badge-running" id="train-status-badge">训练中</span>
+                  <span class="badge badge-running" id="train-status-badge" role="status" aria-live="polite">训练中</span>
                 </div>
                 <pre id="train-log-box" class="log-box"></pre>
               </div>
@@ -403,6 +410,9 @@
               <div id="train-results" class="hidden" style="margin-top: 14px;">
                 <div class="metrics-strip compact" id="train-metrics-strip"></div>
                 <div id="train-blocks-wrap" class="blocks-wrap"></div>
+                <div class="card-header-row" style="margin-top: 8px;">
+                  <span class="muted-text" id="parity-hover-info" aria-live="polite" aria-atomic="true" data-i18n="train.parity_hover">悬停或聚焦散点查看实测与预测值</span>
+                </div>
                 <div id="parity-svg-wrap" class="viz-wrap"></div>
               </div>
             </div>
@@ -422,8 +432,10 @@
               </div>
 
               <div class="toolbar-row">
-                <label for="pred-file-input" class="btn btn-secondary btn-sm file-label" data-i18n="predict.import_file">导入 .csv / .smi</label>
-                <input type="file" id="pred-file-input" accept=".csv,.smi,.txt" class="sr-only" />
+                <label for="pred-file-input" class="btn btn-secondary btn-sm file-label">
+                  <span data-i18n="predict.import_file">导入 .csv / .smi</span>
+                  <input type="file" id="pred-file-input" accept=".csv,.smi,.txt" class="sr-only" />
+                </label>
                 <span class="muted-text" id="pred-file-status"></span>
               </div>
 
@@ -453,7 +465,8 @@
               <div id="pred-results" class="hidden" style="margin-top: 12px;">
                 <div class="table-wrap">
                   <table class="data-table">
-                    <thead><tr><th data-i18n="common.col_idx">#</th><th data-i18n="common.col_name">名称</th><th data-i18n="common.col_smiles">SMILES</th><th data-i18n="predict.col_pred">预测结果</th></tr></thead>
+                    <caption class="sr-only" data-i18n="predict.table_caption">新分子性质预测结果表</caption>
+                    <thead><tr><th scope="col" data-i18n="common.col_idx">#</th><th scope="col" data-i18n="common.col_name">名称</th><th scope="col" data-i18n="common.col_smiles">SMILES</th><th scope="col" data-i18n="predict.col_pred">预测结果</th></tr></thead>
                     <tbody id="pred-result-tbody"></tbody>
                   </table>
                 </div>
@@ -476,8 +489,10 @@
             <div class="card-toolbar">
               <div class="toolbar-group">
                 <button type="button" class="btn btn-secondary btn-sm" id="btn-load-scaffold-preset" data-i18n="scaffold.load_preset">载入骨架对比示例 (12 分子)</button>
-                <label for="scaffold-file-input" class="btn btn-secondary btn-sm file-label" data-i18n="scaffold.import_file">导入 .csv / .smi</label>
-                <input type="file" id="scaffold-file-input" accept=".csv,.smi,.txt" class="sr-only" />
+                <label for="scaffold-file-input" class="btn btn-secondary btn-sm file-label">
+                  <span data-i18n="scaffold.import_file">导入 .csv / .smi</span>
+                  <input type="file" id="scaffold-file-input" accept=".csv,.smi,.txt" class="sr-only" />
+                </label>
                 <span class="muted-text" id="scaffold-file-status"></span>
               </div>
               <div class="toolbar-group">
@@ -531,7 +546,8 @@
               <h3 data-i18n="scaffold.table_title">逐分子划分结果</h3>
               <div class="table-wrap">
                 <table class="data-table">
-                  <thead><tr><th data-i18n="common.col_idx">#</th><th data-i18n="common.col_name">名称</th><th data-i18n="common.col_smiles">SMILES</th><th data-i18n="scaffold.col_scaffold">所属骨架</th><th data-i18n="scaffold.col_split">划分归属</th></tr></thead>
+                  <caption class="sr-only" data-i18n="scaffold.table_caption">逐分子骨架归属与数据集划分表</caption>
+                  <thead><tr><th scope="col" data-i18n="common.col_idx">#</th><th scope="col" data-i18n="common.col_name">名称</th><th scope="col" data-i18n="common.col_smiles">SMILES</th><th scope="col" data-i18n="scaffold.col_scaffold">所属骨架</th><th scope="col" data-i18n="scaffold.col_split">划分归属</th></tr></thead>
                   <tbody id="scaffold-result-tbody"></tbody>
                 </table>
               </div>
@@ -596,8 +612,10 @@
               <h3 data-i18n-html="egmof.card1_html">1. 条件生成 MOF（<code>egmof-rs</code> 子进程）或导入候选列表</h3>
               <div class="toolbar-group">
                 <button type="button" class="btn btn-secondary btn-sm" id="btn-load-egmof-demo" data-i18n="egmof.load_demo">载入 H₂ 储氢示例 MOF (12 个)</button>
-                <label for="egmof-file-input" class="btn btn-secondary btn-sm file-label" data-i18n="egmof.import_csv">导入 egmof-rs CSV / 列表</label>
-                <input type="file" id="egmof-file-input" accept=".csv,.txt" class="sr-only" />
+                <label for="egmof-file-input" class="btn btn-secondary btn-sm file-label">
+                  <span data-i18n="egmof.import_csv">导入 egmof-rs CSV / 列表</span>
+                  <input type="file" id="egmof-file-input" accept=".csv,.txt" class="sr-only" />
+                </label>
               </div>
             </div>
 
@@ -653,7 +671,7 @@
             <div id="egmof-gen-progress-wrap" class="hidden" style="margin-top: 12px;">
               <div class="card-header-row">
                 <span class="field-label" data-i18n="egmof.gen_log_title">egmof-rs 执行日志</span>
-                <span class="badge badge-running" id="egmof-gen-status-badge">运行中</span>
+                <span class="badge badge-running" id="egmof-gen-status-badge" role="status" aria-live="polite">运行中</span>
               </div>
               <pre id="egmof-gen-log-box" class="log-box"></pre>
             </div>
@@ -686,16 +704,17 @@
               </div>
               <div class="table-wrap" style="max-height: 240px;">
                 <table class="data-table">
+                  <caption class="sr-only" data-i18n="egmof.mof_table_caption">生成的 MOF 结构与预测性能表</caption>
                   <thead>
                     <tr>
-                      <th><input type="checkbox" id="egmof-select-all-mofs" checked title="全选/取消全选" data-i18n-title="egmof.select_all_title" /></th>
-                      <th data-i18n="common.col_idx">#</th>
-                      <th data-i18n="egmof.col_seq">MOF 序列</th>
-                      <th data-i18n="egmof.col_topo">拓扑</th>
-                      <th data-i18n="egmof.col_metals">金属 / 直接边</th>
-                      <th data-i18n="egmof.col_organics">有机配体</th>
-                      <th data-i18n="egmof.col_wmse">WMSE</th>
-                      <th data-i18n="egmof.col_pred">预测值</th>
+                      <th scope="col"><input type="checkbox" id="egmof-select-all-mofs" checked title="全选/取消全选" aria-label="全选/取消全选" data-i18n-title="egmof.select_all_title" data-i18n-aria-label="egmof.select_all_title" /></th>
+                      <th scope="col" data-i18n="common.col_idx">#</th>
+                      <th scope="col" data-i18n="egmof.col_seq">MOF 序列</th>
+                      <th scope="col" data-i18n="egmof.col_topo">拓扑</th>
+                      <th scope="col" data-i18n="egmof.col_metals">金属 / 直接边</th>
+                      <th scope="col" data-i18n="egmof.col_organics">有机配体</th>
+                      <th scope="col" data-i18n="egmof.col_wmse">WMSE</th>
+                      <th scope="col" data-i18n="egmof.col_pred">预测值</th>
                     </tr>
                   </thead>
                   <tbody id="egmof-mof-tbody"></tbody>
@@ -750,16 +769,17 @@
 
               <div class="table-wrap">
                 <table class="data-table">
+                  <caption class="sr-only" data-i18n="egmof.linker_table_caption">提取的有机配体与 ZAO 域校验结果表</caption>
                   <thead>
                     <tr>
-                      <th data-i18n="common.col_idx">#</th>
-                      <th data-i18n="egmof.col_linker_id">配体 ID</th>
-                      <th data-i18n="egmof.col_source_type">来源类型</th>
-                      <th data-i18n="egmof.col_cn">CN</th>
-                      <th data-i18n="egmof.col_caps">封端</th>
-                      <th data-i18n="egmof.col_capped_smiles">封端 SMILES</th>
-                      <th data-i18n="egmof.col_prov">关联 MOF / 最优 WMSE / 预测</th>
-                      <th data-i18n="egmof.col_zao_check">ZAO 域校验</th>
+                      <th scope="col" data-i18n="common.col_idx">#</th>
+                      <th scope="col" data-i18n="egmof.col_linker_id">配体 ID</th>
+                      <th scope="col" data-i18n="egmof.col_source_type">来源类型</th>
+                      <th scope="col" data-i18n="egmof.col_cn">CN</th>
+                      <th scope="col" data-i18n="egmof.col_caps">封端</th>
+                      <th scope="col" data-i18n="egmof.col_capped_smiles">封端 SMILES</th>
+                      <th scope="col" data-i18n="egmof.col_prov">关联 MOF / 最优 WMSE / 预测</th>
+                      <th scope="col" data-i18n="egmof.col_zao_check">ZAO 域校验</th>
                     </tr>
                   </thead>
                   <tbody id="egmof-linker-tbody"></tbody>
@@ -799,7 +819,15 @@
             <div class="control-grid" style="margin-top: 14px;">
               <div class="control-stack span-2" id="search-query-lib-wrap">
                 <label for="search-query-index" data-i18n="search.query_mol">查询分子</label>
+                <input id="search-query-filter" type="search" class="input-text input-sm" placeholder="按名称或 #序号 筛选分子…" data-i18n-placeholder="search.mol_filter_ph" aria-label="筛选库内分子" data-i18n-aria-label="search.mol_filter_aria" spellcheck="false" />
                 <select id="search-query-index" class="input-select"></select>
+                <div class="mol-pager" id="search-mol-pager">
+                  <span class="lib-meta" id="search-mol-summary"></span>
+                  <div class="mol-pager-btns">
+                    <button type="button" class="btn btn-secondary btn-sm" id="search-mol-prev" data-i18n="search.mol_prev" disabled>上一页</button>
+                    <button type="button" class="btn btn-secondary btn-sm" id="search-mol-next" data-i18n="search.mol_next" disabled>下一页</button>
+                  </div>
+                </div>
               </div>
               <div class="control-stack span-2 hidden" id="search-query-new-wrap">
                 <label for="search-query-smiles" data-i18n="search.query_smiles">查询 SMILES（使用本机引擎编码，约数秒）</label>
@@ -816,7 +844,7 @@
             </div>
 
             <div class="control-row" style="margin-top: 16px;">
-              <label class="switch-row" for="search-exclude-self" style="flex: 1; min-width: 260px;">
+              <label class="switch-row" for="search-exclude-self" style="flex: 1;">
                 <span class="switch-text"><span data-i18n="search.exclude_self">排除查询分子自身</span><small data-i18n="search.exclude_self_sub">库内查询时，不把自己算作第 1 名</small></span>
                 <input type="checkbox" id="search-exclude-self" checked />
                 <span class="switch" aria-hidden="true"></span>
@@ -828,7 +856,7 @@
           <div id="search-progress-card" class="card hidden">
             <div class="card-header-row">
               <h3 data-i18n="search.log_title">检索日志</h3>
-              <span class="badge badge-running" id="search-status-badge">运行中</span>
+              <span class="badge badge-running" id="search-status-badge" role="status" aria-live="polite">运行中</span>
             </div>
             <pre id="search-log-box" class="log-box"></pre>
           </div>
@@ -838,7 +866,7 @@
               <div class="card-header-row">
                 <h3 data-i18n="search.hits_title">查询与命中</h3>
                 <div class="control-row">
-                  <span class="muted-text" id="search-result-meta"></span>
+                  <span class="muted-text" id="search-result-meta" role="status" aria-live="polite"></span>
                   <a id="dl-search-csv" class="btn btn-secondary btn-sm hidden" download data-i18n="common.download_csv">下载 .csv</a>
                 </div>
               </div>
@@ -891,7 +919,7 @@
           <div id="cluster-progress-card" class="card hidden">
             <div class="card-header-row">
               <h3 data-i18n="cluster.log_title">聚类日志</h3>
-              <span class="badge badge-running" id="cluster-status-badge">运行中</span>
+              <span class="badge badge-running" id="cluster-status-badge" role="status" aria-live="polite">运行中</span>
             </div>
             <pre id="cluster-log-box" class="log-box"></pre>
           </div>
@@ -911,7 +939,7 @@
               <div class="card">
                 <div class="card-header-row">
                   <h3 data-i18n="cluster.pca_title">PCA 投影 · 按簇着色</h3>
-                  <span class="muted-text" id="cluster-hover-info" data-i18n="cluster.pca_hover">悬停散点查看分子；点击图例聚焦单簇</span>
+                  <span class="muted-text" id="cluster-hover-info" aria-live="polite" aria-atomic="true" data-i18n="cluster.pca_hover">悬停散点查看分子；点击图例聚焦单簇</span>
                 </div>
                 <div id="cluster-svg-wrap" class="viz-wrap"></div>
                 <div class="cluster-legend" id="cluster-legend"></div>
@@ -953,9 +981,12 @@
             </div>
             <div class="queue-board">
               <div class="queue-now" id="queue-now">
-                <span class="eyebrow" data-i18n="history.now_running">Now running</span>
-                <span class="qn-title" data-i18n="history.idle">空闲</span>
-                <span class="muted-text" data-i18n="history.now_idle_hint">提交编码、训练、预测或 EGMOF 任务后会在这里显示</span>
+                <div class="qn-status" id="queue-now-status" role="status" aria-live="polite" aria-atomic="true">
+                  <span class="eyebrow" data-i18n="history.now_running">Now running</span>
+                  <span class="qn-title" data-i18n="history.idle">空闲</span>
+                </div>
+                <span class="qn-time hidden" id="queue-now-time"></span>
+                <span class="muted-text" id="queue-now-meta" data-i18n="history.now_idle_hint">提交编码、训练、预测或 EGMOF 任务后会在这里显示</span>
               </div>
               <div class="queue-list" id="queue-list">
                 <div class="empty-state" data-i18n="history.queue_empty">没有排队中的任务</div>
@@ -994,7 +1025,7 @@
             </div>
             <div class="theory-search-box">
               <input id="theory-search" type="search" class="input-text" placeholder="搜索：玻尔兹曼 / 余弦 / DDIM / 骨架…" data-i18n-placeholder="theory.search_ph" aria-label="搜索原理章节" data-i18n-aria-label="theory.search_aria" />
-              <span class="muted-text" id="theory-match-count"></span>
+              <span class="muted-text" id="theory-match-count" role="status" aria-live="polite"></span>
             </div>
           </div>
 
@@ -1036,7 +1067,8 @@
               </div>
               <div class="table-wrap">
                 <table class="data-table">
-                  <thead><tr><th data-i18n="system.col_model_name">模型名</th><th data-i18n="system.col_model_type">类型</th><th data-i18n="system.col_model_engine">引擎</th><th data-i18n="system.col_model_metrics">指标</th><th data-i18n="system.col_model_action">操作</th></tr></thead>
+                  <caption class="sr-only" data-i18n="system.models_table_caption">本地已保存的预测模型列表</caption>
+                  <thead><tr><th scope="col" data-i18n="system.col_model_name">模型名</th><th scope="col" data-i18n="system.col_model_type">类型</th><th scope="col" data-i18n="system.col_model_engine">引擎</th><th scope="col" data-i18n="system.col_model_metrics">指标</th><th scope="col" data-i18n="system.col_model_action">操作</th></tr></thead>
                   <tbody id="sys-models-tbody"></tbody>
                 </table>
               </div>
@@ -1050,7 +1082,8 @@
             </div>
             <div class="table-wrap">
               <table class="data-table">
-                <thead><tr><th data-i18n="system.col_file_name">文件名</th><th data-i18n="system.col_file_size">大小</th><th data-i18n="system.col_file_time">生成时间</th><th data-i18n="system.col_file_dl">下载</th></tr></thead>
+                <caption class="sr-only" data-i18n="system.outputs_table_caption">工作台最近生成的输出文件列表</caption>
+                <thead><tr><th scope="col" data-i18n="system.col_file_name">文件名</th><th scope="col" data-i18n="system.col_file_size">大小</th><th scope="col" data-i18n="system.col_file_time">生成时间</th><th scope="col" data-i18n="system.col_file_dl">下载</th></tr></thead>
                 <tbody id="sys-outputs-tbody"></tbody>
               </table>
             </div>
