@@ -66,7 +66,7 @@ def install_stubs() -> None:
     zao.__version__ = "0.0-test"
     zao.ZAOTransformer = ZAOTransformer
     zao.ZAORegressor = zao.ZAOClassifier = object
-    zao.scaffold_groups = lambda smiles: list(range(len(smiles)))
+    zao.scaffold_groups = lambda smiles, scaffold="generic": list(range(len(smiles)))
     predictors = types.ModuleType("zao.predictors")
     estimator = types.ModuleType("zao.predictors.estimator")
     estimator.default_features = lambda *a, **k: []
@@ -263,6 +263,67 @@ class LibraryApiTests(unittest.TestCase):
         empty = self.client.get(f"/api/libraries/{self.stem}/molecules", params={"q": "no-such-mol"}).json()
         self.assertEqual(empty["total"], 0)
         self.assertEqual(empty["molecules"], [])
+
+    def test_scaffold_accepts_valid_types_and_confines_output(self):
+        smiles = [s for _, s in LIBRARY[:6]]
+        names = [n for n, _ in LIBRARY[:6]]
+        outputs_root = self.server.OUTPUTS_DIR.resolve()
+        for scaffold_type in ("generic", "murcko"):
+            resp = self.client.post("/api/scaffold", json={
+                "smiles": smiles,
+                "names": names,
+                "scaffold_type": scaffold_type,
+                "split_mode": "kfold",
+                "n_splits": 3,
+            })
+            self.assertEqual(resp.status_code, 200, resp.text)
+            data = resp.json()
+            self.assertEqual(data["total_molecules"], len(smiles))
+            self.assertTrue(data["output_csv_name"].startswith(f"scaffold_{scaffold_type}_"))
+            self.assertTrue(data["output_csv_name"].endswith(".csv"))
+            out_path = (self.server.OUTPUTS_DIR / data["output_csv_name"]).resolve()
+            self.assertTrue(out_path.is_relative_to(outputs_root))
+            self.assertTrue(out_path.is_file())
+
+    def test_scaffold_rejects_invalid_scaffold_type(self):
+        smiles = [s for _, s in LIBRARY[:6]]
+        before_files = set(self.tmp.rglob("*"))
+        invalid_types = [
+            "../pwn",
+            "..\\pwn",
+            "a/b",
+            "generic/../evil",
+            "unknown",
+            "GENERIC",
+            " generic ",
+            "",
+        ]
+        for bad_type in invalid_types:
+            resp = self.client.post("/api/scaffold", json={
+                "smiles": smiles,
+                "scaffold_type": bad_type,
+                "split_mode": "kfold",
+                "n_splits": 3,
+            })
+            self.assertIn(resp.status_code, (400, 422), f"expected 400/422 for {bad_type!r}, got {resp.status_code}")
+        self.assertEqual(set(self.tmp.rglob("*")), before_files)
+
+    def test_scaffold_defensive_handler_rejects_invalid_type(self):
+        from fastapi import HTTPException
+
+        before_files = set(self.tmp.rglob("*"))
+        unvalidated = self.server.ScaffoldRequest.model_construct(
+            smiles=[s for _, s in LIBRARY[:6]],
+            names=None,
+            scaffold_type="../escape",
+            split_mode="kfold",
+            n_splits=3,
+            test_size=0.2,
+        )
+        with self.assertRaises(HTTPException) as ctx:
+            self.server.split_scaffolds(unvalidated)
+        self.assertEqual(ctx.exception.status_code, 400)
+        self.assertEqual(set(self.tmp.rglob("*")), before_files)
 
 
 class LibraryMoleculeFilterTests(unittest.TestCase):

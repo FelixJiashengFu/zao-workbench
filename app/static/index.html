@@ -62,9 +62,35 @@
             <svg class="icon-moon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"></path></svg>
             <svg class="icon-sun" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg>
           </button>
+          <button type="button" class="icon-btn shortcut-help-btn" id="btn-shortcuts-help" aria-label="键盘快捷键" data-i18n-aria-label="shortcuts.aria" aria-haspopup="dialog" aria-expanded="false" aria-controls="shortcut-popover" title="键盘快捷键 (?)" data-i18n-title="shortcuts.btn_title">?</button>
           <button type="button" class="btn btn-secondary btn-sm" id="btn-unload-vram" data-i18n="btn.unload_vram">释放显存</button>
           <button type="button" class="btn btn-danger-outline btn-sm" id="btn-shutdown" data-i18n="btn.shutdown">关闭服务</button>
         </div>
+      </div>
+
+      <div id="shortcut-popover" class="shortcut-popover glass hidden" role="dialog" aria-labelledby="shortcut-popover-title" aria-modal="false">
+        <div class="shortcut-popover-header">
+          <strong id="shortcut-popover-title" data-i18n="shortcuts.title">键盘快捷键</strong>
+          <button type="button" class="shortcut-close-btn" id="btn-close-shortcuts" aria-label="关闭快捷键说明" data-i18n-aria-label="shortcuts.close">&times;</button>
+        </div>
+        <ul class="shortcut-list">
+          <li>
+            <span data-i18n="shortcuts.run_active">运行当前面板主操作</span>
+            <span class="shortcut-keys"><kbd>Ctrl</kbd>+<kbd>Enter</kbd> / <kbd>⌘</kbd>+<kbd>Enter</kbd></span>
+          </li>
+          <li>
+            <span data-i18n="shortcuts.switch_tabs">切换工作流标签页</span>
+            <span class="shortcut-keys"><kbd>Alt</kbd>+<kbd>1</kbd>–<kbd>5</kbd></span>
+          </li>
+          <li>
+            <span data-i18n="shortcuts.toggle_help">打开 / 关闭此快捷键提示</span>
+            <span class="shortcut-keys"><kbd>?</kbd></span>
+          </li>
+          <li>
+            <span data-i18n="shortcuts.close_help">关闭快捷键提示</span>
+            <span class="shortcut-keys"><kbd>Esc</kbd></span>
+          </li>
+        </ul>
       </div>
     </header>
 
@@ -138,6 +164,13 @@
             <div class="note-title" data-i18n="sidebar.note_title">默认运行参数</div>
             <p data-i18n-html="sidebar.note_html">默认使用 <code>batch_size=16</code> 和 <code>n_jobs=4</code>。使用 WSL2 引擎时会先卸载本机驻留模型。</p>
           </div>
+          <div class="session-status" id="session-save-status" aria-live="polite">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+              <circle cx="12" cy="12" r="9"></circle>
+              <path d="M8.5 12.2l2.3 2.3 4.8-4.8"></path>
+            </svg>
+            <span id="session-save-text" data-i18n="session.saved">会话已自动保存</span>
+          </div>
           <button type="button" class="btn btn-secondary btn-full" id="btn-open-outputs" data-i18n="btn.open_outputs">打开输出文件夹</button>
         </div>
       </aside>
@@ -175,11 +208,14 @@
 
             <div id="encode-csv-mapper" class="csv-mapper hidden">
               <span id="encode-csv-info"></span>
-              <label for="encode-csv-smiles-col" data-i18n="encode.csv_smiles_col">SMILES 列</label>
-              <select id="encode-csv-smiles-col" class="input-select input-sm"></select>
-              <label for="encode-csv-name-col" data-i18n="encode.csv_name_col">名称列</label>
-              <select id="encode-csv-name-col" class="input-select input-sm"></select>
-              <button type="button" class="btn btn-primary btn-sm" id="btn-apply-encode-csv" data-i18n="encode.apply_cols">应用列</button>
+              <span class="csv-mapper-field">
+                <label for="encode-csv-smiles-col" data-i18n="encode.csv_smiles_col">SMILES 列</label>
+                <select id="encode-csv-smiles-col" class="input-select input-sm"></select>
+              </span>
+              <span class="csv-mapper-field">
+                <label for="encode-csv-name-col" data-i18n="encode.csv_name_col">名称列</label>
+                <select id="encode-csv-name-col" class="input-select input-sm"></select>
+              </span>
             </div>
 
             <label for="encode-smiles-input" class="field-label" data-i18n-html="encode.smiles_label_html">SMILES 列表（每行一个，支持 <code>名称,SMILES</code> 或 <code>SMILES 名称</code>）</label>
@@ -207,7 +243,7 @@
                 <input id="enc-prefix" type="text" value="zao_embeddings" class="input-text" />
               </div>
               <div class="param-action">
-                <button type="button" class="btn btn-primary" id="btn-run-encode" data-i18n="encode.run_btn">开始编码</button>
+                <button type="button" class="btn btn-primary" id="btn-run-encode"><span data-i18n="encode.run_btn">开始编码</span><kbd class="kbd-hint" aria-hidden="true">Ctrl+Enter</kbd></button>
               </div>
             </div>
           </div>
@@ -309,11 +345,14 @@
               </div>
 
               <div id="train-csv-mapper" class="csv-mapper hidden">
-                <label for="train-smiles-col" data-i18n="train.smiles_col">SMILES 列</label>
-                <select id="train-smiles-col" class="input-select input-sm"></select>
-                <label for="train-target-col" data-i18n="train.target_col">目标标签列 (y)</label>
-                <select id="train-target-col" class="input-select input-sm"></select>
-                <button type="button" class="btn btn-primary btn-sm" id="btn-apply-train-csv" data-i18n="train.confirm_cols">确认列</button>
+                <span class="csv-mapper-field">
+                  <label for="train-smiles-col" data-i18n="train.smiles_col">SMILES 列</label>
+                  <select id="train-smiles-col" class="input-select input-sm"></select>
+                </span>
+                <span class="csv-mapper-field">
+                  <label for="train-target-col" data-i18n="train.target_col">目标标签列 (y)</label>
+                  <select id="train-target-col" class="input-select input-sm"></select>
+                </span>
               </div>
 
               <div class="param-grid param-grid-2">
@@ -322,7 +361,10 @@
                   <input id="tr-model-name" type="text" value="esol_solubility_model" class="input-text" />
                 </div>
                 <div class="param-field">
-                  <label for="tr-task-type" data-i18n="train.task_type">任务类型</label>
+                  <div class="field-label-row">
+                    <label for="tr-task-type" data-i18n="train.task_type">任务类型</label>
+                    <span id="tr-task-autodetect" class="task-autodetect-hint hidden" data-i18n="train.autodetect_hint">已自动识别文本标签</span>
+                  </div>
                   <select id="tr-task-type" class="input-select">
                     <option value="regression" data-i18n="train.task_reg">回归 (ZAORegressor)</option>
                     <option value="classification" data-i18n="train.task_clf">分类 (ZAOClassifier)</option>
@@ -353,7 +395,7 @@
               </div>
 
               <div class="action-row">
-                <button type="button" class="btn btn-primary" id="btn-run-train" data-i18n="train.run_btn">开始训练模型</button>
+                <button type="button" class="btn btn-primary" id="btn-run-train"><span data-i18n="train.run_btn">开始训练模型</span><kbd class="kbd-hint" aria-hidden="true">Ctrl+Enter</kbd></button>
               </div>
 
               <div id="train-progress-wrap" class="hidden" style="margin-top: 12px;">
@@ -372,7 +414,7 @@
             </div>
 
             <!-- Right: Predict -->
-            <div class="card">
+            <div class="card" id="card-predict">
               <div class="card-header-row">
                 <h3 data-i18n="predict.card_title">2. 使用已保存模型预测新分子</h3>
                 <button type="button" class="btn btn-secondary btn-sm" id="btn-refresh-models" data-i18n="predict.refresh_models">刷新模型列表</button>
@@ -385,11 +427,28 @@
                 </select>
               </div>
 
+              <div class="toolbar-row">
+                <label for="pred-file-input" class="btn btn-secondary btn-sm file-label" data-i18n="predict.import_file">导入 .csv / .smi</label>
+                <input type="file" id="pred-file-input" accept=".csv,.smi,.txt" class="sr-only" />
+                <span class="muted-text" id="pred-file-status"></span>
+              </div>
+
+              <div id="pred-csv-mapper" class="csv-mapper hidden">
+                <span class="csv-mapper-field">
+                  <label for="pred-csv-smiles-col" data-i18n="encode.csv_smiles_col">SMILES 列</label>
+                  <select id="pred-csv-smiles-col" class="input-select input-sm"></select>
+                </span>
+                <span class="csv-mapper-field">
+                  <label for="pred-csv-name-col" data-i18n="encode.csv_name_col">名称列</label>
+                  <select id="pred-csv-name-col" class="input-select input-sm"></select>
+                </span>
+              </div>
+
               <label for="pred-smiles-input" class="field-label" data-i18n-html="predict.smiles_label_html">待预测 SMILES（每行一个，支持 <code>名称,SMILES</code>）</label>
               <textarea id="pred-smiles-input" class="code-textarea" rows="6" placeholder="Aspirin,CC(=O)Oc1ccccc1C(=O)O&#10;Naproxen,COc1ccc2cc(C(C)C(=O)O)ccc2c1"></textarea>
 
               <div class="action-row">
-                <button type="button" class="btn btn-primary" id="btn-run-predict" data-i18n="predict.run_btn">开始预测</button>
+                <button type="button" class="btn btn-primary" id="btn-run-predict"><span data-i18n="predict.run_btn">开始预测</span><kbd class="kbd-hint" aria-hidden="true">Ctrl+Enter</kbd></button>
                 <a id="dl-pred-csv" class="btn btn-secondary btn-sm hidden" download data-i18n="predict.dl_csv">下载预测 CSV</a>
               </div>
 
@@ -421,7 +480,12 @@
 
           <div class="card">
             <div class="card-toolbar">
-              <button type="button" class="btn btn-secondary btn-sm" id="btn-load-scaffold-preset" data-i18n="scaffold.load_preset">载入骨架对比示例 (12 分子)</button>
+              <div class="toolbar-group">
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-load-scaffold-preset" data-i18n="scaffold.load_preset">载入骨架对比示例 (12 分子)</button>
+                <label for="scaffold-file-input" class="btn btn-secondary btn-sm file-label" data-i18n="scaffold.import_file">导入 .csv / .smi</label>
+                <input type="file" id="scaffold-file-input" accept=".csv,.smi,.txt" class="sr-only" />
+                <span class="muted-text" id="scaffold-file-status"></span>
+              </div>
               <div class="toolbar-group">
                 <label for="scaf-type" data-i18n="scaffold.type_label">骨架定义</label>
                 <select id="scaf-type" class="input-select input-sm">
@@ -435,8 +499,19 @@
                 </select>
                 <label for="scaf-param" id="scaf-param-label">折数</label>
                 <input id="scaf-param" type="number" min="2" max="20" value="4" class="input-text input-xs" />
-                <button type="button" class="btn btn-primary btn-sm" id="btn-run-scaffold" data-i18n="scaffold.run_btn">执行划分</button>
+                <button type="button" class="btn btn-primary btn-sm" id="btn-run-scaffold"><span data-i18n="scaffold.run_btn">执行划分</span><kbd class="kbd-hint" aria-hidden="true">Ctrl+Enter</kbd></button>
               </div>
+            </div>
+
+            <div id="scaffold-csv-mapper" class="csv-mapper hidden">
+              <span class="csv-mapper-field">
+                <label for="scaffold-csv-smiles-col" data-i18n="encode.csv_smiles_col">SMILES 列</label>
+                <select id="scaffold-csv-smiles-col" class="input-select input-sm"></select>
+              </span>
+              <span class="csv-mapper-field">
+                <label for="scaffold-csv-name-col" data-i18n="encode.csv_name_col">名称列</label>
+                <select id="scaffold-csv-name-col" class="input-select input-sm"></select>
+              </span>
             </div>
 
             <label for="scaffold-smiles-input" class="field-label" data-i18n-html="scaffold.smiles_label_html">SMILES 列表（每行一个，支持 <code>名称,SMILES</code>）</label>
