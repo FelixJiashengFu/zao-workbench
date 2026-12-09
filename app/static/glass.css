@@ -663,6 +663,31 @@ html[data-lang="en"] .lang-toggle [data-opt="en"] {
   border-color: var(--glass-border);
 }
 
+.bridge-bar-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.bridge-bar-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex: none;
+}
+
+.segmented.segmented-sm {
+  margin-top: 2px;
+  padding: 2px;
+  width: fit-content;
+}
+
+.segmented.segmented-sm button {
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
 .muted-text {
   color: var(--text-muted);
 }
@@ -1233,6 +1258,42 @@ input[type="range"].slider::-moz-range-thumb {
   text-align: right;
 }
 
+.hit-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--glass-border);
+}
+
+.hit-card-action {
+  flex: 1;
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+  padding: 5px 6px;
+  border-radius: 8px;
+  cursor: pointer;
+  text-align: center;
+  transition: background 0.15s var(--ease), color 0.15s var(--ease), border-color 0.15s var(--ease);
+}
+
+.hit-card-action:hover {
+  background: var(--glass-hover);
+  border-color: var(--glass-border);
+  color: var(--text-primary);
+}
+
+.hit-card-action:active {
+  transform: scale(0.97);
+}
+
 .cluster-legend {
   display: flex;
   flex-wrap: wrap;
@@ -1328,6 +1389,21 @@ input[type="range"].slider::-moz-range-thumb {
   display: block;
   height: 100%;
   border-radius: 4px;
+}
+
+.cluster-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.cluster-row-actions .hit-card-action {
+  flex: 0 0 auto;
+  padding: 3px 8px;
+  font-size: 11.5px;
+  border-color: var(--glass-border);
+  background: var(--glass-strong);
 }
 
 .scatter-svg circle {
@@ -1550,6 +1626,14 @@ input[type="range"].slider::-moz-range-thumb {
   flex-wrap: wrap;
   gap: 6px;
   margin-top: 10px;
+}
+
+.history-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
 }
 
 .history-err {

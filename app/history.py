@@ -19,7 +19,38 @@ from typing import Any
 
 HISTORY_DIRNAME = "history"
 DEFAULT_KEEP = 300
+MAX_INLINE_REPLAY_ROWS = 500
 JOB_ID_RE = re.compile(r"^[A-Za-z0-9_\-]{1,64}$")
+
+_BULK_REPLAY_KEYS = ("smiles", "names", "y", "mof_names")
+
+
+def compact_replay(replay: dict[str, Any]) -> dict[str, Any]:
+    """Keep replay payloads compact by capping inline molecule/MOF arrays.
+
+    Batches up to ``MAX_INLINE_REPLAY_ROWS`` are stored inline so History can
+    restore them immediately. Larger batches omit the inline sequences and
+    rely on ``source_csv`` (when available) plus ``truncated`` / ``total_rows``.
+    """
+    out: dict[str, Any] = {}
+    bulk_max = 0
+    for key in _BULK_REPLAY_KEYS:
+        val = replay.get(key)
+        if isinstance(val, list):
+            bulk_max = max(bulk_max, len(val))
+
+    truncated = bulk_max > MAX_INLINE_REPLAY_ROWS
+    for key, val in replay.items():
+        if val is None:
+            continue
+        if truncated and key in _BULK_REPLAY_KEYS and isinstance(val, list):
+            continue
+        out[key] = val
+
+    if truncated:
+        out["truncated"] = True
+        out["total_rows"] = bulk_max
+    return out
 
 KIND_LABELS = {
     "encode": "分子编码",
@@ -54,6 +85,7 @@ def build_record(
     params: dict[str, Any] | None = None,
     summary: dict[str, Any] | None = None,
     outputs: list[dict[str, str]] | None = None,
+    replay: dict[str, Any] | None = None,
     error: str | None = None,
     started_at: float | None = None,
     finished_at: float | None = None,
@@ -63,7 +95,7 @@ def build_record(
     duration = None
     if started_at is not None:
         duration = round(max(finished - started_at, 0.0), 2)
-    return {
+    rec: dict[str, Any] = {
         "job_id": job_id,
         "kind": kind,
         "kind_label": KIND_LABELS.get(kind, kind),
@@ -78,6 +110,9 @@ def build_record(
         "finished_text": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(finished)),
         "duration_sec": duration,
     }
+    if replay is not None:
+        rec["replay"] = compact_replay(replay)
+    return rec
 
 
 def save_record(jobs_dir: Path, record: dict[str, Any]) -> Path:

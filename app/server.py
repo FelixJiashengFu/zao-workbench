@@ -563,7 +563,11 @@ def summarize_result(kind: str, result: dict[str, Any] | None) -> tuple[dict[str
     elif kind == "predict":
         summary = {"预测分子": res.get("count"), "模型": res.get("model_name")}
     elif kind == "scaffold":
-        summary = {"分子数": res.get("total"), "骨架数": res.get("n_scaffolds"), "划分": res.get("mode")}
+        summary = {
+            "分子数": res.get("total") if res.get("total") is not None else res.get("total_molecules"),
+            "骨架数": res.get("n_scaffolds") if res.get("n_scaffolds") is not None else res.get("unique_scaffolds"),
+            "划分": res.get("mode") or res.get("split_mode"),
+        }
     elif kind == "search":
         summary = {
             "查询": res.get("query_label"),
@@ -593,6 +597,7 @@ def record_history(
     engine: str = "local",
     params: dict[str, Any] | None = None,
     result: dict[str, Any] | None = None,
+    replay: dict[str, Any] | None = None,
     error: str | None = None,
     started_at: float | None = None,
 ) -> None:
@@ -609,6 +614,7 @@ def record_history(
                 params=params or {},
                 summary=summary,
                 outputs=outputs,
+                replay=replay,
                 error=error,
                 started_at=started_at,
             ),
@@ -1163,6 +1169,17 @@ def start_encode(req: EncodeRequest):
 
                 _jobs[job_id]["result"] = res
                 _jobs[job_id]["status"] = "done"
+                encode_replay = {
+                    "engine": req.engine,
+                    "smiles": req.smiles,
+                    "names": names,
+                    "num_conformers": req.num_conformers,
+                    "batch_size": req.batch_size,
+                    "chunk_size": req.chunk_size,
+                    "n_jobs": req.n_jobs,
+                    "save_prefix": prefix,
+                    "source_csv": res.get("output_csv_name"),
+                }
                 record_history(
                     job_id,
                     "encode",
@@ -1176,6 +1193,7 @@ def start_encode(req: EncodeRequest):
                         "前缀": prefix,
                     },
                     result=res,
+                    replay=encode_replay,
                     started_at=started,
                 )
             except Exception as exc:
@@ -1188,6 +1206,16 @@ def start_encode(req: EncodeRequest):
                     "error",
                     engine=req.engine,
                     params={"分子数": len(req.smiles), "前缀": prefix},
+                    replay={
+                        "engine": req.engine,
+                        "smiles": req.smiles,
+                        "names": names,
+                        "num_conformers": req.num_conformers,
+                        "batch_size": req.batch_size,
+                        "chunk_size": req.chunk_size,
+                        "n_jobs": req.n_jobs,
+                        "save_prefix": prefix,
+                    },
                     error=str(exc),
                     started_at=started,
                 )
@@ -1352,6 +1380,23 @@ def start_train(req: TrainRequest):
                 meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
                 _jobs[job_id]["result"] = res
                 _jobs[job_id]["status"] = "done"
+                train_replay = {
+                    "engine": req.engine,
+                    "smiles": req.smiles,
+                    "y": req.y,
+                    "task_type": req.task_type,
+                    "model_name": model_stem,
+                    "n_trials": req.n_trials,
+                    "cv": req.cv,
+                    "scoring": req.scoring,
+                    "search_blocks": req.search_blocks,
+                    "use_zao": req.use_zao,
+                    "use_mordred": req.use_mordred,
+                    "num_conformers": req.num_conformers,
+                    "batch_size": req.batch_size,
+                    "chunk_size": req.chunk_size,
+                    "n_jobs": req.n_jobs,
+                }
                 record_history(
                     job_id,
                     "train",
@@ -1365,6 +1410,7 @@ def start_train(req: TrainRequest):
                         "cv": req.cv,
                     },
                     result={**res, "model_filename": model_path.name},
+                    replay=train_replay,
                     started_at=started,
                 )
             except Exception as exc:
@@ -1377,6 +1423,23 @@ def start_train(req: TrainRequest):
                     "error",
                     engine=req.engine,
                     params={"模型": model_stem, "任务": req.task_type, "样本数": len(req.smiles)},
+                    replay={
+                        "engine": req.engine,
+                        "smiles": req.smiles,
+                        "y": req.y,
+                        "task_type": req.task_type,
+                        "model_name": model_stem,
+                        "n_trials": req.n_trials,
+                        "cv": req.cv,
+                        "scoring": req.scoring,
+                        "search_blocks": req.search_blocks,
+                        "use_zao": req.use_zao,
+                        "use_mordred": req.use_mordred,
+                        "num_conformers": req.num_conformers,
+                        "batch_size": req.batch_size,
+                        "chunk_size": req.chunk_size,
+                        "n_jobs": req.n_jobs,
+                    },
                     error=str(exc),
                     started_at=started,
                 )
@@ -1478,6 +1541,12 @@ def start_predict(req: PredictRequest):
                     engine=engine,
                     params={"模型": model_stem, "分子数": len(req.smiles)},
                     result={**res, "count": len(req.smiles), "model_name": model_stem},
+                    replay={
+                        "model_name": model_stem,
+                        "smiles": req.smiles,
+                        "names": names,
+                        "source_csv": res.get("output_csv_name"),
+                    },
                     started_at=started,
                 )
             except Exception as exc:
@@ -1490,6 +1559,11 @@ def start_predict(req: PredictRequest):
                     "error",
                     engine=engine,
                     params={"模型": model_stem, "分子数": len(req.smiles)},
+                    replay={
+                        "model_name": model_stem,
+                        "smiles": req.smiles,
+                        "names": names,
+                    },
                     error=str(exc),
                     started_at=started,
                 )
@@ -1528,6 +1602,7 @@ def cancel_job(job_id: str):
 
 @app.post("/api/scaffold")
 def split_scaffolds(req: ScaffoldRequest):
+    started = time.time()
     if not req.smiles:
         raise HTTPException(status_code=400, detail="请至少输入一个 SMILES")
     names = req.names or [f"Mol_{i + 1}" for i in range(len(req.smiles))]
@@ -1585,7 +1660,7 @@ def split_scaffolds(req: ScaffoldRequest):
             writer.writerow([nm, smi, str(scaf), split_val])
 
     max_cluster_pct = round(100.0 * sorted_scaffolds[0][1] / len(req.smiles), 1)
-    return {
+    res = {
         "total_molecules": len(req.smiles),
         "unique_scaffolds": n_unique,
         "max_cluster_count": sorted_scaffolds[0][1],
@@ -1603,6 +1678,36 @@ def split_scaffolds(req: ScaffoldRequest):
             for i in range(len(req.smiles))
         ],
     }
+    job_id = uuid.uuid4().hex[:10]
+    record_history(
+        job_id,
+        "scaffold",
+        "done",
+        engine="local",
+        params={
+            "分子数": len(req.smiles),
+            "骨架类型": req.scaffold_type,
+            "划分方式": req.split_mode,
+            "参数": req.n_splits if req.split_mode == "kfold" else req.test_size,
+        },
+        result={
+            "total": len(req.smiles),
+            "n_scaffolds": n_unique,
+            "mode": req.split_mode,
+            "output_csv_name": out_csv.name,
+        },
+        replay={
+            "smiles": req.smiles,
+            "names": names,
+            "scaffold_type": req.scaffold_type,
+            "split_mode": req.split_mode,
+            "n_splits": req.n_splits,
+            "test_size": req.test_size,
+            "source_csv": out_csv.name,
+        },
+        started_at=started,
+    )
+    return res
 
 
 # ---------------------------------------------------------------------------
@@ -1732,6 +1837,18 @@ def start_search(req: SearchRequest):
             "Top-K": req.top_k,
             "查询": "新分子" if needs_model else f"库内 #{req.query_index}",
         }
+        search_replay = {
+            "library": req.library,
+            "query_mode": "new" if needs_model else "library",
+            "query_smiles": req.query_smiles.strip() if needs_model else None,
+            "query_index": req.query_index if not needs_model else None,
+            "top_k": req.top_k,
+            "min_score": req.min_score,
+            "exclude_self": req.exclude_self,
+            "num_conformers": req.num_conformers,
+            "batch_size": req.batch_size,
+            "n_jobs": req.n_jobs,
+        }
         try:
             if ticket is not None:
                 with _job_lock(ticket):
@@ -1742,12 +1859,12 @@ def start_search(req: SearchRequest):
                 res = run()
             _jobs[job_id]["result"] = res
             _jobs[job_id]["status"] = "done"
-            record_history(job_id, "search", "done", params=params, result=res, started_at=started)
+            record_history(job_id, "search", "done", params=params, result=res, replay=search_replay, started_at=started)
         except Exception as exc:
             append_job_log(job_id, f"检索失败：{exc}")
             _jobs[job_id]["error"] = str(exc)
             _jobs[job_id]["status"] = "error"
-            record_history(job_id, "search", "error", params=params, error=str(exc), started_at=started)
+            record_history(job_id, "search", "error", params=params, replay=search_replay, error=str(exc), started_at=started)
 
     threading.Thread(target=worker, daemon=True).start()
     return {"job_id": job_id}
@@ -1780,6 +1897,14 @@ def start_cluster(req: ClusterRequest):
         # not take the model queue and stays usable while an encode job runs.
         started = time.time()
         params = {"库": req.library, "k": req.k, "挑选": req.pick_count, "seed": req.seed}
+        cluster_replay = {
+            "library": req.library,
+            "k": req.k,
+            "pick_count": req.pick_count,
+            "seed": req.seed,
+            "max_molecules": req.max_molecules,
+            "n_init": req.n_init,
+        }
         _jobs[job_id]["status"] = "running"
         try:
             unit = entry["unit"]
@@ -1883,12 +2008,12 @@ def start_cluster(req: ClusterRequest):
             append_job_log(job_id, f"聚类完成：{len(clusters)} 个非空簇，轮廓系数 {sil_text}")
             _jobs[job_id]["result"] = res
             _jobs[job_id]["status"] = "done"
-            record_history(job_id, "cluster", "done", params=params, result=res, started_at=started)
+            record_history(job_id, "cluster", "done", params=params, result=res, replay=cluster_replay, started_at=started)
         except Exception as exc:
             append_job_log(job_id, f"聚类失败：{exc}")
             _jobs[job_id]["error"] = str(exc)
             _jobs[job_id]["status"] = "error"
-            record_history(job_id, "cluster", "error", params=params, error=str(exc), started_at=started)
+            record_history(job_id, "cluster", "error", params=params, replay=cluster_replay, error=str(exc), started_at=started)
 
     threading.Thread(target=worker, daemon=True).start()
     return {"job_id": job_id}
@@ -2152,6 +2277,21 @@ def egmof_start_generate(req: EgmofGenerateRequest):
                     **extracted,
                 }
                 _jobs[job_id]["status"] = "done"
+                egmof_gen_replay = {
+                    "target": req.target,
+                    "num_samples": req.num_samples,
+                    "sampler": req.sampler,
+                    "steps": req.steps,
+                    "topk": req.topk,
+                    "temperature": req.temperature,
+                    "max_len": req.max_len,
+                    "wmse_target": req.wmse_target,
+                    "device": req.device,
+                    "seed": req.seed,
+                    "capping_mode": req.capping_mode,
+                    "deduplicate": req.deduplicate,
+                    "timeout_sec": req.timeout_sec,
+                }
                 record_history(
                     job_id,
                     "egmof_generate",
@@ -2164,6 +2304,7 @@ def egmof_start_generate(req: EgmofGenerateRequest):
                         "通过 ZAO 校验": extracted["summary"]["zao_eligible_count"],
                         "output_csv_name": linkers_csv_name,
                     },
+                    replay=egmof_gen_replay,
                     started_at=started,
                 )
             except ProcessCancelled as exc:
@@ -2175,6 +2316,21 @@ def egmof_start_generate(req: EgmofGenerateRequest):
                     "cancelled",
                     engine=req.device,
                     params={"target": req.target, "样本数": req.num_samples},
+                    replay={
+                        "target": req.target,
+                        "num_samples": req.num_samples,
+                        "sampler": req.sampler,
+                        "steps": req.steps,
+                        "topk": req.topk,
+                        "temperature": req.temperature,
+                        "max_len": req.max_len,
+                        "wmse_target": req.wmse_target,
+                        "device": req.device,
+                        "seed": req.seed,
+                        "capping_mode": req.capping_mode,
+                        "deduplicate": req.deduplicate,
+                        "timeout_sec": req.timeout_sec,
+                    },
                     error=str(exc),
                     started_at=started,
                 )
@@ -2188,6 +2344,21 @@ def egmof_start_generate(req: EgmofGenerateRequest):
                     "error",
                     engine=req.device,
                     params={"target": req.target, "样本数": req.num_samples},
+                    replay={
+                        "target": req.target,
+                        "num_samples": req.num_samples,
+                        "sampler": req.sampler,
+                        "steps": req.steps,
+                        "topk": req.topk,
+                        "temperature": req.temperature,
+                        "max_len": req.max_len,
+                        "wmse_target": req.wmse_target,
+                        "device": req.device,
+                        "seed": req.seed,
+                        "capping_mode": req.capping_mode,
+                        "deduplicate": req.deduplicate,
+                        "timeout_sec": req.timeout_sec,
+                    },
                     error=str(exc),
                     started_at=started,
                 )
@@ -2244,6 +2415,11 @@ def egmof_build_cif(req: EgmofBuildCifRequest):
                 )
                 _jobs[job_id]["result"] = res
                 _jobs[job_id]["status"] = "done"
+                egmof_cif_replay = {
+                    "mof_names": req.mof_names,
+                    "opt_engine": req.opt_engine,
+                    "timeout_sec": req.timeout_sec,
+                }
                 record_history(
                     job_id,
                     "egmof_cif",
@@ -2254,6 +2430,7 @@ def egmof_build_cif(req: EgmofBuildCifRequest):
                         "成功": f"{res['success_count']} / {res['requested_count']}",
                         "output_csv_name": res.get("zip_filename"),
                     },
+                    replay=egmof_cif_replay,
                     started_at=started,
                 )
             except ProcessCancelled as exc:
@@ -2265,6 +2442,11 @@ def egmof_build_cif(req: EgmofBuildCifRequest):
                     "cancelled",
                     engine=req.opt_engine,
                     params={"MOF 数": len(req.mof_names)},
+                    replay={
+                        "mof_names": req.mof_names,
+                        "opt_engine": req.opt_engine,
+                        "timeout_sec": req.timeout_sec,
+                    },
                     error=str(exc),
                     started_at=started,
                 )
@@ -2278,6 +2460,11 @@ def egmof_build_cif(req: EgmofBuildCifRequest):
                     "error",
                     engine=req.opt_engine,
                     params={"MOF 数": len(req.mof_names)},
+                    replay={
+                        "mof_names": req.mof_names,
+                        "opt_engine": req.opt_engine,
+                        "timeout_sec": req.timeout_sec,
+                    },
                     error=str(exc),
                     started_at=started,
                 )

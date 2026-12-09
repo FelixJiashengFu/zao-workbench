@@ -173,6 +173,67 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(history.list_records(self.jobs), [])
         self.assertTrue(appledouble.is_file())
 
+    def test_replay_inline_and_legacy_omission(self):
+        legacy = self._save("legacy1", kind="encode", params={"分子数": 2})
+        self.assertNotIn("replay", legacy)
+        loaded_legacy = history.load_record(self.jobs, "legacy1")
+        self.assertNotIn("replay", loaded_legacy)
+
+        smiles = ["CCO", "c1ccccc1"]
+        names = ["Ethanol", "Benzene"]
+        rec = self._save(
+            "rep1",
+            kind="encode",
+            replay={
+                "engine": "windows",
+                "smiles": smiles,
+                "names": names,
+                "num_conformers": 10,
+                "save_prefix": "demo",
+                "source_csv": "demo_20260101.csv",
+                "unused_none": None,
+            },
+        )
+        loaded = history.load_record(self.jobs, "rep1")
+        self.assertEqual(loaded["replay"]["smiles"], smiles)
+        self.assertEqual(loaded["replay"]["names"], names)
+        self.assertEqual(loaded["replay"]["num_conformers"], 10)
+        self.assertEqual(loaded["replay"]["source_csv"], "demo_20260101.csv")
+        self.assertNotIn("unused_none", loaded["replay"])
+        self.assertNotIn("truncated", loaded["replay"])
+
+    def test_replay_caps_large_batches_at_500_with_csv_fallback(self):
+        n = history.MAX_INLINE_REPLAY_ROWS + 25
+        smiles = ["CCO"] * n
+        names = [f"M{i}" for i in range(n)]
+        rec = self._save(
+            "large1",
+            kind="scaffold",
+            replay={
+                "smiles": smiles,
+                "names": names,
+                "scaffold_type": "generic",
+                "split_mode": "kfold",
+                "n_splits": 5,
+                "source_csv": "scaffold_generic_20260101.csv",
+            },
+        )
+        loaded = history.load_record(self.jobs, "large1")
+        self.assertNotIn("smiles", loaded["replay"])
+        self.assertNotIn("names", loaded["replay"])
+        self.assertTrue(loaded["replay"]["truncated"])
+        self.assertEqual(loaded["replay"]["total_rows"], n)
+        self.assertEqual(loaded["replay"]["source_csv"], "scaffold_generic_20260101.csv")
+        self.assertEqual(loaded["replay"]["scaffold_type"], "generic")
+        self.assertEqual(rec["kind_label"], "骨架划分")
+
+    def test_replay_exact_500_stays_inline(self):
+        n = history.MAX_INLINE_REPLAY_ROWS
+        smiles = ["CCO"] * n
+        rec = self._save("exact500", kind="predict", replay={"model_name": "m1", "smiles": smiles})
+        self.assertEqual(len(rec["replay"]["smiles"]), n)
+        self.assertNotIn("truncated", rec["replay"])
+
 
 if __name__ == "__main__":
     unittest.main()
