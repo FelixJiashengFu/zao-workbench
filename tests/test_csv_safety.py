@@ -199,6 +199,8 @@ class SanitizeCsvCellTests(unittest.TestCase):
                 "-c",
                 f"import sys; sys.path.insert(0, {app_dir!r}); "
                 "from csv_safety import sanitize_csv_cell; "
+                "from similarity import pca_2d; "
+                "assert callable(pca_2d); "
                 "assert sanitize_csv_cell('=1+1') == \"'=1+1\"; "
                 "assert sanitize_csv_cell('-1.23') == '-1.23'",
             ],

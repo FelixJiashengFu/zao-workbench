@@ -54,6 +54,7 @@
       "toast.unloaded": "已卸载本机模型",
       "toast.no_model_loaded": "当前无驻留模型",
 
+      "nav.skip_to_main": "跳至主内容",
       "nav.aria": "工作台功能模块",
       "nav.group.workflow": "工作流 · Workflow",
       "nav.group.extensions": "拓展 · Extensions",
@@ -91,6 +92,8 @@
       "common.cannot_draw": "无法绘制",
       "common.job_failed": "任务执行失败",
       "common.job_cancelled": "任务已取消",
+      "a11y.mol_structure": "{name} 2D 分子结构图",
+      "a11y.scaffold_structure": "{name} 2D 骨架结构图",
 
       "encode.eyebrow": "Encode · 4D Conformers",
       "encode.title": "分子 4D 构象编码与空间分析",
@@ -131,12 +134,15 @@
       "encode.metric_vram": "峰值显存",
       "encode.metric_backend": "构象后端",
       "encode.heatmap_title": "表征余弦相似度热力图",
-      "encode.heatmap_hover": "悬停格子查看数值",
+      "encode.heatmap_aria": "表征余弦相似度热力图",
+      "encode.heatmap_hover": "悬停或聚焦格子查看数值",
       "encode.heatmap_empty": "有效分子不足，无法绘制相似度矩阵",
       "encode.pca_title": "2D PCA 化学空间投影",
-      "encode.pca_hover": "悬停散点查看分子",
+      "encode.pca_aria": "2D PCA 化学空间投影散点图",
+      "encode.pca_hover": "悬停或聚焦散点查看分子",
       "encode.pca_empty": "有效分子不足，无法绘制 PCA",
       "encode.table_title": "编码明细表",
+      "encode.table_caption": "分子编码明细与向量范数表",
       "encode.col_norm": "L2 范数",
       "encode.col_preview": "前 4 维预览",
 
@@ -166,6 +172,15 @@
       "search.lib_empty": "outputs/ 中还没有编码结果，请先在「分子编码与分析」运行一次",
       "search.lib_meta": "{n} 分子 · {dim} 维 · {size} KB · {mtime}",
       "search.mol_failed": "（编码失败）",
+      "search.mol_filter_ph": "按名称或 #序号 筛选分子…",
+      "search.mol_filter_aria": "筛选库内分子",
+      "search.mol_prev": "上一页",
+      "search.mol_next": "下一页",
+      "search.mol_summary": "显示第 {start}–{end} / 共 {total} 个",
+      "search.mol_summary_filtered": "显示第 {start}–{end} / 匹配 {filtered}（共 {total}）",
+      "search.mol_summary_empty": "匹配 0 / 共 {total} 个",
+      "search.mol_no_match": "无匹配分子",
+      "search.toast_no_mol": "请先选择一个有效的库内分子",
       "search.err_read_libs": "读取表征库失败：{msg}",
       "search.not_rendered": "（未渲染）",
       "search.no_struct": "无结构",
@@ -176,6 +191,7 @@
       "search.no_hits": "没有满足条件的命中，试试降低最低相似度。",
       "search.toast_no_lib": "请先选择一个表征库（需要先编码过一批分子）",
       "search.toast_no_smi": "请输入查询 SMILES",
+      "search.toast_done": "相似性检索完成，返回 {returned} 条命中结果",
 
       "cluster.eyebrow": "Chemical Space · Clustering",
       "cluster.title": "化学空间聚类与多样性挑选",
@@ -207,6 +223,7 @@
       "cluster.row_rep": "代表：{name} · 簇内平均余弦 {sim}",
       "cluster.pick_meta": "{n} 个 · 两两余弦距离最小 {min}，平均 {mean}",
       "cluster.toast_no_lib": "请先选择一个表征库",
+      "cluster.toast_done": "聚类完成：{k} 个簇，已挑选 {picked} 个代表性分子",
 
       "train.eyebrow": "Predict · Modeling",
       "train.title": "分子性质预测建模 (ZAORegressor / ZAOClassifier)",
@@ -247,6 +264,8 @@
       "train.metric_elapsed": "耗时",
       "train.blocks_selected": "<strong>{learner}</strong> 选定特征块: {blocks}",
       "train.parity_tip": "实测={actual}, 预测={pred}",
+      "train.parity_aria": "训练集实测值与预测值拟合散点图",
+      "train.parity_hover": "悬停或聚焦散点查看实测与预测值",
       "train.parity_x": "实测值 (Actual)",
       "train.parity_y": "预测值 (Predicted)",
       "train.clf_done": "分类模型训练完成，可在右侧面板直接预测新分子。",
@@ -260,6 +279,7 @@
       "predict.run_btn": "开始预测",
       "predict.dl_csv": "下载预测 CSV",
       "predict.col_pred": "预测结果",
+      "predict.table_caption": "新分子性质预测结果表",
       "predict.toast_need_model": "请先选择或训练一个模型",
       "predict.toast_need_smiles": "请输入待预测的 SMILES",
       "predict.log_loading": "正在加载模型并计算预测结果…",
@@ -288,10 +308,12 @@
       "scaffold.dl_csv": "导出划分 CSV",
       "scaffold.top_title": "高频分子骨架结构 (Top 16)",
       "scaffold.table_title": "逐分子划分结果",
+      "scaffold.table_caption": "逐分子骨架归属与数据集划分表",
       "scaffold.col_scaffold": "所属骨架",
       "scaffold.col_split": "划分归属",
       "scaffold.preset_toast": "已载入 12 个骨架对照分子",
       "scaffold.toast_no_smiles": "请先输入 SMILES 列表",
+      "scaffold.toast_done": "骨架划分完成：{total} 个分子，共 {unique} 种独特骨架",
       "scaffold.max_val": "{cnt} 个 ({pct}%)",
       "scaffold.acyclic": "无环结构",
       "scaffold.mol_count": "包含分子数: {cnt}",
@@ -364,6 +386,7 @@
       "egmof.col_organics": "有机配体",
       "egmof.col_wmse": "WMSE",
       "egmof.col_pred": "预测值",
+      "egmof.mof_table_caption": "生成的 MOF 结构与预测性能表",
       "egmof.card2_html": "2. 有机配体提取、<code>[Lr]</code> 封端与 ZAO 4D 联用",
       "egmof.cap_mode": "封端策略",
       "egmof.cap_auto": "智能封端 (碳位 -COOH / 杂原子 -H)",
@@ -390,6 +413,7 @@
       "egmof.col_capped_smiles": "封端 SMILES",
       "egmof.col_prov": "关联 MOF / 最优 WMSE / 预测",
       "egmof.col_zao_check": "ZAO 域校验",
+      "egmof.linker_table_caption": "提取的有机配体与 ZAO 域校验结果表",
       "egmof.toast_refreshed": "已刷新 EGMOF 引擎状态",
       "egmof.toast_saved": "EGMOF 路径配置已保存并重新检测",
       "egmof.metric_mofs": "候选 MOF 数",
@@ -482,12 +506,14 @@
       "system.refresh_btn": "刷新全部状态",
       "system.hw_title": "硬件与引擎状态",
       "system.models_title": "已保存预测模型 (models/)",
+      "system.models_table_caption": "本地已保存的预测模型列表",
       "system.col_model_name": "模型名",
       "system.col_model_type": "类型",
       "system.col_model_engine": "引擎",
       "system.col_model_metrics": "指标",
       "system.col_model_action": "操作",
       "system.outputs_title": "最近输出文件 (outputs/)",
+      "system.outputs_table_caption": "工作台最近生成的输出文件列表",
       "system.col_file_name": "文件名",
       "system.col_file_size": "大小",
       "system.col_file_time": "生成时间",
@@ -560,6 +586,7 @@
       "toast.unloaded": "Local model unloaded",
       "toast.no_model_loaded": "No model currently loaded",
 
+      "nav.skip_to_main": "Skip to main content",
       "nav.aria": "Workbench modules",
       "nav.group.workflow": "Workflow",
       "nav.group.extensions": "Extensions",
@@ -597,6 +624,8 @@
       "common.cannot_draw": "N/A",
       "common.job_failed": "Job failed",
       "common.job_cancelled": "Job cancelled",
+      "a11y.mol_structure": "2D molecular structure of {name}",
+      "a11y.scaffold_structure": "2D scaffold structure of {name}",
 
       "encode.eyebrow": "Encode · 4D Conformers",
       "encode.title": "4D Molecular Conformer Encoding & Space Analysis",
@@ -637,12 +666,15 @@
       "encode.metric_vram": "Peak VRAM",
       "encode.metric_backend": "Conformer Backend",
       "encode.heatmap_title": "Cosine Similarity Heatmap",
-      "encode.heatmap_hover": "Hover a cell to inspect",
+      "encode.heatmap_aria": "Cosine similarity heatmap",
+      "encode.heatmap_hover": "Hover or focus a cell to inspect",
       "encode.heatmap_empty": "Not enough valid molecules for similarity heatmap",
       "encode.pca_title": "2D PCA Chemical Space",
-      "encode.pca_hover": "Hover a point to inspect",
+      "encode.pca_aria": "2D PCA chemical space scatter plot",
+      "encode.pca_hover": "Hover or focus a point to inspect",
       "encode.pca_empty": "Not enough valid molecules for PCA",
       "encode.table_title": "Encoding Details",
+      "encode.table_caption": "Molecule encoding status and L2 norm details",
       "encode.col_norm": "L2 Norm",
       "encode.col_preview": "First 4 Dims",
 
@@ -672,6 +704,15 @@
       "search.lib_empty": "No encoded libraries in outputs/ yet — run Encode & Analyze first",
       "search.lib_meta": "{n} molecules · {dim}-D · {size} KB · {mtime}",
       "search.mol_failed": " (encode failed)",
+      "search.mol_filter_ph": "Filter by name or #index…",
+      "search.mol_filter_aria": "Filter library molecules",
+      "search.mol_prev": "Prev",
+      "search.mol_next": "Next",
+      "search.mol_summary": "Showing {start}–{end} of {total}",
+      "search.mol_summary_filtered": "Showing {start}–{end} of {filtered} matches ({total} total)",
+      "search.mol_summary_empty": "0 matches of {total}",
+      "search.mol_no_match": "No matching molecules",
+      "search.toast_no_mol": "Please select a valid in-library molecule first",
       "search.err_read_libs": "Failed to load libraries: {msg}",
       "search.not_rendered": "(not rendered)",
       "search.no_struct": "No structure",
@@ -682,6 +723,7 @@
       "search.no_hits": "No hits matched your filters. Try lowering the minimum similarity.",
       "search.toast_no_lib": "Select an embedding library first (encode a batch first)",
       "search.toast_no_smi": "Please enter a query SMILES",
+      "search.toast_done": "Similarity search complete: returned {returned} hits",
 
       "cluster.eyebrow": "Chemical Space · Clustering",
       "cluster.title": "Chemical Space Clustering & Diversity Picking",
@@ -713,6 +755,7 @@
       "cluster.row_rep": "Rep: {name} · Mean intra-cos {sim}",
       "cluster.pick_meta": "{n} picked · pairwise cosine dist min {min}, mean {mean}",
       "cluster.toast_no_lib": "Please select an embedding library first",
+      "cluster.toast_done": "Clustering complete: {k} clusters, {picked} diverse picks",
 
       "train.eyebrow": "Predict · Modeling",
       "train.title": "Property Modeling (ZAORegressor / ZAOClassifier)",
@@ -753,6 +796,8 @@
       "train.metric_elapsed": "Elapsed",
       "train.blocks_selected": "<strong>{learner}</strong> selected blocks: {blocks}",
       "train.parity_tip": "Actual={actual}, Pred={pred}",
+      "train.parity_aria": "Training parity scatter plot of actual vs predicted values",
+      "train.parity_hover": "Hover or focus a point to inspect actual vs predicted values",
       "train.parity_x": "Actual",
       "train.parity_y": "Predicted",
       "train.clf_done": "Classification model ready — run predictions on the right panel.",
@@ -766,6 +811,7 @@
       "predict.run_btn": "Run Prediction",
       "predict.dl_csv": "Download Predictions CSV",
       "predict.col_pred": "Prediction",
+      "predict.table_caption": "Predicted properties for new molecules",
       "predict.toast_need_model": "Please select or train a model first",
       "predict.toast_need_smiles": "Please enter SMILES to predict",
       "predict.log_loading": "Loading model and running predictions…",
@@ -794,10 +840,12 @@
       "scaffold.dl_csv": "Export Split CSV",
       "scaffold.top_title": "Top Frequent Scaffolds (Top 16)",
       "scaffold.table_title": "Per-Molecule Split Assignments",
+      "scaffold.table_caption": "Per-molecule scaffold group and split assignments",
       "scaffold.col_scaffold": "Scaffold",
       "scaffold.col_split": "Split",
       "scaffold.preset_toast": "Loaded 12 scaffold comparison molecules",
       "scaffold.toast_no_smiles": "Please enter a SMILES list first",
+      "scaffold.toast_done": "Scaffold split complete: {total} molecules across {unique} unique scaffolds",
       "scaffold.max_val": "{cnt} ({pct}%)",
       "scaffold.acyclic": "Acyclic",
       "scaffold.mol_count": "Molecules: {cnt}",
@@ -870,6 +918,7 @@
       "egmof.col_organics": "Organic Linkers",
       "egmof.col_wmse": "WMSE",
       "egmof.col_pred": "Predicted",
+      "egmof.mof_table_caption": "Generated MOF structures and predicted properties",
       "egmof.card2_html": "2. Organic Linker Extraction, <code>[Lr]</code> Capping & ZAO 4D Bridge",
       "egmof.cap_mode": "Capping Mode",
       "egmof.cap_auto": "Auto (C-site -COOH / heteroatom -H)",
@@ -896,6 +945,7 @@
       "egmof.col_capped_smiles": "Capped SMILES",
       "egmof.col_prov": "Source MOFs / Best WMSE / Pred",
       "egmof.col_zao_check": "ZAO Check",
+      "egmof.linker_table_caption": "Extracted organic linkers and ZAO domain checks",
       "egmof.toast_refreshed": "EGMOF engine status refreshed",
       "egmof.toast_saved": "EGMOF configuration saved & re-checked",
       "egmof.metric_mofs": "Candidate MOFs",
@@ -988,12 +1038,14 @@
       "system.refresh_btn": "Refresh All",
       "system.hw_title": "Hardware & Engine Status",
       "system.models_title": "Saved Predictor Models (models/)",
+      "system.models_table_caption": "Saved local predictor models",
       "system.col_model_name": "Model",
       "system.col_model_type": "Type",
       "system.col_model_engine": "Engine",
       "system.col_model_metrics": "Metrics",
       "system.col_model_action": "Action",
       "system.outputs_title": "Recent Outputs (outputs/)",
+      "system.outputs_table_caption": "Recent workbench output files",
       "system.col_file_name": "Filename",
       "system.col_file_size": "Size",
       "system.col_file_time": "Modified",
@@ -1182,17 +1234,24 @@
       root.lang = next === "en" ? "en" : "zh-CN";
       root.setAttribute("data-lang", next);
       document.title = t("app.title");
-      applyDom(document);
-      updateToggleButton();
-      if (persist) {
-        try {
-          localStorage.setItem(KEY, next);
-        } catch (_) {
-          /* 隐私模式下忽略 */
+      const applyAndNotify = () => {
+        applyDom(document);
+        updateToggleButton();
+        if (persist) {
+          try {
+            localStorage.setItem(KEY, next);
+          } catch (_) {
+            /* 隐私模式下忽略 */
+          }
         }
-      }
-      if (typeof window !== "undefined" && typeof CustomEvent === "function") {
-        window.dispatchEvent(new CustomEvent("zao-lang-change", { detail: { lang: next } }));
+        if (typeof window !== "undefined" && typeof CustomEvent === "function") {
+          window.dispatchEvent(new CustomEvent("zao-lang-change", { detail: { lang: next } }));
+        }
+      };
+      if (typeof window !== "undefined" && window.ZAO_ANNOUNCE && typeof window.ZAO_ANNOUNCE.muteDuring === "function") {
+        window.ZAO_ANNOUNCE.muteDuring(applyAndNotify);
+      } else {
+        applyAndNotify();
       }
     }
     return next;

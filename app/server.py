@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import ctypes
 import gc
+import html
 import io
 import json
 import math
@@ -15,6 +16,7 @@ import subprocess
 import threading
 import time
 import uuid
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any, Literal
 
@@ -52,7 +54,7 @@ from .egmof_bridge import (
     save_egmof_config,
     validate_egmof_config,
 )
-from .jobqueue import FifoJobLock
+from .jobqueue import FifoJobLock, QueueFullError
 from .local_guard import LocalOnlyGuard
 from .model_io import load_verified_model, save_signed_model
 
@@ -75,10 +77,29 @@ app = FastAPI(title="ZAO 分子工作台", version=zao_pkg.__version__)
 app.add_middleware(LocalOnlyGuard)
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
+def _env_positive_int(name: str, default: int) -> int:
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        val = int(raw)
+        return val if val >= 1 else default
+    except ValueError:
+        return default
+
+
+UPLOAD_CHUNK_BYTES = 1024 * 1024  # 1 MiB
+MAX_UPLOAD_BYTES = _env_positive_int("ZAO_MAX_UPLOAD_BYTES", 50 * 1024 * 1024)  # 50 MiB
+MAX_SMILES_PER_REQUEST = _env_positive_int("ZAO_MAX_SMILES_PER_REQUEST", 5000)
+MAX_QUEUE_SIZE = _env_positive_int("ZAO_MAX_QUEUE_SIZE", 32)
+MAX_RETAINED_JOBS = _env_positive_int("ZAO_MAX_RETAINED_JOBS", 50)
+_TERMINAL_JOB_STATUSES = frozenset({"done", "error", "cancelled"})
+
 # One heavy task at a time, handed out in submission order and introspectable
 # through GET /api/queue (see app/jobqueue.py).
-_job_lock = FifoJobLock()
-_jobs: dict[str, dict[str, Any]] = {}
+_job_lock = FifoJobLock(max_queue_size=MAX_QUEUE_SIZE)
+_jobs: OrderedDict[str, dict[str, Any]] = OrderedDict()
+_jobs_lock = threading.Lock()
 # Cache of loaded embedding libraries: stem -> (mtime, names, smiles, unit_matrix, valid_idx).
 _library_cache: dict[str, dict[str, Any]] = {}
 _library_cache_lock = threading.Lock()
@@ -385,14 +406,33 @@ def get_windows_transformer(num_conformers: int, batch_size: int, chunk_size: in
     return _win_transformer
 
 
-def mol_to_svg(mol: Chem.Mol, width: int = 190, height: int = 125) -> str:
+_SVG_OPEN_RE = re.compile(r"<svg\b[^>]*>", re.IGNORECASE)
+_SVG_LEADING_TITLE_RE = re.compile(r"\s*<title>.*?</title>", re.IGNORECASE | re.DOTALL)
+
+
+def annotate_svg_label(svg_text: str, label: str | None = None) -> str:
+    """Inject accessible role, aria-label, and <title> onto the root <svg> element."""
+    if not svg_text or not label or not label.strip():
+        return svg_text
+    escaped = html.escape(label.strip(), quote=True)
+    match = _SVG_OPEN_RE.search(svg_text)
+    if not match:
+        return svg_text
+    open_tag = match.group(0)
+    open_tag = re.sub(r'\s+(?:role|aria-label)\s*=\s*"[^"]*"', "", open_tag, flags=re.IGNORECASE)
+    open_tag = open_tag[:-1] + f' role="img" aria-label="{escaped}">'
+    rest = _SVG_LEADING_TITLE_RE.sub("", svg_text[match.end():], count=1)
+    return f"{svg_text[:match.start()]}{open_tag}<title>{escaped}</title>{rest}"
+
+
+def mol_to_svg(mol: Chem.Mol, width: int = 190, height: int = 125, label: str | None = None) -> str:
     drawer = rdMolDraw2D.MolDraw2DSVG(width, height)
     opts = drawer.drawOptions()
     opts.clearBackground = False
     opts.padding = 0.08
     rdMolDraw2D.PrepareAndDrawMolecule(drawer, mol)
     drawer.FinishDrawing()
-    return drawer.GetDrawingText()
+    return annotate_svg_label(drawer.GetDrawingText(), label=label)
 
 
 def inspect_single_molecule(smi: str, name: str) -> dict[str, Any]:
@@ -410,7 +450,7 @@ def inspect_single_molecule(smi: str, name: str) -> dict[str, Any]:
             "svg": None,
         }
 
-    svg = mol_to_svg(raw_mol)
+    svg = mol_to_svg(raw_mol, label=name or smi)
     mw_raw = Descriptors.MolWt(raw_mol)
     formula = rdMolDescriptors.CalcMolFormula(raw_mol)
     std = standardize_smiles(smi)
@@ -455,20 +495,7 @@ def inspect_single_molecule(smi: str, name: str) -> dict[str, Any]:
 
 
 def compute_pca_2d(valid_emb: np.ndarray) -> tuple[list[list[float]], list[float]]:
-    n = valid_emb.shape[0]
-    if n == 0:
-        return [], [0.0, 0.0]
-    if n == 1:
-        return [[0.0, 0.0]], [1.0, 0.0]
-    centered = valid_emb - valid_emb.mean(axis=0, keepdims=True)
-    _, s, vt = np.linalg.svd(centered, full_matrices=False)
-    coords = centered @ vt[:2].T
-    if coords.shape[1] < 2:
-        coords = np.hstack([coords, np.zeros((n, 2 - coords.shape[1]), dtype=np.float32)])
-    var = s ** 2
-    total_var = float(var.sum()) if float(var.sum()) > 1e-12 else 1.0
-    ratio = [float(var[i] / total_var) if i < len(var) else 0.0 for i in range(2)]
-    return coords.tolist(), ratio
+    return sim.pca_2d(valid_emb)
 
 
 def compute_cosine_matrix(valid_emb: np.ndarray) -> list[list[float]]:
@@ -537,7 +564,10 @@ def list_saved_models() -> list[dict[str, Any]]:
 
 def append_job_log(job_id: str, msg: str) -> None:
     ts = time.strftime("%H:%M:%S")
-    _jobs[job_id]["logs"].append(f"[{ts}] {msg}")
+    with _jobs_lock:
+        job = _jobs.get(job_id)
+        if job is not None:
+            job["logs"].append(f"[{ts}] {msg}")
 
 
 def summarize_result(kind: str, result: dict[str, Any] | None) -> tuple[dict[str, Any], list[dict[str, str]]]:
@@ -648,6 +678,7 @@ def get_library(stem: str) -> dict[str, Any]:
         "names": names,
         "smiles": smiles,
         "valid_idx": valid_idx,
+        "valid_mask": mask,
         "unit": sim.normalize_rows(matrix[mask]),
         "dim": int(matrix.shape[1]),
     }
@@ -672,7 +703,7 @@ def library_hit(entry: dict[str, Any], row: int, score: float, rank: int, with_s
     }
     if with_svg:
         mol = Chem.MolFromSmiles(smi) if smi else None
-        hit["svg"] = mol_to_svg(mol, 170, 110) if mol is not None else None
+        hit["svg"] = mol_to_svg(mol, 170, 110, label=hit["name"]) if mol is not None else None
     return hit
 
 
@@ -742,14 +773,14 @@ def run_wsl_job(job_id: str, req_payload: dict[str, Any]) -> dict[str, Any]:
 
 
 class InspectRequest(BaseModel):
-    smiles: list[str]
-    names: list[str] | None = None
+    smiles: list[str] = Field(max_length=MAX_SMILES_PER_REQUEST)
+    names: list[str] | None = Field(default=None, max_length=MAX_SMILES_PER_REQUEST)
 
 
 class EncodeRequest(BaseModel):
     engine: str = "windows"
-    smiles: list[str]
-    names: list[str] | None = None
+    smiles: list[str] = Field(max_length=MAX_SMILES_PER_REQUEST)
+    names: list[str] | None = Field(default=None, max_length=MAX_SMILES_PER_REQUEST)
     num_conformers: int = Field(default=10, ge=1, le=50)
     batch_size: int = Field(default=16, ge=1, le=128)
     chunk_size: int = Field(default=200, ge=10, le=5000)
@@ -759,8 +790,8 @@ class EncodeRequest(BaseModel):
 
 class TrainRequest(BaseModel):
     engine: str = "windows"
-    smiles: list[str]
-    y: list[Any]
+    smiles: list[str] = Field(max_length=MAX_SMILES_PER_REQUEST)
+    y: list[Any] = Field(max_length=MAX_SMILES_PER_REQUEST)
     task_type: str = "regression"
     model_name: str = "zao_model"
     n_trials: int = Field(default=10, ge=5, le=200)
@@ -777,16 +808,16 @@ class TrainRequest(BaseModel):
 
 class PredictRequest(BaseModel):
     model_name: str
-    smiles: list[str]
-    names: list[str] | None = None
+    smiles: list[str] = Field(max_length=MAX_SMILES_PER_REQUEST)
+    names: list[str] | None = Field(default=None, max_length=MAX_SMILES_PER_REQUEST)
 
 
 VALID_SCAFFOLD_TYPES = ("generic", "murcko")
 
 
 class ScaffoldRequest(BaseModel):
-    smiles: list[str]
-    names: list[str] | None = None
+    smiles: list[str] = Field(max_length=MAX_SMILES_PER_REQUEST)
+    names: list[str] | None = Field(default=None, max_length=MAX_SMILES_PER_REQUEST)
     scaffold_type: Literal["generic", "murcko"] = "generic"
     split_mode: str = "kfold"
     n_splits: int = Field(default=5, ge=2, le=20)
@@ -872,24 +903,147 @@ def _egmof_output_stamp(job_id: str | None = None) -> str:
     return f"{time.strftime('%Y%m%d_%H%M%S')}_{job_id or uuid.uuid4().hex[:6]}"
 
 
+async def _read_upload_limited(
+    file: UploadFile,
+    max_bytes: int | None = None,
+    chunk_size: int = UPLOAD_CHUNK_BYTES,
+) -> bytes:
+    """Read an UploadFile in fixed chunks and abort with HTTP 413 as soon as max_bytes is exceeded."""
+    limit = MAX_UPLOAD_BYTES if max_bytes is None else max_bytes
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        read_size = min(chunk_size, limit - total + 1)
+        chunk = await file.read(read_size)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > limit:
+            if limit >= 1024 * 1024:
+                limit_label = f"{limit / (1024 * 1024):g} MB"
+            else:
+                limit_label = f"{limit} bytes"
+            raise HTTPException(
+                status_code=413,
+                detail=f"上传文件超过大小上限（{limit_label}）",
+            )
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+def _prune_finished_jobs_locked() -> None:
+    """Evict oldest finished jobs beyond MAX_RETAINED_JOBS; never evict queued/running jobs."""
+    finished_ids = [
+        jid for jid, rec in _jobs.items() if rec.get("status") in _TERMINAL_JOB_STATUSES
+    ]
+    excess = len(finished_ids) - MAX_RETAINED_JOBS
+    if excess > 0:
+        for old_id in finished_ids[:excess]:
+            _jobs.pop(old_id, None)
+            _cancel_events.pop(old_id, None)
+
+
+def _create_job(kind: str) -> str:
+    job_id = uuid.uuid4().hex[:10]
+    with _jobs_lock:
+        _jobs[job_id] = {
+            "job_id": job_id,
+            "kind": kind,
+            "status": "queued",
+            "logs": [],
+            "result": None,
+            "error": None,
+        }
+    return job_id
+
+
 def _new_cancellable_job(kind: str) -> tuple[str, threading.Event]:
     job_id = uuid.uuid4().hex[:10]
-    _jobs[job_id] = {
-        "job_id": job_id,
-        "kind": kind,
-        "status": "queued",
-        "logs": [],
-        "result": None,
-        "error": None,
-    }
     event = threading.Event()
-    _cancel_events[job_id] = event
+    with _jobs_lock:
+        _jobs[job_id] = {
+            "job_id": job_id,
+            "kind": kind,
+            "status": "queued",
+            "logs": [],
+            "result": None,
+            "error": None,
+        }
+        _cancel_events[job_id] = event
     return job_id, event
 
 
+def _remove_job(job_id: str) -> None:
+    with _jobs_lock:
+        _jobs.pop(job_id, None)
+        _cancel_events.pop(job_id, None)
+
+
+def _set_job_running(job_id: str) -> None:
+    with _jobs_lock:
+        job = _jobs.get(job_id)
+        if job is not None:
+            job["status"] = "running"
+
+
+def _finish_job(
+    job_id: str,
+    status: str,
+    *,
+    result: Any = None,
+    error: str | None = None,
+) -> None:
+    with _jobs_lock:
+        job = _jobs.get(job_id)
+        if job is not None:
+            if result is not None:
+                job["result"] = result
+            if error is not None:
+                job["error"] = error
+            job["status"] = status
+            _jobs.move_to_end(job_id)
+        _cancel_events.pop(job_id, None)
+        _prune_finished_jobs_locked()
+
+
+def _submit_or_429(job_id: str, kind: str, label: str) -> Any:
+    try:
+        return _job_lock.submit(job_id, kind, label)
+    except QueueFullError as exc:
+        _remove_job(job_id)
+        raise HTTPException(
+            status_code=429,
+            detail=f"任务队列已满（上限 {_job_lock.max_queue_size}），请等待当前任务完成后重试",
+        ) from exc
+
+
+def _create_background_job_or_429(kind: str) -> str:
+    """Register a non-GPU background job, rejecting with HTTP 429 if active jobs hit the queue cap."""
+    job_id = uuid.uuid4().hex[:10]
+    limit = _job_lock.max_queue_size
+    with _jobs_lock:
+        if limit is not None:
+            active = sum(
+                1 for rec in _jobs.values() if rec.get("status") not in _TERMINAL_JOB_STATUSES
+            )
+            if active >= limit:
+                raise HTTPException(
+                    status_code=429,
+                    detail=f"任务队列已满（上限 {limit}），请等待当前任务完成后重试",
+                )
+        _jobs[job_id] = {
+            "job_id": job_id,
+            "kind": kind,
+            "status": "queued",
+            "logs": [],
+            "result": None,
+            "error": None,
+        }
+    return job_id
+
+
 def _mark_job_cancelled(job_id: str) -> None:
-    _jobs[job_id]["status"] = "cancelled"
-    _jobs[job_id]["error"] = "任务已取消"
+    _finish_job(job_id, "cancelled", error="任务已取消")
 
 
 def _write_egmof_linkers_csv(linkers: list[dict[str, Any]], csv_path: Path) -> None:
@@ -1000,7 +1154,7 @@ def inspect_molecules(req: InspectRequest):
 
 @app.post("/api/parse-csv")
 async def parse_csv(file: UploadFile = File(...)):
-    raw_bytes = await file.read()
+    raw_bytes = await _read_upload_limited(file)
     text = raw_bytes.decode("utf-8-sig", errors="replace").strip()
     if not text:
         raise HTTPException(status_code=400, detail="上传文件为空")
@@ -1057,25 +1211,17 @@ def start_encode(req: EncodeRequest):
     if len(names) != len(req.smiles):
         names = [f"Mol_{i + 1}" for i in range(len(req.smiles))]
 
-    job_id = uuid.uuid4().hex[:10]
-    _jobs[job_id] = {
-        "job_id": job_id,
-        "kind": "encode",
-        "status": "queued",
-        "logs": [],
-        "result": None,
-        "error": None,
-    }
+    job_id = _create_job("encode")
 
     ts = time.strftime("%Y%m%d_%H%M%S")
     prefix = safe_filename(req.save_prefix, "zao_embeddings")
     npy_path = OUTPUTS_DIR / f"{prefix}_{ts}.npy"
     csv_path = OUTPUTS_DIR / f"{prefix}_{ts}.csv"
-    ticket = _job_lock.submit(job_id, "encode", f"编码 {len(req.smiles)} 个分子")
+    ticket = _submit_or_429(job_id, "encode", f"编码 {len(req.smiles)} 个分子")
 
     def worker():
         with _job_lock(ticket):
-            _jobs[job_id]["status"] = "running"
+            _set_job_running(job_id)
             started = time.time()
             try:
                 if req.engine == "wsl2":
@@ -1175,8 +1321,7 @@ def start_encode(req: EncodeRequest):
                         f"编码完成：成功 {len(valid_indices)}/{len(req.smiles)}，耗时 {elapsed:.2f}s，峰值显存 {peak_vram:.1f} MiB",
                     )
 
-                _jobs[job_id]["result"] = res
-                _jobs[job_id]["status"] = "done"
+                _finish_job(job_id, "done", result=res)
                 record_history(
                     job_id,
                     "encode",
@@ -1194,8 +1339,7 @@ def start_encode(req: EncodeRequest):
                 )
             except Exception as exc:
                 append_job_log(job_id, f"任务失败：{exc}")
-                _jobs[job_id]["error"] = str(exc)
-                _jobs[job_id]["status"] = "error"
+                _finish_job(job_id, "error", error=str(exc))
                 record_history(
                     job_id,
                     "encode",
@@ -1235,20 +1379,12 @@ def start_train(req: TrainRequest):
     model_path = MODELS_DIR / f"{model_stem}.joblib"
     meta_path = MODELS_DIR / f"{model_stem}.meta.json"
 
-    job_id = uuid.uuid4().hex[:10]
-    _jobs[job_id] = {
-        "job_id": job_id,
-        "kind": "train",
-        "status": "queued",
-        "logs": [],
-        "result": None,
-        "error": None,
-    }
-    ticket = _job_lock.submit(job_id, "train", f"训练 {model_stem}")
+    job_id = _create_job("train")
+    ticket = _submit_or_429(job_id, "train", f"训练 {model_stem}")
 
     def worker():
         with _job_lock(ticket):
-            _jobs[job_id]["status"] = "running"
+            _set_job_running(job_id)
             started = time.time()
             try:
                 if req.engine == "wsl2":
@@ -1364,8 +1500,7 @@ def start_train(req: TrainRequest):
                     "created_at": time.strftime("%Y-%m-%d %H:%M:%S"),
                 }
                 meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
-                _jobs[job_id]["result"] = res
-                _jobs[job_id]["status"] = "done"
+                _finish_job(job_id, "done", result=res)
                 record_history(
                     job_id,
                     "train",
@@ -1383,8 +1518,7 @@ def start_train(req: TrainRequest):
                 )
             except Exception as exc:
                 append_job_log(job_id, f"训练失败：{exc}")
-                _jobs[job_id]["error"] = str(exc)
-                _jobs[job_id]["status"] = "error"
+                _finish_job(job_id, "error", error=str(exc))
                 record_history(
                     job_id,
                     "train",
@@ -1423,20 +1557,12 @@ def start_predict(req: PredictRequest):
     ts = time.strftime("%Y%m%d_%H%M%S")
     out_csv = OUTPUTS_DIR / f"pred_{model_stem}_{ts}.csv"
 
-    job_id = uuid.uuid4().hex[:10]
-    _jobs[job_id] = {
-        "job_id": job_id,
-        "kind": "predict",
-        "status": "queued",
-        "logs": [],
-        "result": None,
-        "error": None,
-    }
-    ticket = _job_lock.submit(job_id, "predict", f"预测 {len(req.smiles)} 个分子")
+    job_id = _create_job("predict")
+    ticket = _submit_or_429(job_id, "predict", f"预测 {len(req.smiles)} 个分子")
 
     def worker():
         with _job_lock(ticket):
-            _jobs[job_id]["status"] = "running"
+            _set_job_running(job_id)
             started = time.time()
             try:
                 if engine == "wsl2":
@@ -1483,8 +1609,7 @@ def start_predict(req: PredictRequest):
                     }
                     append_job_log(job_id, f"预测完成：耗时 {elapsed:.2f}s，已导出 {out_csv.name}")
 
-                _jobs[job_id]["result"] = res
-                _jobs[job_id]["status"] = "done"
+                _finish_job(job_id, "done", result=res)
                 record_history(
                     job_id,
                     "predict",
@@ -1496,8 +1621,7 @@ def start_predict(req: PredictRequest):
                 )
             except Exception as exc:
                 append_job_log(job_id, f"预测失败：{exc}")
-                _jobs[job_id]["error"] = str(exc)
-                _jobs[job_id]["status"] = "error"
+                _finish_job(job_id, "error", error=str(exc))
                 record_history(
                     job_id,
                     "predict",
@@ -1514,7 +1638,8 @@ def start_predict(req: PredictRequest):
 
 @app.get("/api/jobs/{job_id}")
 def get_job(job_id: str):
-    job = _jobs.get(job_id)
+    with _jobs_lock:
+        job = _jobs.get(job_id)
     if job is None:
         raise HTTPException(status_code=404, detail="任务不存在")
     return job
@@ -1522,21 +1647,23 @@ def get_job(job_id: str):
 
 @app.post("/api/jobs/{job_id}/cancel")
 def cancel_job(job_id: str):
-    job = _jobs.get(job_id)
-    if job is None:
-        raise HTTPException(status_code=404, detail="任务不存在")
-    event = _cancel_events.get(job_id)
+    with _jobs_lock:
+        job = _jobs.get(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="任务不存在")
+        event = _cancel_events.get(job_id)
+        status = job["status"]
     if event is None:
-        if job["status"] in ("done", "error", "cancelled"):
-            return {"ok": True, "status": job["status"]}
+        if status in _TERMINAL_JOB_STATUSES:
+            return {"ok": True, "status": status}
         raise HTTPException(status_code=409, detail="该类型任务不支持取消")
     event.set()
-    if job["status"] == "queued":
+    if status == "queued":
         # Still waiting for the job lock: the worker will see the event and exit without running.
         _mark_job_cancelled(job_id)
         append_job_log(job_id, "任务在排队时被取消")
-    else:
-        append_job_log(job_id, "已请求取消，正在终止子进程…")
+        return {"ok": True, "status": "cancelled"}
+    append_job_log(job_id, "已请求取消，正在终止子进程…")
     return {"ok": True, "status": job["status"]}
 
 
@@ -1591,7 +1718,7 @@ def split_scaffolds(req: ScaffoldRequest):
             label = "无环分子 (Acyclic)"
         else:
             m = Chem.MolFromSmiles(scaf)
-            svg = mol_to_svg(m, width=170, height=110) if m is not None else None
+            svg = mol_to_svg(m, width=170, height=110, label=scaf) if m is not None else None
             label = scaf
         top_scaffolds.append({"scaffold": scaf, "label": label, "count": cnt, "svg": svg})
 
@@ -1644,19 +1771,70 @@ def list_libraries():
 
 
 @app.get("/api/libraries/{stem}/molecules")
-def library_molecules(stem: str):
-    """Names of every row in a library, flagging rows whose encoding failed."""
+def library_molecules(
+    stem: str,
+    q: str = "",
+    offset: int = 0,
+    limit: int = 200,
+    include_smiles: bool = False,
+):
+    """Paged, filterable rows in a library, flagging rows whose encoding failed."""
+    if offset < 0:
+        raise HTTPException(status_code=400, detail="offset 不能为负数")
+    if limit <= 0:
+        raise HTTPException(status_code=400, detail="limit 必须大于 0")
+    limit = min(limit, 1000)
+
     try:
         entry = get_library(stem)
     except sim.LibraryError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    ok = set(entry["valid_idx"])
+
+    names = entry["names"]
+    smiles = entry["smiles"]
+    total = len(names)
+    valid_mask = entry.get("valid_mask")
+    ok_set = None if valid_mask is not None else set(entry["valid_idx"])
+    q_norm = q.strip().lower()
+
+    molecules: list[dict[str, Any]] = []
+    if not q_norm:
+        filtered_total = total
+        end = min(offset + limit, total)
+        for i in range(offset, end):
+            item: dict[str, Any] = {
+                "index": i,
+                "name": names[i] or f"Mol_{i + 1}",
+                "ok": bool(valid_mask[i]) if valid_mask is not None else (i in ok_set),
+            }
+            if include_smiles:
+                item["smiles"] = smiles[i]
+            molecules.append(item)
+    else:
+        filtered_total = 0
+        window_end = offset + limit
+        for i, raw_name in enumerate(names):
+            display_name = raw_name or f"Mol_{i + 1}"
+            if q_norm in display_name.lower() or q_norm in f"#{i + 1}":
+                if offset <= filtered_total < window_end:
+                    item = {
+                        "index": i,
+                        "name": display_name,
+                        "ok": bool(valid_mask[i]) if valid_mask is not None else (i in ok_set),
+                    }
+                    if include_smiles:
+                        item["smiles"] = smiles[i]
+                    molecules.append(item)
+                filtered_total += 1
+
     return {
         "library": stem,
-        "molecules": [
-            {"index": i, "name": name or f"Mol_{i + 1}", "smiles": smi, "ok": i in ok}
-            for i, (name, smi) in enumerate(zip(entry["names"], entry["smiles"]))
-        ],
+        "molecules": molecules,
+        "total": total,
+        "filtered_total": filtered_total,
+        "offset": offset,
+        "limit": limit,
+        "has_more": offset + len(molecules) < filtered_total,
     }
 
 
@@ -1674,18 +1852,14 @@ def start_search(req: SearchRequest):
         if req.query_index is None or not (0 <= req.query_index < len(entry["names"])):
             raise HTTPException(status_code=400, detail="库内分子序号超出范围")
 
-    job_id = uuid.uuid4().hex[:10]
-    _jobs[job_id] = {
-        "job_id": job_id,
-        "kind": "search",
-        "status": "queued",
-        "logs": [],
-        "result": None,
-        "error": None,
-    }
     # Only a brand-new query molecule needs the shared model, so an in-library
     # lookup stays instant even while a long encode job holds the queue.
-    ticket = _job_lock.submit(job_id, "search", "检索（需编码查询分子）") if needs_model else None
+    if needs_model:
+        job_id = _create_job("search")
+        ticket = _submit_or_429(job_id, "search", "检索（需编码查询分子）")
+    else:
+        job_id = _create_background_job_or_429("search")
+        ticket = None
 
     def run() -> dict[str, Any]:
         unit = entry["unit"]
@@ -1710,7 +1884,7 @@ def start_search(req: SearchRequest):
             query_label = entry["names"][int(req.query_index)] or f"Mol_{int(req.query_index) + 1}"
             query_smi = entry["smiles"][int(req.query_index)]
             mol = Chem.MolFromSmiles(query_smi) if query_smi else None
-            query_svg = mol_to_svg(mol, 170, 110) if mol is not None else None
+            query_svg = mol_to_svg(mol, 170, 110, label=query_label) if mol is not None else None
             if req.exclude_self:
                 exclude.add(row)
 
@@ -1757,18 +1931,16 @@ def start_search(req: SearchRequest):
         try:
             if ticket is not None:
                 with _job_lock(ticket):
-                    _jobs[job_id]["status"] = "running"
+                    _set_job_running(job_id)
                     res = run()
             else:
-                _jobs[job_id]["status"] = "running"
+                _set_job_running(job_id)
                 res = run()
-            _jobs[job_id]["result"] = res
-            _jobs[job_id]["status"] = "done"
+            _finish_job(job_id, "done", result=res)
             record_history(job_id, "search", "done", params=params, result=res, started_at=started)
         except Exception as exc:
             append_job_log(job_id, f"检索失败：{exc}")
-            _jobs[job_id]["error"] = str(exc)
-            _jobs[job_id]["status"] = "error"
+            _finish_job(job_id, "error", error=str(exc))
             record_history(job_id, "search", "error", params=params, error=str(exc), started_at=started)
 
     threading.Thread(target=worker, daemon=True).start()
@@ -1787,22 +1959,14 @@ def start_cluster(req: ClusterRequest):
             detail=f"库内只有 {len(entry['valid_idx'])} 个可用分子，少于簇数 k={req.k}",
         )
 
-    job_id = uuid.uuid4().hex[:10]
-    _jobs[job_id] = {
-        "job_id": job_id,
-        "kind": "cluster",
-        "status": "queued",
-        "logs": [],
-        "result": None,
-        "error": None,
-    }
+    job_id = _create_background_job_or_429("cluster")
 
     def worker():
         # Clustering is CPU-only numpy on vectors that already exist, so it does
         # not take the model queue and stays usable while an encode job runs.
         started = time.time()
         params = {"库": req.library, "k": req.k, "挑选": req.pick_count, "seed": req.seed}
-        _jobs[job_id]["status"] = "running"
+        _set_job_running(job_id)
         try:
             unit = entry["unit"]
             n_total = unit.shape[0]
@@ -1903,13 +2067,11 @@ def start_cluster(req: ClusterRequest):
             }
             sil_text = "不适用" if silhouette is None else f"{silhouette:.3f}"
             append_job_log(job_id, f"聚类完成：{len(clusters)} 个非空簇，轮廓系数 {sil_text}")
-            _jobs[job_id]["result"] = res
-            _jobs[job_id]["status"] = "done"
+            _finish_job(job_id, "done", result=res)
             record_history(job_id, "cluster", "done", params=params, result=res, started_at=started)
         except Exception as exc:
             append_job_log(job_id, f"聚类失败：{exc}")
-            _jobs[job_id]["error"] = str(exc)
-            _jobs[job_id]["status"] = "error"
+            _finish_job(job_id, "error", error=str(exc))
             record_history(job_id, "cluster", "error", params=params, error=str(exc), started_at=started)
 
     threading.Thread(target=worker, daemon=True).start()
@@ -1925,10 +2087,11 @@ def start_cluster(req: ClusterRequest):
 def get_queue():
     """Who holds the single task slot right now, and who is waiting behind them."""
     snapshot = _job_lock.snapshot()
-    for item in [snapshot["running"]] + snapshot["queued"]:
-        if item:
-            job = _jobs.get(item["job_id"])
-            item["job_status"] = job["status"] if job else "unknown"
+    with _jobs_lock:
+        for item in [snapshot["running"]] + snapshot["queued"]:
+            if item:
+                job = _jobs.get(item["job_id"])
+                item["job_status"] = job["status"] if job else "unknown"
     return snapshot
 
 
@@ -2039,7 +2202,7 @@ def egmof_demo():
 
 @app.post("/api/egmof/parse-mof-csv")
 async def egmof_parse_mof_csv(file: UploadFile = File(...)):
-    raw_bytes = await file.read()
+    raw_bytes = await _read_upload_limited(file)
     text = raw_bytes.decode("utf-8-sig", errors="replace").strip()
     if not text:
         raise HTTPException(status_code=400, detail="上传文件为空")
@@ -2121,14 +2284,14 @@ def egmof_start_generate(req: EgmofGenerateRequest):
         seed=req.seed,
     )
 
-    ticket = _job_lock.submit(job_id, "egmof_generate", f"生成 {req.num_samples} 个 MOF")
+    ticket = _submit_or_429(job_id, "egmof_generate", f"生成 {req.num_samples} 个 MOF")
 
     def worker():
         with _job_lock(ticket):
             if cancel_event.is_set():
-                _cancel_events.pop(job_id, None)
+                _mark_job_cancelled(job_id)
                 return
-            _jobs[job_id]["status"] = "running"
+            _set_job_running(job_id)
             started = time.time()
             try:
                 if unload_windows_model():
@@ -2167,16 +2330,19 @@ def egmof_start_generate(req: EgmofGenerateRequest):
                     job_id,
                     f"完成：有效 MOF {len(mofs)} 个，提取独特有机配体 {extracted['summary']['unique_linkers']} 个（通过 ZAO 校验 {extracted['summary']['zao_eligible_count']} 个）",
                 )
-                _jobs[job_id]["result"] = {
-                    "ok": True,
-                    "metrics": metrics,
-                    "mofs_count": len(mofs),
-                    "mof_csv_name": mof_csv.name if mof_csv.is_file() else None,
-                    "output_linkers_csv_name": linkers_csv_name,
-                    "raw_mofs": mofs,
-                    **extracted,
-                }
-                _jobs[job_id]["status"] = "done"
+                _finish_job(
+                    job_id,
+                    "done",
+                    result={
+                        "ok": True,
+                        "metrics": metrics,
+                        "mofs_count": len(mofs),
+                        "mof_csv_name": mof_csv.name if mof_csv.is_file() else None,
+                        "output_linkers_csv_name": linkers_csv_name,
+                        "raw_mofs": mofs,
+                        **extracted,
+                    },
+                )
                 record_history(
                     job_id,
                     "egmof_generate",
@@ -2205,8 +2371,7 @@ def egmof_start_generate(req: EgmofGenerateRequest):
                 )
             except Exception as exc:
                 append_job_log(job_id, f"egmof-rs 任务失败：{exc}")
-                _jobs[job_id]["error"] = str(exc)
-                _jobs[job_id]["status"] = "error"
+                _finish_job(job_id, "error", error=str(exc))
                 record_history(
                     job_id,
                     "egmof_generate",
@@ -2217,7 +2382,8 @@ def egmof_start_generate(req: EgmofGenerateRequest):
                     started_at=started,
                 )
             finally:
-                _cancel_events.pop(job_id, None)
+                with _jobs_lock:
+                    _cancel_events.pop(job_id, None)
 
     threading.Thread(target=worker, daemon=True).start()
     return {"job_id": job_id}
@@ -2242,14 +2408,14 @@ def egmof_build_cif(req: EgmofBuildCifRequest):
     job_id, cancel_event = _new_cancellable_job("egmof_build_cif")
     zip_path = OUTPUTS_DIR / f"egmof_cifs_{_egmof_output_stamp(job_id)}.zip"
 
-    ticket = _job_lock.submit(job_id, "egmof_cif", f"组装 {len(req.mof_names)} 个 CIF")
+    ticket = _submit_or_429(job_id, "egmof_cif", f"组装 {len(req.mof_names)} 个 CIF")
 
     def worker():
         with _job_lock(ticket):
             if cancel_event.is_set():
-                _cancel_events.pop(job_id, None)
+                _mark_job_cancelled(job_id)
                 return
-            _jobs[job_id]["status"] = "running"
+            _set_job_running(job_id)
             started = time.time()
             try:
                 append_job_log(job_id, f"在隔离 EGMOF 环境中组装 {len(req.mof_names)} 个 MOF 晶体 (opt={req.opt_engine})…")
@@ -2267,8 +2433,7 @@ def egmof_build_cif(req: EgmofBuildCifRequest):
                     job_id,
                     f"CIF 组装完成：成功 {res['success_count']}/{res['requested_count']}，打包为 {res['zip_filename']}",
                 )
-                _jobs[job_id]["result"] = res
-                _jobs[job_id]["status"] = "done"
+                _finish_job(job_id, "done", result=res)
                 record_history(
                     job_id,
                     "egmof_cif",
@@ -2295,8 +2460,7 @@ def egmof_build_cif(req: EgmofBuildCifRequest):
                 )
             except Exception as exc:
                 append_job_log(job_id, f"CIF 组装失败：{exc}")
-                _jobs[job_id]["error"] = str(exc)
-                _jobs[job_id]["status"] = "error"
+                _finish_job(job_id, "error", error=str(exc))
                 record_history(
                     job_id,
                     "egmof_cif",
@@ -2307,7 +2471,8 @@ def egmof_build_cif(req: EgmofBuildCifRequest):
                     started_at=started,
                 )
             finally:
-                _cancel_events.pop(job_id, None)
+                with _jobs_lock:
+                    _cancel_events.pop(job_id, None)
 
     threading.Thread(target=worker, daemon=True).start()
     return {"job_id": job_id}

@@ -1,0 +1,153 @@
+"""Guards for WCAG 2.2 SC 4.1.3 centralized live-region announcer and inline status regions."""
+
+from __future__ import annotations
+
+import re
+import unittest
+from html.parser import HTMLParser
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+STATIC = ROOT / "app" / "static"
+INDEX_HTML = STATIC / "index.html"
+APP_JS = STATIC / "app.js"
+THEORY_JS = STATIC / "theory.js"
+I18N_JS = STATIC / "i18n.js"
+STYLES_CSS = STATIC / "styles.css"
+
+
+class _ElementCollector(HTMLParser):
+    """Collects HTML elements by id along with their tag, attributes, and source order."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.by_id: dict[str, dict] = {}
+        self.order: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attr_map = {k: (v or "") for k, v in attrs}
+        el_id = attr_map.get("id")
+        if el_id:
+            self.by_id[el_id] = {"tag": tag, "attrs": attr_map}
+            self.order.append(el_id)
+
+
+def _parse_index() -> _ElementCollector:
+    parser = _ElementCollector()
+    parser.feed(INDEX_HTML.read_text(encoding="utf-8"))
+    return parser
+
+
+class LiveRegionMarkupTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.parsed = _parse_index()
+        cls.html = INDEX_HTML.read_text(encoding="utf-8")
+
+    def test_persistent_sr_only_announcers_mounted_after_global_toast(self) -> None:
+        for el_id in ("global-toast", "a11y-status-announcer", "a11y-alert-announcer"):
+            self.assertIn(el_id, self.parsed.by_id, f"Missing #{el_id} in index.html")
+
+        toast_idx = self.parsed.order.index("global-toast")
+        status_idx = self.parsed.order.index("a11y-status-announcer")
+        alert_idx = self.parsed.order.index("a11y-alert-announcer")
+        self.assertEqual(status_idx, toast_idx + 1, "#a11y-status-announcer should immediately follow #global-toast")
+        self.assertEqual(alert_idx, status_idx + 1, "#a11y-alert-announcer should immediately follow #a11y-status-announcer")
+
+        status_attrs = self.parsed.by_id["a11y-status-announcer"]["attrs"]
+        self.assertIn("sr-only", status_attrs.get("class", "").split())
+        self.assertNotIn("hidden", status_attrs.get("class", "").split())
+        self.assertEqual(status_attrs.get("role"), "status")
+        self.assertEqual(status_attrs.get("aria-live"), "polite")
+        self.assertEqual(status_attrs.get("aria-atomic"), "true")
+
+        alert_attrs = self.parsed.by_id["a11y-alert-announcer"]["attrs"]
+        self.assertIn("sr-only", alert_attrs.get("class", "").split())
+        self.assertNotIn("hidden", alert_attrs.get("class", "").split())
+        self.assertEqual(alert_attrs.get("role"), "alert")
+        self.assertEqual(alert_attrs.get("aria-live"), "assertive")
+        self.assertEqual(alert_attrs.get("aria-atomic"), "true")
+
+    def test_global_toast_does_not_carry_live_region_attributes(self) -> None:
+        toast_attrs = self.parsed.by_id["global-toast"]["attrs"]
+        self.assertNotIn("role", toast_attrs)
+        self.assertNotIn("aria-live", toast_attrs)
+
+    def test_sr_only_css_never_uses_display_none_or_visibility_hidden(self) -> None:
+        css = STYLES_CSS.read_text(encoding="utf-8")
+        match = re.search(r"\.sr-only\s*\{([^}]*)\}", css, flags=re.S)
+        self.assertIsNotNone(match, ".sr-only rule missing from styles.css")
+        body = match.group(1)
+        self.assertNotRegex(body, r"display\s*:\s*none")
+        self.assertNotRegex(body, r"visibility\s*:\s*hidden")
+
+    def test_inline_status_elements_have_polite_status_roles(self) -> None:
+        expected_ids = (
+            "inspect-summary",
+            "encode-status-badge",
+            "train-status-badge",
+            "egmof-gen-status-badge",
+            "search-status-badge",
+            "search-result-meta",
+            "cluster-status-badge",
+            "theory-match-count",
+        )
+        for el_id in expected_ids:
+            self.assertIn(el_id, self.parsed.by_id, f"Missing #{el_id}")
+            attrs = self.parsed.by_id[el_id]["attrs"]
+            self.assertEqual(attrs.get("role"), "status", f"#{el_id} missing role='status'")
+            self.assertEqual(attrs.get("aria-live"), "polite", f"#{el_id} missing aria-live='polite'")
+
+    def test_queue_now_splits_live_status_from_elapsed_timer(self) -> None:
+        self.assertIn("queue-now-status", self.parsed.by_id)
+        self.assertIn("queue-now-time", self.parsed.by_id)
+
+        status_attrs = self.parsed.by_id["queue-now-status"]["attrs"]
+        self.assertEqual(status_attrs.get("role"), "status")
+        self.assertEqual(status_attrs.get("aria-live"), "polite")
+
+        time_attrs = self.parsed.by_id["queue-now-time"]["attrs"]
+        self.assertNotIn("role", time_attrs)
+        self.assertNotIn("aria-live", time_attrs)
+
+    def test_raw_log_boxes_do_not_use_live_regions(self) -> None:
+        log_ids = (
+            "encode-log-box",
+            "train-log-box",
+            "search-log-box",
+            "cluster-log-box",
+            "egmof-gen-log-box",
+        )
+        for el_id in log_ids:
+            self.assertIn(el_id, self.parsed.by_id, f"Missing #{el_id}")
+            attrs = self.parsed.by_id[el_id]["attrs"]
+            self.assertNotEqual(attrs.get("role"), "log", f"#{el_id} must not use role='log'")
+            self.assertNotIn("aria-live", attrs, f"#{el_id} must not use aria-live")
+
+
+class LiveRegionWiringTests(unittest.TestCase):
+    def test_app_js_wires_announcer_and_guards(self) -> None:
+        app_js = APP_JS.read_text(encoding="utf-8")
+        self.assertIn("window.ZAO_ANNOUNCE = ZAO_ANNOUNCE", app_js)
+        self.assertIn('ZAO_ANNOUNCE.alert(msg)', app_js)
+        self.assertIn('ZAO_ANNOUNCE.status(msg)', app_js)
+        self.assertIn('scaffold.toast_done', app_js)
+        self.assertIn('search.toast_done', app_js)
+        self.assertIn('cluster.toast_done', app_js)
+        self.assertIn("state.lastSystemOk === false", app_js)
+        self.assertIn("state.lastQueueNowKey", app_js)
+        self.assertIn("muteDuring(", app_js)
+
+    def test_theory_js_debounces_match_count_updates(self) -> None:
+        theory_js = THEORY_JS.read_text(encoding="utf-8")
+        self.assertIn("debounceCount", theory_js)
+        self.assertIn("setTimeout(writeCount, 300)", theory_js)
+        self.assertIn('applyTheoryFilter({ debounceCount: true })', theory_js)
+
+    def test_i18n_js_guards_set_lang_with_mute_during(self) -> None:
+        i18n_js = I18N_JS.read_text(encoding="utf-8")
+        self.assertIn("window.ZAO_ANNOUNCE.muteDuring", i18n_js)
+
+
+if __name__ == "__main__":
+    unittest.main()
