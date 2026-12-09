@@ -494,20 +494,7 @@ def inspect_single_molecule(smi: str, name: str) -> dict[str, Any]:
 
 
 def compute_pca_2d(valid_emb: np.ndarray) -> tuple[list[list[float]], list[float]]:
-    n = valid_emb.shape[0]
-    if n == 0:
-        return [], [0.0, 0.0]
-    if n == 1:
-        return [[0.0, 0.0]], [1.0, 0.0]
-    centered = valid_emb - valid_emb.mean(axis=0, keepdims=True)
-    _, s, vt = np.linalg.svd(centered, full_matrices=False)
-    coords = centered @ vt[:2].T
-    if coords.shape[1] < 2:
-        coords = np.hstack([coords, np.zeros((n, 2 - coords.shape[1]), dtype=np.float32)])
-    var = s ** 2
-    total_var = float(var.sum()) if float(var.sum()) > 1e-12 else 1.0
-    ratio = [float(var[i] / total_var) if i < len(var) else 0.0 for i in range(2)]
-    return coords.tolist(), ratio
+    return sim.pca_2d(valid_emb)
 
 
 def compute_cosine_matrix(valid_emb: np.ndarray) -> list[list[float]]:
