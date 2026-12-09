@@ -7,6 +7,7 @@
     trainDataset: null, // { smiles, y, names }
     inspectTimer: null,
     systemTimer: null,
+    manualSystemRefreshPending: false,
     egmofStatus: null,
     egmofMofs: [],
     egmofExtracted: null,
@@ -96,14 +97,168 @@
     return { smiles, names };
   }
 
+  function isAbortError(err) {
+    return Boolean(err && (err.name === "AbortError" || err.code === 20));
+  }
+
   async function apiJson(url, opts = {}) {
     const res = await fetch(url, opts);
-    const data = await res.json().catch(() => ({}));
+    const data = await res.json().catch((err) => {
+      if (isAbortError(err)) throw err;
+      return {};
+    });
     if (!res.ok) {
       throw new Error(data.detail || data.error || `HTTP ${res.status}`);
     }
     return data;
   }
+
+  // ---------------------------------------------------------------------------
+  // Shared pending-action & latest-request race guards
+  // ---------------------------------------------------------------------------
+
+  const activePendingControls = new Map();
+  const latestScopes = new Map();
+
+  function renderBusyControlContent(controlEl, label) {
+    controlEl.innerHTML = `<span class="btn-spinner" aria-hidden="true"></span><span>${escapeHtml(label)}</span>`;
+  }
+
+  function resolveBusyLabel(entry) {
+    if (entry.busyKey) return t(entry.busyKey);
+    if (entry.busyLabel) return entry.busyLabel;
+    return t("pending.working");
+  }
+
+  function setControlBusy(controlEl, busy, options = {}) {
+    if (!controlEl) return;
+    if (busy) {
+      if (activePendingControls.has(controlEl)) return;
+      const inputEl =
+        options.inputEl ||
+        (controlEl.tagName === "LABEL" && controlEl.htmlFor ? $(controlEl.htmlFor) : null);
+      const entry = {
+        busyKey: options.busyKey || "pending.working",
+        busyLabel: options.busyLabel || null,
+        idleKey: options.idleKey || controlEl.getAttribute("data-i18n") || null,
+        originalHtml: controlEl.innerHTML,
+        inputEl,
+        hasDisabledProp: "disabled" in controlEl,
+        prevDisabled: "disabled" in controlEl ? Boolean(controlEl.disabled) : false,
+        prevAriaDisabled: controlEl.getAttribute("aria-disabled"),
+        prevInputDisabled: inputEl ? Boolean(inputEl.disabled) : false,
+      };
+      activePendingControls.set(controlEl, entry);
+      if (entry.hasDisabledProp) {
+        controlEl.disabled = true;
+      } else {
+        controlEl.setAttribute("aria-disabled", "true");
+      }
+      if (inputEl) {
+        inputEl.disabled = true;
+      }
+      controlEl.setAttribute("aria-busy", "true");
+      controlEl.classList.add("is-busy");
+      renderBusyControlContent(controlEl, resolveBusyLabel(entry));
+      return;
+    }
+
+    const entry = activePendingControls.get(controlEl);
+    if (!entry) return;
+    activePendingControls.delete(controlEl);
+    controlEl.classList.remove("is-busy");
+    controlEl.removeAttribute("aria-busy");
+    if (entry.hasDisabledProp) {
+      controlEl.disabled = entry.prevDisabled;
+    } else if (entry.prevAriaDisabled === null) {
+      controlEl.removeAttribute("aria-disabled");
+    } else {
+      controlEl.setAttribute("aria-disabled", entry.prevAriaDisabled);
+    }
+    if (entry.inputEl) {
+      entry.inputEl.disabled = entry.prevInputDisabled;
+    }
+    if (entry.idleKey) {
+      controlEl.textContent = t(entry.idleKey);
+    } else {
+      controlEl.innerHTML = entry.originalHtml;
+    }
+  }
+
+  function refreshBusyControlsOnLangChange() {
+    activePendingControls.forEach((entry, controlEl) => {
+      if (controlEl.isConnected) {
+        renderBusyControlContent(controlEl, resolveBusyLabel(entry));
+      }
+    });
+  }
+
+  async function runPendingAction(controlEl, actionFn, options = {}) {
+    if (!controlEl) {
+      return await actionFn();
+    }
+    if (activePendingControls.has(controlEl)) {
+      return undefined;
+    }
+    setControlBusy(controlEl, true, options);
+    try {
+      return await actionFn();
+    } finally {
+      setControlBusy(controlEl, false);
+    }
+  }
+
+  function createLatestRunner(scopeKey) {
+    let seq = 0;
+    let activeController = null;
+
+    const runner = {
+      scopeKey,
+      abort() {
+        seq += 1;
+        if (activeController) {
+          activeController.abort();
+          activeController = null;
+        }
+      },
+      isPending() {
+        return activeController !== null;
+      },
+      async run(taskFn) {
+        const token = ++seq;
+        if (activeController) {
+          activeController.abort();
+        }
+        const controller = new AbortController();
+        activeController = controller;
+        const isCurrent = () => token === seq && !controller.signal.aborted;
+        try {
+          const result = await taskFn({ signal: controller.signal, token, isCurrent });
+          return { stale: !isCurrent(), aborted: false, result };
+        } catch (err) {
+          if (isAbortError(err) || !isCurrent()) {
+            return { stale: true, aborted: isAbortError(err), error: err };
+          }
+          throw err;
+        } finally {
+          if (activeController === controller) {
+            activeController = null;
+          }
+        }
+      },
+    };
+
+    latestScopes.set(scopeKey, runner);
+    return runner;
+  }
+
+  const systemRunner = createLatestRunner("system");
+  const inspectRunner = createLatestRunner("inspect");
+  const egmofStatusRunner = createLatestRunner("egmof-status");
+  const extractLinkersRunner = createLatestRunner("extract-linkers");
+  const librariesRunner = createLatestRunner("libraries");
+  const libraryMoleculesRunner = createLatestRunner("library-molecules");
+  const historyRunner = createLatestRunner("history");
 
   // ---------------------------------------------------------------------------
   // Navigation & Engine Switcher
@@ -162,9 +317,20 @@
     }
   }
 
-  async function refreshSystem(refreshWsl = false) {
+  async function refreshSystem(refreshWsl = false, opts = {}) {
+    const { background = false, notifyError = false } = opts;
+    if ((background || !refreshWsl) && state.manualSystemRefreshPending) {
+      return;
+    }
+    if (refreshWsl) {
+      state.manualSystemRefreshPending = true;
+    }
     try {
-      const data = await apiJson(`/api/system?refresh_wsl=${refreshWsl ? "true" : "false"}`);
+      const outcome = await systemRunner.run(({ signal }) =>
+        apiJson(`/api/system?refresh_wsl=${refreshWsl ? "true" : "false"}`, { signal })
+      );
+      if (outcome.stale) return;
+      const data = outcome.result;
       state.lastSystem = data;
       state.lastSystemOk = true;
       renderSystemTelemetry(data);
@@ -179,8 +345,16 @@
       renderSystemTab(data);
       renderModelsDropdown(data.models || []);
     } catch (err) {
+      if (isAbortError(err)) return;
       state.lastSystemOk = false;
       $("pill-vram").textContent = t("gpu.disconnected");
+      if (notifyError) {
+        showToast(err.message, "error");
+      }
+    } finally {
+      if (refreshWsl) {
+        state.manualSystemRefreshPending = false;
+      }
     }
   }
 
@@ -258,39 +432,79 @@
     }
   }
 
-  $("btn-unload-vram").addEventListener("click", async () => {
-    try {
-      const res = await apiJson("/api/unload", { method: "POST" });
-      showToast(res.was_loaded ? t("toast.unloaded") : t("toast.no_model_loaded"));
-      refreshSystem();
-    } catch (err) {
-      showToast(err.message, "error");
-    }
-  });
+  $("btn-unload-vram").addEventListener("click", () =>
+    runPendingAction(
+      $("btn-unload-vram"),
+      async () => {
+        try {
+          const res = await apiJson("/api/unload", { method: "POST" });
+          showToast(res.was_loaded ? t("toast.unloaded") : t("toast.no_model_loaded"));
+          refreshSystem();
+        } catch (err) {
+          showToast(err.message, "error");
+        }
+      },
+      { busyKey: "pending.unloading" }
+    )
+  );
 
-  $("btn-shutdown").addEventListener("click", async () => {
+  $("btn-shutdown").addEventListener("click", () => {
     if (!confirm(t("confirm.shutdown"))) return;
-    try {
-      await apiJson("/api/shutdown", { method: "POST" });
-      clearInterval(state.systemTimer);
-      clearInterval(state.queueTimer);
-      document.body.innerHTML = `
-        <div style="display:flex;align-items:center;justify-content:center;height:100vh;background:var(--bg-canvas,#f6f8fa);font-family:var(--font-sans,'Segoe UI',sans-serif);">
-          <div style="background:var(--bg-surface,#fff);border:1px solid var(--border-default,#dde3ea);border-radius:12px;padding:28px 36px;text-align:center;max-width:420px;">
-            <h2 style="margin:0 0 8px;color:var(--text-primary,#111827);">${escapeHtml(t("shutdown.title"))}</h2>
-            <p style="margin:0;color:var(--text-secondary,#556275);">${escapeHtml(t("shutdown.desc"))}</p>
-          </div>
-        </div>`;
-    } catch (err) {
-      showToast(err.message, "error");
-    }
+    return runPendingAction(
+      $("btn-shutdown"),
+      async () => {
+        try {
+          await apiJson("/api/shutdown", { method: "POST" });
+          clearInterval(state.systemTimer);
+          clearInterval(state.queueTimer);
+          document.body.innerHTML = `
+            <div style="display:flex;align-items:center;justify-content:center;height:100vh;background:var(--bg-canvas,#f6f8fa);font-family:var(--font-sans,'Segoe UI',sans-serif);">
+              <div style="background:var(--bg-surface,#fff);border:1px solid var(--border-default,#dde3ea);border-radius:12px;padding:28px 36px;text-align:center;max-width:420px;">
+                <h2 style="margin:0 0 8px;color:var(--text-primary,#111827);">${escapeHtml(t("shutdown.title"))}</h2>
+                <p style="margin:0;color:var(--text-secondary,#556275);">${escapeHtml(t("shutdown.desc"))}</p>
+              </div>
+            </div>`;
+        } catch (err) {
+          showToast(err.message, "error");
+        }
+      },
+      { busyKey: "pending.shutting_down" }
+    );
   });
 
-  $("btn-open-outputs").addEventListener("click", () => apiJson("/api/open-folder", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ folder: "outputs" }) }));
-  $("btn-open-outputs-dir").addEventListener("click", () => apiJson("/api/open-folder", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ folder: "outputs" }) }));
-  $("btn-open-models-dir").addEventListener("click", () => apiJson("/api/open-folder", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ folder: "models" }) }));
-  $("btn-refresh-system").addEventListener("click", () => refreshSystem(true));
-  $("btn-refresh-models").addEventListener("click", () => refreshSystem(false));
+  function openFolderAction(folder, controlEl) {
+    return runPendingAction(
+      controlEl,
+      async () => {
+        try {
+          await apiJson("/api/open-folder", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ folder }),
+          });
+        } catch (err) {
+          if (!isAbortError(err)) {
+            showToast(err.message, "error");
+          }
+        }
+      },
+      { busyKey: "pending.opening" }
+    );
+  }
+
+  $("btn-open-outputs").addEventListener("click", () => openFolderAction("outputs", $("btn-open-outputs")));
+  $("btn-open-outputs-dir").addEventListener("click", () => openFolderAction("outputs", $("btn-open-outputs-dir")));
+  $("btn-open-models-dir").addEventListener("click", () => openFolderAction("models", $("btn-open-models-dir")));
+  $("btn-refresh-system").addEventListener("click", () =>
+    runPendingAction($("btn-refresh-system"), () => refreshSystem(true, { notifyError: true }), {
+      busyKey: "pending.refreshing",
+    })
+  );
+  $("btn-refresh-models").addEventListener("click", () =>
+    runPendingAction($("btn-refresh-models"), () => refreshSystem(false, { notifyError: true }), {
+      busyKey: "pending.refreshing",
+    })
+  );
 
   // ---------------------------------------------------------------------------
   // Polling helper
@@ -355,23 +569,42 @@
       .join("");
   }
 
+  function setInspectLoading(loading) {
+    const ind = $("inspect-loading");
+    if (ind) ind.classList.toggle("hidden", !loading);
+    const grid = $("inspect-grid");
+    if (grid) grid.classList.toggle("is-loading", loading);
+  }
+
   async function runInspect() {
     const { smiles, names } = parseSmilesLines($("encode-smiles-input").value);
     if (!smiles.length) {
+      inspectRunner.abort();
+      setInspectLoading(false);
       state.lastInspect = null;
       $("inspect-summary").textContent = t("encode.inspect_waiting");
       $("inspect-grid").innerHTML = `<div class="empty-state">${escapeHtml(t("encode.inspect_empty"))}</div>`;
       return;
     }
+    setInspectLoading(true);
     try {
-      const res = await apiJson("/api/inspect", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ smiles, names }),
-      });
-      renderInspectResult(res);
+      const outcome = await inspectRunner.run(({ signal }) =>
+        apiJson("/api/inspect", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ smiles, names }),
+          signal,
+        })
+      );
+      if (outcome.stale) return;
+      renderInspectResult(outcome.result);
     } catch (err) {
+      if (isAbortError(err)) return;
       $("inspect-summary").textContent = t("encode.inspect_err", { msg: err.message });
+    } finally {
+      if (!inspectRunner.isPending()) {
+        setInspectLoading(false);
+      }
     }
   }
 
@@ -390,30 +623,37 @@
     runInspect();
   });
 
-  $("encode-file-input").addEventListener("change", async (e) => {
+  $("encode-file-input").addEventListener("change", (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const fd = new FormData();
-    fd.append("file", file);
-    try {
-      const data = await apiJson("/api/parse-csv", { method: "POST", body: fd });
-      state.encodeCsvData = data;
-      state.lastEncodeCsvInfo = { fileName: file.name, rowCount: data.row_count };
-      $("encode-csv-info").textContent = t("encode.csv_loaded", { name: file.name, rows: data.row_count });
-      $("encode-csv-smiles-col").innerHTML = data.columns.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
-      $("encode-csv-smiles-col").value = data.smiles_col;
-      const nameOpts = [`<option value="">${escapeHtml(t("encode.auto_number"))}</option>`].concat(
-        data.columns.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`)
-      );
-      $("encode-csv-name-col").innerHTML = nameOpts.join("");
-      const guessName = data.columns.find((c) => /name|id|compound|mol/i.test(c) && c !== data.smiles_col) || "";
-      $("encode-csv-name-col").value = guessName;
-      $("encode-csv-mapper").classList.remove("hidden");
-    } catch (err) {
-      showToast(err.message, "error");
-    } finally {
-      e.target.value = "";
-    }
+    const labelEl = document.querySelector('label[for="encode-file-input"]');
+    return runPendingAction(
+      labelEl,
+      async () => {
+        const fd = new FormData();
+        fd.append("file", file);
+        try {
+          const data = await apiJson("/api/parse-csv", { method: "POST", body: fd });
+          state.encodeCsvData = data;
+          state.lastEncodeCsvInfo = { fileName: file.name, rowCount: data.row_count };
+          $("encode-csv-info").textContent = t("encode.csv_loaded", { name: file.name, rows: data.row_count });
+          $("encode-csv-smiles-col").innerHTML = data.columns.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
+          $("encode-csv-smiles-col").value = data.smiles_col;
+          const nameOpts = [`<option value="">${escapeHtml(t("encode.auto_number"))}</option>`].concat(
+            data.columns.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`)
+          );
+          $("encode-csv-name-col").innerHTML = nameOpts.join("");
+          const guessName = data.columns.find((c) => /name|id|compound|mol/i.test(c) && c !== data.smiles_col) || "";
+          $("encode-csv-name-col").value = guessName;
+          $("encode-csv-mapper").classList.remove("hidden");
+        } catch (err) {
+          showToast(err.message, "error");
+        } finally {
+          e.target.value = "";
+        }
+      },
+      { busyKey: "pending.importing", inputEl: e.target }
+    );
   });
 
   $("btn-apply-encode-csv").addEventListener("click", () => {
@@ -441,7 +681,7 @@
     }
 
     const btn = $("btn-run-encode");
-    btn.disabled = true;
+    setControlBusy(btn, true, { busyKey: "pending.running" });
     state.lastEncodeStatus = "running";
     $("encode-progress-card").classList.remove("hidden");
     $("encode-results").classList.add("hidden");
@@ -469,7 +709,7 @@
         job_id,
         $("encode-log-box"),
         (res) => {
-          btn.disabled = false;
+          setControlBusy(btn, false);
           state.lastEncodeStatus = "done";
           $("encode-status-badge").className = "badge badge-ok";
           $("encode-status-badge").textContent = t("common.done");
@@ -477,7 +717,7 @@
           showToast(t("encode.toast_done", { valid: res.valid_count, total: res.total_count }));
         },
         (errMsg) => {
-          btn.disabled = false;
+          setControlBusy(btn, false);
           state.lastEncodeStatus = "error";
           $("encode-status-badge").className = "badge badge-err";
           $("encode-status-badge").textContent = t("common.failed");
@@ -485,7 +725,7 @@
         }
       );
     } catch (err) {
-      btn.disabled = false;
+      setControlBusy(btn, false);
       state.lastEncodeStatus = "error";
       $("encode-status-badge").className = "badge badge-err";
       $("encode-status-badge").textContent = t("common.failed");
@@ -642,28 +882,35 @@
     showToast(t("train.esol_toast"));
   });
 
-  $("train-file-input").addEventListener("change", async (e) => {
+  $("train-file-input").addEventListener("change", (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const fd = new FormData();
-    fd.append("file", file);
-    try {
-      const data = await apiJson("/api/parse-csv", { method: "POST", body: fd });
-      state.trainCsvData = data;
-      $("train-smiles-col").innerHTML = data.columns.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
-      $("train-smiles-col").value = data.smiles_col;
-      $("train-target-col").innerHTML = data.columns.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
-      if (data.target_candidates.length) {
-        $("train-target-col").value = data.target_candidates[0];
-      }
-      $("train-csv-mapper").classList.remove("hidden");
-      state.lastTrainDatasetInfo = { mode: "csv_loaded", fileName: file.name, rowCount: data.row_count };
-      $("train-dataset-status").textContent = t("train.csv_loaded", { name: file.name, rows: data.row_count });
-    } catch (err) {
-      showToast(err.message, "error");
-    } finally {
-      e.target.value = "";
-    }
+    const labelEl = document.querySelector('label[for="train-file-input"]');
+    return runPendingAction(
+      labelEl,
+      async () => {
+        const fd = new FormData();
+        fd.append("file", file);
+        try {
+          const data = await apiJson("/api/parse-csv", { method: "POST", body: fd });
+          state.trainCsvData = data;
+          $("train-smiles-col").innerHTML = data.columns.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
+          $("train-smiles-col").value = data.smiles_col;
+          $("train-target-col").innerHTML = data.columns.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
+          if (data.target_candidates.length) {
+            $("train-target-col").value = data.target_candidates[0];
+          }
+          $("train-csv-mapper").classList.remove("hidden");
+          state.lastTrainDatasetInfo = { mode: "csv_loaded", fileName: file.name, rowCount: data.row_count };
+          $("train-dataset-status").textContent = t("train.csv_loaded", { name: file.name, rows: data.row_count });
+        } catch (err) {
+          showToast(err.message, "error");
+        } finally {
+          e.target.value = "";
+        }
+      },
+      { busyKey: "pending.importing", inputEl: e.target }
+    );
   });
 
   $("btn-apply-train-csv").addEventListener("click", () => {
@@ -699,7 +946,7 @@
       return;
     }
     const btn = $("btn-run-train");
-    btn.disabled = true;
+    setControlBusy(btn, true, { busyKey: "pending.running" });
     state.lastTrainStatus = "running";
     $("train-progress-wrap").classList.remove("hidden");
     $("train-results").classList.add("hidden");
@@ -732,7 +979,7 @@
         job_id,
         $("train-log-box"),
         (res) => {
-          btn.disabled = false;
+          setControlBusy(btn, false);
           state.lastTrainStatus = "done";
           $("train-status-badge").className = "badge badge-ok";
           $("train-status-badge").textContent = t("train.status_done");
@@ -740,7 +987,7 @@
           showToast(t("train.toast_saved", { name: res.model_name }));
         },
         (errMsg) => {
-          btn.disabled = false;
+          setControlBusy(btn, false);
           state.lastTrainStatus = "error";
           $("train-status-badge").className = "badge badge-err";
           $("train-status-badge").textContent = t("common.failed");
@@ -748,7 +995,7 @@
         }
       );
     } catch (err) {
-      btn.disabled = false;
+      setControlBusy(btn, false);
       state.lastTrainStatus = "error";
       $("train-status-badge").className = "badge badge-err";
       $("train-status-badge").textContent = t("common.failed");
@@ -838,7 +1085,7 @@
       return;
     }
     const btn = $("btn-run-predict");
-    btn.disabled = true;
+    setControlBusy(btn, true, { busyKey: "pending.running" });
     $("pred-progress-wrap").classList.remove("hidden");
     $("pred-results").classList.add("hidden");
     $("pred-log-box").textContent = t("predict.log_loading");
@@ -854,17 +1101,17 @@
         job_id,
         $("pred-log-box"),
         (res) => {
-          btn.disabled = false;
+          setControlBusy(btn, false);
           renderPredictResults(res);
           showToast(t("predict.toast_done", { sec: res.elapsed_sec }));
         },
         (errMsg) => {
-          btn.disabled = false;
+          setControlBusy(btn, false);
           showToast(errMsg, "error");
         }
       );
     } catch (err) {
-      btn.disabled = false;
+      setControlBusy(btn, false);
       showToast(err.message, "error");
     }
   });
@@ -934,7 +1181,7 @@
       .join("");
   }
 
-  $("btn-run-scaffold").addEventListener("click", async () => {
+  $("btn-run-scaffold").addEventListener("click", () => {
     const { smiles, names } = parseSmilesLines($("scaffold-smiles-input").value);
     if (!smiles.length) {
       showToast(t("scaffold.toast_no_smiles"), "error");
@@ -942,24 +1189,30 @@
     }
     const mode = $("scaf-mode").value;
     const paramVal = Number($("scaf-param").value);
-    try {
-      const res = await apiJson("/api/scaffold", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          smiles,
-          names,
-          scaffold_type: $("scaf-type").value,
-          split_mode: mode,
-          n_splits: mode === "kfold" ? Math.round(paramVal) : 5,
-          test_size: mode === "shuffle" ? paramVal : 0.2,
-        }),
-      });
-      renderScaffoldResults(res);
-      refreshSystem();
-    } catch (err) {
-      showToast(err.message, "error");
-    }
+    return runPendingAction(
+      $("btn-run-scaffold"),
+      async () => {
+        try {
+          const res = await apiJson("/api/scaffold", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              smiles,
+              names,
+              scaffold_type: $("scaf-type").value,
+              split_mode: mode,
+              n_splits: mode === "kfold" ? Math.round(paramVal) : 5,
+              test_size: mode === "shuffle" ? paramVal : 0.2,
+            }),
+          });
+          renderScaffoldResults(res);
+          refreshSystem();
+        } catch (err) {
+          showToast(err.message, "error");
+        }
+      },
+      { busyKey: "pending.splitting" }
+    );
   });
 
   // ---------------------------------------------------------------------------
@@ -1027,46 +1280,78 @@
     devSel.innerHTML = devs.map((d) => `<option value="${escapeHtml(d)}">${escapeHtml(d)}</option>`).join("");
     devSel.value = devs.includes(prevDev) ? prevDev : status.default_device || "auto";
 
-    $("btn-run-egmof-gen").disabled = !(status.binary_found && status.models_ready);
-    $("btn-run-egmof-gen").title =
+    const genBtn = $("btn-run-egmof-gen");
+    if (!activePendingControls.has(genBtn)) {
+      genBtn.disabled = !(status.binary_found && status.models_ready);
+    }
+    genBtn.title =
       status.binary_found && status.models_ready ? t("egmof.gen_title_ok") : t("egmof.gen_title_no");
 
-    $("btn-egmof-build-cif").disabled = !status.cif_builder_ready;
-    $("btn-egmof-build-cif").title = status.cif_builder_ready ? t("egmof.cif_title_ok") : t("egmof.cif_title_no");
-  }
-
-  async function refreshEgmofStatus() {
-    try {
-      const status = await apiJson("/api/egmof/status");
-      renderEgmofStatus(status);
-    } catch {
-      // ignore if backend starting
+    const cifBtn = $("btn-egmof-build-cif");
+    if (!activePendingControls.has(cifBtn)) {
+      cifBtn.disabled = !status.cif_builder_ready;
     }
+    cifBtn.title = status.cif_builder_ready ? t("egmof.cif_title_ok") : t("egmof.cif_title_no");
   }
 
-  $("btn-egmof-refresh").addEventListener("click", async () => {
-    await refreshEgmofStatus();
-    showToast(t("egmof.toast_refreshed"));
-  });
-
-  $("btn-save-egmof-config").addEventListener("click", async () => {
+  async function refreshEgmofStatus({ silent = true } = {}) {
     try {
-      const status = await apiJson("/api/egmof/config", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          egmof_rs_bin: $("cfg-egmof-bin").value.trim(),
-          models_dir: $("cfg-egmof-models").value.trim(),
-          egmof_repo_dir: $("cfg-egmof-repo").value.trim(),
-          egmof_python_bin: $("cfg-egmof-python").value.trim(),
-        }),
-      });
-      renderEgmofStatus(status);
-      showToast(t("egmof.toast_saved"));
+      const outcome = await egmofStatusRunner.run(({ signal }) =>
+        apiJson("/api/egmof/status", { signal })
+      );
+      if (outcome.stale) return false;
+      renderEgmofStatus(outcome.result);
+      return true;
     } catch (err) {
-      showToast(err.message, "error");
+      if (isAbortError(err)) return false;
+      if (!silent) throw err;
+      return false;
     }
-  });
+  }
+
+  $("btn-egmof-refresh").addEventListener("click", () =>
+    runPendingAction(
+      $("btn-egmof-refresh"),
+      async () => {
+        try {
+          const updated = await refreshEgmofStatus({ silent: false });
+          if (updated) {
+            showToast(t("egmof.toast_refreshed"));
+          }
+        } catch (err) {
+          if (!isAbortError(err)) {
+            showToast(err.message, "error");
+          }
+        }
+      },
+      { busyKey: "pending.checking" }
+    )
+  );
+
+  $("btn-save-egmof-config").addEventListener("click", () =>
+    runPendingAction(
+      $("btn-save-egmof-config"),
+      async () => {
+        try {
+          const status = await apiJson("/api/egmof/config", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              egmof_rs_bin: $("cfg-egmof-bin").value.trim(),
+              models_dir: $("cfg-egmof-models").value.trim(),
+              egmof_repo_dir: $("cfg-egmof-repo").value.trim(),
+              egmof_python_bin: $("cfg-egmof-python").value.trim(),
+            }),
+          });
+          renderEgmofStatus(status);
+          showToast(t("egmof.toast_saved"));
+        } catch (err) {
+          showToast(err.message, "error");
+        }
+      },
+      { busyKey: "pending.saving" }
+    )
+  );
 
   function renderEgmofMofs(mofs, metrics = null, mofCsvName = null) {
     state.egmofMofs = mofs || [];
@@ -1219,20 +1504,28 @@
   async function runExtractLinkers(metrics = null, mofCsvName = null) {
     const mofs = parseMofTextarea($("egmof-mof-input").value);
     if (!mofs.length) {
+      extractLinkersRunner.abort();
+      $("egmof-linker-grid")?.classList.remove("is-loading");
       showToast(t("egmof.toast_need_mofs"), "error");
       return;
     }
+    $("egmof-linker-grid")?.classList.add("is-loading");
     try {
-      const data = await apiJson("/api/egmof/extract-linkers", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          mofs,
-          capping_mode: $("egmof-cap-mode").value,
-          deduplicate: $("egmof-dedup").checked,
-          save_csv: true,
-        }),
-      });
+      const outcome = await extractLinkersRunner.run(({ signal }) =>
+        apiJson("/api/egmof/extract-linkers", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            mofs,
+            capping_mode: $("egmof-cap-mode").value,
+            deduplicate: $("egmof-dedup").checked,
+            save_csv: true,
+          }),
+          signal,
+        })
+      );
+      if (outcome.stale) return;
+      const data = outcome.result;
       renderEgmofExtraction(data, metrics, mofCsvName);
       refreshSystem();
       showToast(
@@ -1242,37 +1535,59 @@
         })
       );
     } catch (err) {
+      if (isAbortError(err)) return;
       showToast(err.message, "error");
+    } finally {
+      if (!extractLinkersRunner.isPending()) {
+        $("egmof-linker-grid")?.classList.remove("is-loading");
+      }
     }
   }
 
-  $("btn-load-egmof-demo").addEventListener("click", async () => {
-    try {
-      const data = await apiJson("/api/egmof/demo");
-      $("egmof-mof-input").value = formatMofTextarea(data.mofs || []);
-      await runExtractLinkers();
-    } catch (err) {
-      showToast(err.message, "error");
-    }
-  });
+  $("btn-load-egmof-demo").addEventListener("click", () =>
+    runPendingAction(
+      $("btn-load-egmof-demo"),
+      async () => {
+        try {
+          const data = await apiJson("/api/egmof/demo");
+          $("egmof-mof-input").value = formatMofTextarea(data.mofs || []);
+          await runExtractLinkers();
+        } catch (err) {
+          if (!isAbortError(err)) showToast(err.message, "error");
+        }
+      },
+      { busyKey: "pending.loading" }
+    )
+  );
 
-  $("egmof-file-input").addEventListener("change", async (e) => {
+  $("egmof-file-input").addEventListener("change", (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const fd = new FormData();
-    fd.append("file", file);
-    try {
-      const data = await apiJson("/api/egmof/parse-mof-csv", { method: "POST", body: fd });
-      $("egmof-mof-input").value = formatMofTextarea(data.mofs || []);
-      await runExtractLinkers();
-    } catch (err) {
-      showToast(err.message, "error");
-    } finally {
-      e.target.value = "";
-    }
+    const labelEl = document.querySelector('label[for="egmof-file-input"]');
+    return runPendingAction(
+      labelEl,
+      async () => {
+        const fd = new FormData();
+        fd.append("file", file);
+        try {
+          const data = await apiJson("/api/egmof/parse-mof-csv", { method: "POST", body: fd });
+          $("egmof-mof-input").value = formatMofTextarea(data.mofs || []);
+          await runExtractLinkers();
+        } catch (err) {
+          if (!isAbortError(err)) showToast(err.message, "error");
+        } finally {
+          e.target.value = "";
+        }
+      },
+      { busyKey: "pending.importing", inputEl: e.target }
+    );
   });
 
-  $("btn-extract-linkers").addEventListener("click", () => runExtractLinkers());
+  $("btn-extract-linkers").addEventListener("click", () =>
+    runPendingAction($("btn-extract-linkers"), () => runExtractLinkers(), {
+      busyKey: "pending.extracting",
+    })
+  );
   $("egmof-cap-mode").addEventListener("change", () => {
     if ($("egmof-mof-input").value.trim()) {
       runExtractLinkers(null, state.egmofMofCsvName);
@@ -1297,6 +1612,7 @@
   function setEgmofCancelVisible(kind, jobId) {
     egmofActiveJobs[kind] = jobId;
     const btn = $(kind === "gen" ? "btn-cancel-egmof-gen" : "btn-cancel-egmof-cif");
+    setControlBusy(btn, false);
     btn.classList.toggle("hidden", !jobId);
     btn.disabled = false;
   }
@@ -1305,13 +1621,17 @@
     const jobId = egmofActiveJobs[kind];
     if (!jobId) return;
     const btn = $(kind === "gen" ? "btn-cancel-egmof-gen" : "btn-cancel-egmof-cif");
-    btn.disabled = true;
-    try {
-      await apiJson(`/api/jobs/${jobId}/cancel`, { method: "POST" });
-    } catch (err) {
-      btn.disabled = false;
-      showToast(err.message, "error");
-    }
+    await runPendingAction(
+      btn,
+      async () => {
+        try {
+          await apiJson(`/api/jobs/${jobId}/cancel`, { method: "POST" });
+        } catch (err) {
+          showToast(err.message, "error");
+        }
+      },
+      { busyKey: "pending.cancelling" }
+    );
   }
 
   $("btn-cancel-egmof-gen").addEventListener("click", () => cancelEgmofJob("gen"));
@@ -1319,7 +1639,7 @@
 
   $("btn-run-egmof-gen").addEventListener("click", async () => {
     const btn = $("btn-run-egmof-gen");
-    btn.disabled = true;
+    setControlBusy(btn, true, { busyKey: "pending.running" });
     state.lastEgmofGenStatus = "running";
     $("egmof-gen-progress-wrap").classList.remove("hidden");
     $("egmof-gen-status-badge").className = "badge badge-running";
@@ -1352,7 +1672,7 @@
         $("egmof-gen-log-box"),
         (res) => {
           setEgmofCancelVisible("gen", null);
-          btn.disabled = false;
+          setControlBusy(btn, false);
           state.lastEgmofGenStatus = "done";
           $("egmof-gen-status-badge").className = "badge badge-ok";
           $("egmof-gen-status-badge").textContent = t("common.done");
@@ -1367,7 +1687,7 @@
         },
         (errMsg, info) => {
           setEgmofCancelVisible("gen", null);
-          btn.disabled = false;
+          setControlBusy(btn, false);
           const cancelled = Boolean(info && info.cancelled);
           state.lastEgmofGenStatus = cancelled ? "cancelled" : "error";
           $("egmof-gen-status-badge").className = cancelled ? "badge badge-warn" : "badge badge-err";
@@ -1376,7 +1696,7 @@
         }
       );
     } catch (err) {
-      btn.disabled = false;
+      setControlBusy(btn, false);
       state.lastEgmofGenStatus = "error";
       $("egmof-gen-status-badge").className = "badge badge-err";
       $("egmof-gen-status-badge").textContent = t("common.failed");
@@ -1394,7 +1714,7 @@
     }
 
     const btn = $("btn-egmof-build-cif");
-    btn.disabled = true;
+    setControlBusy(btn, true, { busyKey: "pending.running" });
     $("egmof-cif-progress-wrap").classList.remove("hidden");
     $("egmof-cif-log-box").textContent = t("egmof.cif_log_start", { n: selected.length });
     $("dl-egmof-cif-zip").classList.add("hidden");
@@ -1416,19 +1736,19 @@
         $("egmof-cif-log-box"),
         (res) => {
           setEgmofCancelVisible("cif", null);
-          btn.disabled = false;
+          setControlBusy(btn, false);
           $("dl-egmof-cif-zip").href = `/api/download/outputs/${encodeURIComponent(res.zip_filename)}`;
           $("dl-egmof-cif-zip").classList.remove("hidden");
           showToast(t("egmof.toast_cif_done", { ok: res.success_count, req: res.requested_count }));
         },
         (errMsg, info) => {
           setEgmofCancelVisible("cif", null);
-          btn.disabled = false;
+          setControlBusy(btn, false);
           showToast(errMsg, info && info.cancelled ? "info" : "error");
         }
       );
     } catch (err) {
-      btn.disabled = false;
+      setControlBusy(btn, false);
       showToast(err.message, "error");
     }
   });
@@ -1512,14 +1832,16 @@
   }
 
   async function loadLibraries(selectedStem) {
-    let data;
+    let outcome;
     try {
-      data = await apiJson("/api/libraries");
+      outcome = await librariesRunner.run(({ signal }) => apiJson("/api/libraries", { signal }));
     } catch (err) {
+      if (isAbortError(err)) return;
       showToast(t("search.err_read_libs", { msg: err.message }), "error");
       return;
     }
-    state.libraries = data.libraries || [];
+    if (outcome.stale) return;
+    state.libraries = outcome.result.libraries || [];
     renderLibraryDropdowns(selectedStem);
     await loadLibraryMolecules();
   }
@@ -1551,14 +1873,19 @@
     const stem = $("search-library").value;
     const sel = $("search-query-index");
     if (!stem) {
+      libraryMoleculesRunner.abort();
       state.lastLibraryMolecules = null;
       sel.innerHTML = "";
       return;
     }
     try {
-      const data = await apiJson(`/api/libraries/${encodeURIComponent(stem)}/molecules`);
-      renderLibraryMolecules(data);
+      const outcome = await libraryMoleculesRunner.run(({ signal }) =>
+        apiJson(`/api/libraries/${encodeURIComponent(stem)}/molecules`, { signal })
+      );
+      if (outcome.stale) return;
+      renderLibraryMolecules(outcome.result);
     } catch (err) {
+      if (isAbortError(err)) return;
       sel.innerHTML = `<option value="">${escapeHtml(err.message)}</option>`;
     }
   }
@@ -1590,7 +1917,11 @@
     loadLibraryMolecules();
   });
   $("cluster-library").addEventListener("change", () => updateLibraryMeta("cluster"));
-  $("btn-refresh-libraries").addEventListener("click", () => loadLibraries());
+  $("btn-refresh-libraries").addEventListener("click", () =>
+    runPendingAction($("btn-refresh-libraries"), () => loadLibraries(), {
+      busyKey: "pending.refreshing",
+    })
+  );
 
   $("search-min-score").addEventListener("input", updateSearchMinScoreVal);
 
@@ -1660,7 +1991,7 @@
     if (payload.min_score < 0) payload.min_score = -1;
 
     const btn = $("btn-run-search");
-    btn.disabled = true;
+    setControlBusy(btn, true, { busyKey: "pending.running" });
     state.lastSearchStatus = "running";
     $("search-progress-card").classList.remove("hidden");
     $("search-status-badge").className = "badge badge-running";
@@ -1677,7 +2008,7 @@
         job_id,
         $("search-log-box"),
         (res) => {
-          btn.disabled = false;
+          setControlBusy(btn, false);
           state.lastSearchStatus = "done";
           $("search-status-badge").className = "badge badge-ok";
           $("search-status-badge").textContent = t("common.complete");
@@ -1685,7 +2016,7 @@
           refreshQueue();
         },
         (msg) => {
-          btn.disabled = false;
+          setControlBusy(btn, false);
           state.lastSearchStatus = "error";
           $("search-status-badge").className = "badge badge-err";
           $("search-status-badge").textContent = t("common.failed");
@@ -1694,7 +2025,7 @@
         }
       );
     } catch (err) {
-      btn.disabled = false;
+      setControlBusy(btn, false);
       state.lastSearchStatus = "error";
       $("search-progress-card").classList.add("hidden");
       showToast(err.message, "error");
@@ -1864,7 +2195,7 @@
       return;
     }
     const btn = $("btn-run-cluster");
-    btn.disabled = true;
+    setControlBusy(btn, true, { busyKey: "pending.running" });
     state.lastClusterStatus = "running";
     $("cluster-progress-card").classList.remove("hidden");
     $("cluster-status-badge").className = "badge badge-running";
@@ -1886,14 +2217,14 @@
         job_id,
         $("cluster-log-box"),
         (res) => {
-          btn.disabled = false;
+          setControlBusy(btn, false);
           state.lastClusterStatus = "done";
           $("cluster-status-badge").className = "badge badge-ok";
           $("cluster-status-badge").textContent = t("common.complete");
           renderClusterResults(res);
         },
         (msg) => {
-          btn.disabled = false;
+          setControlBusy(btn, false);
           state.lastClusterStatus = "error";
           $("cluster-status-badge").className = "badge badge-err";
           $("cluster-status-badge").textContent = t("common.failed");
@@ -1901,7 +2232,7 @@
         }
       );
     } catch (err) {
-      btn.disabled = false;
+      setControlBusy(btn, false);
       state.lastClusterStatus = "error";
       $("cluster-progress-card").classList.add("hidden");
       showToast(err.message, "error");
@@ -2044,14 +2375,20 @@
       ? data.records.map(historyItem).join("")
       : `<div class="empty-state">${escapeHtml(t("history.empty_list"))}</div>`;
     $("history-list").querySelectorAll("[data-del]").forEach((b) =>
-      b.addEventListener("click", async (e) => {
+      b.addEventListener("click", (e) => {
         e.preventDefault();
-        try {
-          await apiJson(`/api/history/${encodeURIComponent(b.dataset.del)}`, { method: "DELETE" });
-          loadHistory();
-        } catch (err) {
-          showToast(err.message, "error");
-        }
+        return runPendingAction(
+          b,
+          async () => {
+            try {
+              await apiJson(`/api/history/${encodeURIComponent(b.dataset.del)}`, { method: "DELETE" });
+              await loadHistory();
+            } catch (err) {
+              if (!isAbortError(err)) showToast(err.message, "error");
+            }
+          },
+          { busyKey: "pending.deleting", idleKey: "history.delete_one" }
+        );
       })
     );
   }
@@ -2060,30 +2397,43 @@
     const params = new URLSearchParams({ limit: "100" });
     if (state.historyKind) params.set("kind", state.historyKind);
     if ($("history-status").value) params.set("status", $("history-status").value);
-    let data;
+    let outcome;
     try {
-      data = await apiJson(`/api/history?${params}`);
+      outcome = await historyRunner.run(({ signal }) =>
+        apiJson(`/api/history?${params}`, { signal })
+      );
     } catch (err) {
+      if (isAbortError(err)) return;
       $("history-list").innerHTML = `<div class="empty-state">${escapeHtml(err.message)}</div>`;
       return;
     }
-    renderHistoryData(data);
+    if (outcome.stale) return;
+    renderHistoryData(outcome.result);
   }
 
   $("history-status").addEventListener("change", loadHistory);
-  $("btn-refresh-history").addEventListener("click", () => {
-    refreshQueue();
-    loadHistory();
-  });
-  $("btn-clear-history").addEventListener("click", async () => {
+  $("btn-refresh-history").addEventListener("click", () =>
+    runPendingAction(
+      $("btn-refresh-history"),
+      () => Promise.all([refreshQueue(), loadHistory()]),
+      { busyKey: "pending.refreshing" }
+    )
+  );
+  $("btn-clear-history").addEventListener("click", () => {
     if (!confirm(t("history.confirm_clear"))) return;
-    try {
-      const r = await apiJson("/api/history/clear", { method: "POST" });
-      showToast(t("history.toast_cleared", { n: r.removed }), "success");
-      loadHistory();
-    } catch (err) {
-      showToast(err.message, "error");
-    }
+    return runPendingAction(
+      $("btn-clear-history"),
+      async () => {
+        try {
+          const r = await apiJson("/api/history/clear", { method: "POST" });
+          showToast(t("history.toast_cleared", { n: r.removed }), "success");
+          await loadHistory();
+        } catch (err) {
+          if (!isAbortError(err)) showToast(err.message, "error");
+        }
+      },
+      { busyKey: "pending.clearing" }
+    );
   });
   $("btn-queue-pill").addEventListener("click", () => {
     activateTab("tab-btn-history");
@@ -2174,6 +2524,7 @@
     if (state.lastQueue) renderQueue(state.lastQueue);
     if (state.lastHistory) renderHistoryData(state.lastHistory);
     refreshStatusBadgesOnLangChange();
+    refreshBusyControlsOnLangChange();
   }
 
   window.addEventListener("zao-lang-change", rerenderOnLangChange);
@@ -2196,8 +2547,8 @@
     updateScaffoldParamLabel();
     updateSearchMinScoreVal();
     await refreshSystem(false);
-    await refreshEgmofStatus();
-    state.systemTimer = setInterval(() => refreshSystem(false), 5000);
+    await refreshEgmofStatus({ silent: true });
+    state.systemTimer = setInterval(() => refreshSystem(false, { background: true }), 5000);
     refreshQueue();
     state.queueTimer = setInterval(refreshQueue, 2000);
   }
