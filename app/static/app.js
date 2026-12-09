@@ -171,6 +171,13 @@
 
       const wslOk = Boolean(data.wsl2 && data.wsl2.available);
       $("dot-wsl2").className = `dot ${wslOk ? "ok" : "warn"}`;
+      const wslState = $("state-wsl2");
+      if (wslState) {
+        const key = wslOk ? "engine.status_ready" : "engine.status_unavailable";
+        wslState.className = `engine-state ${wslOk ? "ok" : "warn"}`;
+        wslState.setAttribute("data-i18n", key);
+        wslState.textContent = t(key);
+      }
       $("eng-btn-wsl2").disabled = !wslOk;
       if (!wslOk && state.engine === "wsl2") {
         setEngine("windows");
@@ -1481,6 +1488,79 @@
     return id < CAT_SLOTS ? `var(--cat-${id})` : "var(--cat-other)";
   }
 
+  function catShapeSvg(id, cx, cy, r, attrs = "") {
+    const slot = id < CAT_SLOTS ? id : -1;
+    const fill = catVar(id);
+    const x = cx.toFixed(1);
+    const y = cy.toFixed(1);
+    const f = (v) => v.toFixed(1);
+    const common = `stroke="var(--chart-dot-ring)" stroke-width="1.4" stroke-linejoin="round" ${attrs}`;
+    switch (slot) {
+      case 0: // Circle
+        return `<circle cx="${x}" cy="${y}" r="${f(r)}" fill="${fill}" ${common}></circle>`;
+      case 1: { // Square
+        const s = r * 1.7;
+        return `<rect x="${f(cx - s / 2)}" y="${f(cy - s / 2)}" width="${f(s)}" height="${f(s)}" rx="1" fill="${fill}" ${common}></rect>`;
+      }
+      case 2: { // Diamond
+        const d = r * 1.25;
+        const pts = `${f(cx)},${f(cy - d)} ${f(cx + d)},${f(cy)} ${f(cx)},${f(cy + d)} ${f(cx - d)},${f(cy)}`;
+        return `<polygon points="${pts}" fill="${fill}" ${common}></polygon>`;
+      }
+      case 3: { // Triangle up
+        const h = r * 1.25;
+        const w = r * 1.15;
+        const pts = `${f(cx)},${f(cy - h)} ${f(cx + w)},${f(cy + h * 0.8)} ${f(cx - w)},${f(cy + h * 0.8)}`;
+        return `<polygon points="${pts}" fill="${fill}" ${common}></polygon>`;
+      }
+      case 4: { // Triangle down
+        const h = r * 1.25;
+        const w = r * 1.15;
+        const pts = `${f(cx - w)},${f(cy - h * 0.8)} ${f(cx + w)},${f(cy - h * 0.8)} ${f(cx)},${f(cy + h)}`;
+        return `<polygon points="${pts}" fill="${fill}" ${common}></polygon>`;
+      }
+      case 5: { // Plus / Cross
+        const a = r * 1.18;
+        const b = r * 0.42;
+        const d = [
+          `M${f(cx - b)},${f(cy - a)} H${f(cx + b)} V${f(cy - b)} H${f(cx + a)}`,
+          `V${f(cy + b)} H${f(cx + b)} V${f(cy + a)} H${f(cx - b)}`,
+          `V${f(cy + b)} H${f(cx - a)} V${f(cy - b)} H${f(cx - b)} Z`,
+        ].join(" ");
+        return `<path d="${d}" fill="${fill}" ${common}></path>`;
+      }
+      case 6: { // 4-point Star
+        const o = r * 1.32;
+        const k = r * 0.48;
+        const pts = [
+          `${f(cx)},${f(cy - o)}`, `${f(cx + k)},${f(cy - k)}`,
+          `${f(cx + o)},${f(cy)}`, `${f(cx + k)},${f(cy + k)}`,
+          `${f(cx)},${f(cy + o)}`, `${f(cx - k)},${f(cy + k)}`,
+          `${f(cx - o)},${f(cy)}`, `${f(cx - k)},${f(cy - k)}`,
+        ].join(" ");
+        return `<polygon points="${pts}" fill="${fill}" ${common}></polygon>`;
+      }
+      case 7: { // Hexagon
+        const a = r * 1.15;
+        const b = a * 0.866;
+        const c = a * 0.5;
+        const pts = [
+          `${f(cx)},${f(cy - a)}`, `${f(cx + b)},${f(cy - c)}`,
+          `${f(cx + b)},${f(cy + c)}`, `${f(cx)},${f(cy + a)}`,
+          `${f(cx - b)},${f(cy + c)}`, `${f(cx - b)},${f(cy - c)}`,
+        ].join(" ");
+        return `<polygon points="${pts}" fill="${fill}" ${common}></polygon>`;
+      }
+      default: { // "other": hollow ring
+        return `<circle cx="${x}" cy="${y}" r="${f(r * 0.92)}" fill="var(--chart-dot-ring)" stroke="${fill}" stroke-width="2.2" pointer-events="all" ${attrs}></circle>`;
+      }
+    }
+  }
+
+  function catSwatchHtml(id) {
+    return `<span class="swatch" aria-hidden="true"><svg viewBox="0 0 14 14">${catShapeSvg(id, 7, 7, 4.6)}</svg></span>`;
+  }
+
   function fmtScore(v) {
     return v === null || v === undefined ? "-" : Number(v).toFixed(3);
   }
@@ -1756,7 +1836,7 @@
     const dots = order
       .map((i) => {
         const p = pts[i];
-        return `<circle cx="${mx(p.x).toFixed(1)}" cy="${my(p.y).toFixed(1)}" r="${r}" fill="${catVar(p.c)}" stroke="var(--chart-dot-ring)" stroke-width="1.5" data-c="${p.c}" data-i="${i}"></circle>`;
+        return catShapeSvg(p.c, mx(p.x), my(p.y), r, `class="scatter-mark" data-c="${p.c}" data-i="${i}"`);
       })
       .join("");
 
@@ -1769,7 +1849,7 @@
       </svg>`;
 
     const svg = wrap.querySelector("svg");
-    svg.querySelectorAll("circle").forEach((c) => {
+    svg.querySelectorAll(".scatter-mark").forEach((c) => {
       // Hit target larger than the mark.
       c.addEventListener("mousemove", (e) => {
         const p = pts[Number(c.dataset.i)];
@@ -1785,11 +1865,11 @@
     const named = ids.filter((id) => id < CAT_SLOTS);
     const otherIds = ids.filter((id) => id >= CAT_SLOTS);
     let legend = named
-      .map((id) => `<button type="button" data-c="${id}"><span class="swatch" style="background:${catVar(id)}"></span>${escapeHtml(t("cluster.name", { num: id + 1 }))} <small class="muted-text">${sizes[id]}</small></button>`)
+      .map((id) => `<button type="button" data-c="${id}">${catSwatchHtml(id)}${escapeHtml(t("cluster.name", { num: id + 1 }))} <small class="muted-text">${sizes[id]}</small></button>`)
       .join("");
     if (otherIds.length) {
       const n = otherIds.reduce((s, id) => s + sizes[id], 0);
-      legend += `<button type="button" data-c="other"><span class="swatch" style="background:var(--cat-other)"></span>${escapeHtml(t("cluster.legend_other", { count: otherIds.length }))} <small class="muted-text">${n}</small></button>`;
+      legend += `<button type="button" data-c="other">${catSwatchHtml(CAT_SLOTS)}${escapeHtml(t("cluster.legend_other", { count: otherIds.length }))} <small class="muted-text">${n}</small></button>`;
     }
     $("cluster-legend").innerHTML = legend;
     let focused = null;
@@ -1799,7 +1879,7 @@
         focused = focused === key ? null : key;
         $("cluster-legend").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x.dataset.c === focused));
         svg.classList.toggle("focus", focused !== null);
-        svg.querySelectorAll("circle").forEach((c) => {
+        svg.querySelectorAll(".scatter-mark").forEach((c) => {
           const cid = Number(c.dataset.c);
           const match = focused === "other" ? cid >= CAT_SLOTS : String(cid) === focused;
           c.classList.toggle("on", focused !== null && match);
@@ -1831,7 +1911,7 @@
           <div class="cluster-row" data-c="${c.id}">
             <div class="paper-plate">${rep?.svg || ""}</div>
             <div style="min-width:0;">
-              <div class="c-head"><span class="swatch" style="background:${catVar(c.id)}"></span>${escapeHtml(clusterName(c.id))}<span class="muted-text" style="font-weight:400;">${escapeHtml(t("cluster.row_size", { size: c.size, pct: (c.share * 100).toFixed(1) }))}</span></div>
+              <div class="c-head">${catSwatchHtml(c.id)}${escapeHtml(clusterName(c.id))}<span class="muted-text" style="font-weight:400;">${escapeHtml(t("cluster.row_size", { size: c.size, pct: (c.share * 100).toFixed(1) }))}</span></div>
               <div class="c-sub" title="${escapeHtml(rep?.smiles || "")}">${escapeHtml(t("cluster.row_rep", { name: rep?.name || "-", sim: fmtScore(c.mean_similarity) }))}</div>
               <div class="share-bar"><span style="width:${(c.share * 100).toFixed(1)}%;background:${catVar(c.id)}"></span></div>
             </div>
@@ -1845,7 +1925,7 @@
       mean: fmtScore(res.pick_spread?.mean_distance),
     });
     $("cluster-pick-grid").innerHTML = res.picked
-      .map((p) => hitCard(p, { hideScore: true, extra: `<span class="swatch" style="display:inline-block;vertical-align:-1px;background:${catVar(p.cluster)}"></span> ${escapeHtml(clusterName(p.cluster))}` }))
+      .map((p) => hitCard(p, { hideScore: true, extra: `${catSwatchHtml(p.cluster)} ${escapeHtml(clusterName(p.cluster))}` }))
       .join("");
 
     const dl = $("dl-cluster-csv");
