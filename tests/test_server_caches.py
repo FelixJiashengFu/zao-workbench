@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+import importlib.util
 import json
 import os
 import sys
@@ -18,7 +19,11 @@ sys.path.insert(0, str(ROOT))
 
 def _import_server_with_stubs():
     """Import ``app.server`` even in bare-Python CI without torch/rdkit/fastapi."""
-    stubs: dict[str, types.ModuleType] = {}
+    if "app.server" in sys.modules:
+        return sys.modules["app.server"]
+
+    def _is_installed(root_pkg: str) -> bool:
+        return root_pkg in sys.modules or importlib.util.find_spec(root_pkg) is not None
 
     def _ensure_mod(name: str, attrs: dict | None = None) -> types.ModuleType:
         if name in sys.modules:
@@ -26,69 +31,81 @@ def _import_server_with_stubs():
         mod = types.ModuleType(name)
         for k, v in (attrs or {}).items():
             setattr(mod, k, v)
-        stubs[name] = mod
+        sys.modules[name] = mod
         return mod
 
-    # Stub heavy optional dependencies only when absent.
-    _ensure_mod("joblib")
-    _ensure_mod("numpy", {"ndarray": object})
+    # Stub heavy optional dependencies only when genuinely absent.
+    if not _is_installed("joblib"):
+        _ensure_mod("joblib", {"load": lambda *a, **kw: None, "dump": lambda *a, **kw: None})
+    if not _is_installed("numpy"):
+        _ensure_mod("numpy", {"ndarray": object, "floating": float, "nan": float("nan")})
 
-    torch_cuda = types.SimpleNamespace(is_available=lambda: False, empty_cache=lambda: None)
-    torch_mps = types.SimpleNamespace(is_available=lambda: False, empty_cache=lambda: None)
-    _ensure_mod(
-        "torch",
-        {
-            "__version__": "0.0.0-stub",
-            "version": types.SimpleNamespace(cuda=None),
-            "cuda": torch_cuda,
-            "mps": torch_mps,
-            "backends": types.SimpleNamespace(mps=torch_mps),
-        },
-    )
+    if not _is_installed("torch"):
+        torch_cuda = types.SimpleNamespace(
+            is_available=lambda: False,
+            reset_peak_memory_stats=lambda: None,
+            max_memory_allocated=lambda: 0,
+            empty_cache=lambda: None,
+        )
+        torch_mps = types.SimpleNamespace(is_available=lambda: False, empty_cache=lambda: None)
+        _ensure_mod(
+            "torch",
+            {
+                "__version__": "0.0.0-stub",
+                "Tensor": type("Tensor", (), {}),
+                "version": types.SimpleNamespace(cuda=None),
+                "cuda": torch_cuda,
+                "mps": torch_mps,
+                "backends": types.SimpleNamespace(mps=torch_mps),
+            },
+        )
 
-    zao_mod = _ensure_mod(
-        "zao",
-        {
-            "__version__": "0.0.0-stub",
-            "ZAOClassifier": object,
-            "ZAORegressor": object,
-            "ZAOTransformer": object,
-            "scaffold_groups": lambda *a, **kw: [],
-        },
-    )
-    _ensure_mod("zao.predictors")
-    _ensure_mod("zao.predictors.estimator", {"default_features": lambda *a, **kw: []})
-    _ensure_mod("zao.preprocess")
-    _ensure_mod("zao.preprocess.standardize", {"standardize_smiles": lambda s: s})
+    if not _is_installed("zao"):
+        _ensure_mod(
+            "zao",
+            {
+                "__version__": "0.0.0-stub",
+                "ZAOClassifier": object,
+                "ZAORegressor": object,
+                "ZAOTransformer": object,
+                "scaffold_groups": lambda smiles, **kw: list(range(len(smiles))),
+            },
+        )
+        _ensure_mod("zao.predictors")
+        _ensure_mod("zao.predictors.estimator", {"default_features": lambda *a, **kw: []})
+        _ensure_mod("zao.preprocess")
+        _ensure_mod("zao.preprocess.standardize", {"standardize_smiles": lambda s: s})
 
-    _ensure_mod("rdkit", {"Chem": types.SimpleNamespace()})
-    _ensure_mod(
-        "rdkit.Chem",
-        {
-            "AllChem": types.SimpleNamespace(),
-            "Descriptors": types.SimpleNamespace(),
-            "rdMolDescriptors": types.SimpleNamespace(),
-        },
-    )
-    _ensure_mod("rdkit.Chem.Draw", {"rdMolDraw2D": types.SimpleNamespace()})
+    if not _is_installed("rdkit"):
+        chem = _ensure_mod("rdkit.Chem", {"MolFromSmiles": lambda s: None})
+        _ensure_mod("rdkit.Chem.AllChem")
+        _ensure_mod("rdkit.Chem.Descriptors")
+        _ensure_mod("rdkit.Chem.rdMolDescriptors")
+        draw = _ensure_mod("rdkit.Chem.Draw", {"rdMolDraw2D": types.SimpleNamespace()})
+        chem.AllChem = sys.modules["rdkit.Chem.AllChem"]
+        chem.Descriptors = sys.modules["rdkit.Chem.Descriptors"]
+        chem.rdMolDescriptors = sys.modules["rdkit.Chem.rdMolDescriptors"]
+        chem.Draw = draw
+        _ensure_mod("rdkit", {"Chem": chem})
 
-    _ensure_mod("sklearn")
-    _ensure_mod(
-        "sklearn.metrics",
-        {
-            "accuracy_score": lambda *a, **kw: 0.0,
-            "f1_score": lambda *a, **kw: 0.0,
-            "mean_absolute_error": lambda *a, **kw: 0.0,
-            "r2_score": lambda *a, **kw: 0.0,
-            "root_mean_squared_error": lambda *a, **kw: 0.0,
-        },
-    )
-    _ensure_mod(
-        "sklearn.model_selection",
-        {"GroupKFold": object, "GroupShuffleSplit": object},
-    )
+    if not _is_installed("sklearn"):
+        _ensure_mod("sklearn")
+        _ensure_mod(
+            "sklearn.metrics",
+            {
+                "accuracy_score": lambda *a, **kw: 0.0,
+                "f1_score": lambda *a, **kw: 0.0,
+                "mean_absolute_error": lambda *a, **kw: 0.0,
+                "r2_score": lambda *a, **kw: 0.0,
+                "root_mean_squared_error": lambda *a, **kw: 0.0,
+            },
+        )
+        _ensure_mod(
+            "sklearn.model_selection",
+            {"GroupKFold": object, "GroupShuffleSplit": object},
+        )
 
-    if "fastapi" not in sys.modules:
+    if not _is_installed("fastapi"):
         class _DummyFastAPI:
             def __init__(self, *a, **kw):
                 pass
@@ -116,7 +133,7 @@ def _import_server_with_stubs():
         _ensure_mod("fastapi.responses", {"FileResponse": object, "HTMLResponse": object})
         _ensure_mod("fastapi.staticfiles", {"StaticFiles": lambda *a, **kw: None})
 
-    if "pydantic" not in sys.modules:
+    if not _is_installed("pydantic"):
         class _DummyBaseModel:
             def __init__(self, **kw):
                 self.__dict__.update(kw)
@@ -126,10 +143,7 @@ def _import_server_with_stubs():
 
         _ensure_mod("pydantic", {"BaseModel": _DummyBaseModel, "Field": lambda *a, **kw: None})
 
-    with mock.patch.dict(sys.modules, stubs):
-        if "app.server" in sys.modules:
-            return sys.modules["app.server"]
-        return importlib.import_module("app.server")
+    return importlib.import_module("app.server")
 
 
 class ServerCacheTests(unittest.TestCase):
@@ -148,6 +162,12 @@ class ServerCacheTests(unittest.TestCase):
         self.tmp_path = Path(self.tmp.name)
 
     def tearDown(self):
+        self.server._system_probe_cache.invalidate()
+        with self.server._recent_files_cache_lock:
+            self.server._recent_files_cache.clear()
+        with self.server._saved_models_cache_lock:
+            self.server._saved_models_cache.clear()
+            self.server._model_meta_cache.clear()
         self.tmp.cleanup()
 
     def test_get_gpu_info_uses_5s_ttl_and_unload_invalidates(self):

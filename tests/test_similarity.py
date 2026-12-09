@@ -6,6 +6,7 @@ need numpy and are skipped without it.
 
 from __future__ import annotations
 
+import csv
 import importlib.util
 import sys
 import tempfile
@@ -64,6 +65,87 @@ class DiscoveryTests(unittest.TestCase):
     def test_read_index_skips_vectors(self):
         write_csv(self.out / "l.csv", ["name", "smiles", "zao0"], [["A", "CCO", "1"], ["B", "c1ccccc1", "2"]])
         self.assertEqual(sim.read_library_index(self.out / "l.csv"), (["A", "B"], ["CCO", "c1ccccc1"]))
+
+    def test_read_index_errors_on_empty_or_missing_columns(self):
+        empty = self.out / "empty.csv"
+        empty.write_bytes(b"")
+        with self.assertRaises(sim.LibraryError):
+            sim.read_library_index(empty)
+
+        missing = self.out / "missing.csv"
+        write_csv(missing, ["id", "zao0"], [["1", "0.5"]])
+        with self.assertRaises(sim.LibraryError):
+            sim.read_library_index(missing)
+
+    def test_read_index_edge_cases_and_layouts(self):
+        # embedding_csv layout with quoted commas, escaped quotes, embedded newline,
+        # UTF-8 names, empty lines, short malformed rows, and CRLF endings.
+        emb = self.out / "edge.csv"
+        emb.write_bytes(
+            (
+                "name,smiles,zao0,zao1\r\n"
+                '"aspirin, USP",CC(=O)Oc1ccccc1C(=O)O,0.1,0.2\r\n'
+                '"mol ""alpha""",CCO,0.3,0.4\r\n'
+                "\r\n"
+                "\n"
+                '"multi\nline",CCN,0.5,0.6\r\n'
+                "阿司匹林-β,c1ccccc1,0.7,0.8\r\n"
+                "short_only_name\r\n"
+                "no_trailing_nl,CCC,0.9,1.0"
+            ).encode("utf-8")
+        )
+        with emb.open("r", encoding="utf-8", newline="") as f:
+            r = csv.reader(f)
+            next(r)
+            ref_rows = [row for row in r if row]
+        ref_names = [row[0] if len(row) > 0 else "" for row in ref_rows]
+        ref_smiles = [row[1] if len(row) > 1 else "" for row in ref_rows]
+        self.assertEqual(sim.read_library_index(emb), (ref_names, ref_smiles))
+
+        # index_csv layout with reversed/offset columns and CRLF endings.
+        idx = self.out / "edge_index.csv"
+        idx.write_bytes(
+            (
+                "index,smiles,name,ok\r\n"
+                '0,CCO,"ethanol, pure",1\r\n'
+                '1,CCN,"ethyl ""amine""",1\r\n'
+                "\r\n"
+                "2,CCC\r\n"
+                "3,c1ccccc1,苯,1"
+            ).encode("utf-8")
+        )
+        self.assertEqual(
+            sim.read_library_index(idx),
+            (["ethanol, pure", 'ethyl "amine"', "", "苯"], ["CCO", "CCN", "CCC", "c1ccccc1"]),
+        )
+
+    def test_read_index_2050_columns_parity_with_csv_reader(self):
+        wide = self.out / "wide.csv"
+        vec = [f"{i * 0.001:.9g}" for i in range(2048)]
+        header = ["name", "smiles"] + [f"zao{i}" for i in range(2048)]
+        rows = [
+            ["plain_mol", "CCO"] + vec,
+            ["quoted, name", "c1ccccc1"] + vec,
+            ['escaped "quote" name', "CC(=O)O"] + vec,
+            ["中文分子", "CCN"] + vec,
+        ]
+        with wide.open("w", encoding="utf-8", newline="") as f:
+            writer = csv.writer(f)
+            writer.writerow(header)
+            writer.writerows(rows)
+
+        with wide.open("r", encoding="utf-8", newline="") as f:
+            reader = csv.reader(f)
+            next(reader)
+            expected_names = []
+            expected_smiles = []
+            for row in reader:
+                if not row:
+                    continue
+                expected_names.append(row[0])
+                expected_smiles.append(row[1])
+
+        self.assertEqual(sim.read_library_index(wide), (expected_names, expected_smiles))
 
     def test_streaming_index_layout_is_usable(self):
         """examples/stream_encode_library.py writes <prefix>.npy + <prefix>_index.csv."""
@@ -125,6 +207,14 @@ class DiscoveryTests(unittest.TestCase):
             self.assertEqual(spy.call_count, 2)
             self.assertEqual(third["n_molecules"], 3)
 
+    def test_pca_helpers_delegate_without_duplicate_svd(self):
+        """server.py and wsl_worker.py must delegate to similarity.pca_2d."""
+        for rel in ("app/server.py", "app/wsl_worker.py"):
+            src = (ROOT / rel).read_text(encoding="utf-8")
+            self.assertNotIn("np.linalg.svd", src, f"duplicate SVD found in {rel}")
+        self.assertIn("return sim.pca_2d(valid_emb)", (ROOT / "app" / "server.py").read_text(encoding="utf-8"))
+        self.assertIn("return _pca_2d(valid_emb)", (ROOT / "app" / "wsl_worker.py").read_text(encoding="utf-8"))
+
 
 @unittest.skipUnless(HAS_NUMPY, "numpy not installed")
 class NumericTests(unittest.TestCase):
@@ -173,6 +263,80 @@ class NumericTests(unittest.TestCase):
 
     def test_silhouette_undefined_cases(self):
         self.assertIsNone(sim.silhouette_cosine(self.U, self.np.zeros(60, dtype=int)))
+        # n == uniq.size (every row is its own cluster)
+        self.assertIsNone(sim.silhouette_cosine(self.U[:5], self.np.arange(5)))
+        # n > SILHOUETTE_MAX_ROWS
+        too_big = self.np.ones((sim.SILHOUETTE_MAX_ROWS + 1, 2), dtype=self.np.float32)
+        too_big_labels = self.np.arange(sim.SILHOUETTE_MAX_ROWS + 1) % 2
+        self.assertIsNone(sim.silhouette_cosine(too_big, too_big_labels))
+        # Invalid shapes
+        self.assertIsNone(sim.silhouette_cosine(self.np.ones(4, dtype=self.np.float32), self.np.array([0, 0, 1, 1])))
+        self.assertIsNone(sim.silhouette_cosine(self.U[:4], self.np.array([0, 1, 1])))
+        self.assertIsNone(sim.silhouette_cosine(self.U[:4], self.np.array([[0, 0], [1, 1]])))
+
+    def _reference_silhouette_cosine(self, mat, labels):
+        np = self.np
+        n = int(mat.shape[0])
+        uniq = np.unique(labels)
+        dist = np.clip(1.0 - (mat @ mat.T), 0.0, 2.0)
+        np.fill_diagonal(dist, 0.0)
+        scores = np.zeros(n, dtype=np.float64)
+        for i in range(n):
+            own = labels == labels[i]
+            own_count = int(own.sum()) - 1
+            if own_count <= 0:
+                scores[i] = 0.0
+                continue
+            a = float(dist[i][own].sum()) / own_count
+            b = min(
+                float(dist[i][labels == c].mean())
+                for c in uniq
+                if c != labels[i] and int((labels == c).sum()) > 0
+            )
+            denom = max(a, b)
+            scores[i] = 0.0 if denom <= 1e-12 else (b - a) / denom
+        return float(scores.mean())
+
+    def test_silhouette_matches_reference_formula(self):
+        rng = self.np.random.default_rng(123)
+        mat = sim.normalize_rows(rng.normal(size=(80, 16)).astype(self.np.float32))
+        labels = rng.integers(0, 7, size=80, dtype=self.np.int32)
+        expected = self._reference_silhouette_cosine(mat, labels)
+        actual = sim.silhouette_cosine(mat, labels)
+        self.assertIsNotNone(actual)
+        self.assertAlmostEqual(actual, expected, places=6)
+
+    def test_silhouette_singleton_and_zero_denominator(self):
+        import warnings
+
+        # Includes a singleton cluster (label 2)
+        rng = self.np.random.default_rng(99)
+        mat = sim.normalize_rows(rng.normal(size=(7, 8)).astype(self.np.float32))
+        labels = self.np.array([0, 0, 0, 1, 1, 1, 2], dtype=self.np.int32)
+        expected = self._reference_silhouette_cosine(mat, labels)
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            actual = sim.silhouette_cosine(mat, labels)
+        self.assertEqual(caught, [])
+        self.assertIsNotNone(actual)
+        self.assertAlmostEqual(actual, expected, places=6)
+
+        # Identical unit vectors across two clusters -> a == 0, b == 0, denom <= 1e-12
+        ident = self.np.tile(self.np.array([1.0, 0.0, 0.0, 0.0], dtype=self.np.float32), (6, 1))
+        ident_labels = self.np.array([0, 0, 0, 1, 1, 1], dtype=self.np.int32)
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            zero_score = sim.silhouette_cosine(ident, ident_labels)
+        self.assertEqual(caught, [])
+        self.assertEqual(zero_score, 0.0)
+
+    def test_silhouette_non_contiguous_and_negative_labels(self):
+        remapped = self.np.where(self.truth == 0, -10, self.np.where(self.truth == 1, 5, 999))
+        base = sim.silhouette_cosine(self.U, self.truth)
+        alt = sim.silhouette_cosine(self.U, remapped)
+        self.assertIsNotNone(base)
+        self.assertIsNotNone(alt)
+        self.assertAlmostEqual(alt, base, places=12)
 
     def test_maxmin_spans_all_blobs_and_is_deterministic(self):
         picks = sim.maxmin_pick(self.U, 3)
@@ -187,6 +351,92 @@ class NumericTests(unittest.TestCase):
         self.assertEqual(len(coords), 60)
         self.assertAlmostEqual(sum(ratio), sum(ratio))  # finite
         self.assertLessEqual(sum(ratio), 1.0 + 1e-6)
+
+    def test_pca_edge_cases(self):
+        np = self.np
+        # n == 0
+        coords0, ratio0 = sim.pca_2d(np.zeros((0, 16), dtype=np.float32))
+        self.assertEqual(coords0, [])
+        self.assertEqual(ratio0, [0.0, 0.0])
+
+        # n == 1
+        coords1, ratio1 = sim.pca_2d(np.array([[1.0, 2.0, 3.0]], dtype=np.float32))
+        self.assertEqual(coords1, [[0.0, 0.0]])
+        self.assertEqual(ratio1, [1.0, 0.0])
+
+        # d == 1 (must zero-pad second column)
+        x_1d = np.array([[1.0], [2.0], [4.0], [5.0]], dtype=np.float32)
+        coords_1d, ratio_1d = sim.pca_2d(x_1d)
+        self.assertEqual(len(coords_1d), 4)
+        self.assertTrue(all(isinstance(row, list) and len(row) == 2 for row in coords_1d))
+        self.assertTrue(all(row[1] == 0.0 for row in coords_1d))
+        self.assertAlmostEqual(ratio_1d[0], 1.0, places=5)
+        self.assertEqual(ratio_1d[1], 0.0)
+        self.assertTrue(all(isinstance(v, float) for v in ratio_1d))
+
+    def test_pca_constant_matrices(self):
+        np = self.np
+        for shape in ((5, 4), (20, 32)):
+            const = np.full(shape, 3.5, dtype=np.float32)
+            coords, ratio = sim.pca_2d(const)
+            self.assertEqual(len(coords), shape[0])
+            self.assertEqual(ratio, [0.0, 0.0])
+            self.assertTrue(all(row == [0.0, 0.0] for row in coords))
+
+    def test_pca_determinism(self):
+        np = self.np
+        rng = np.random.default_rng(123)
+        mat = rng.standard_normal((80, 2048), dtype=np.float32)
+        c1, r1 = sim.pca_2d(mat)
+        c2, r2 = sim.pca_2d(mat)
+        self.assertEqual(c1, c2)
+        self.assertEqual(r1, r2)
+
+    def test_pca_matches_full_svd_on_2048d(self):
+        np = self.np
+        rng = np.random.default_rng(2026)
+        n, d = 120, 2048
+        # Structured synthetic 2,048-D embeddings (signal subspace + isotropic noise).
+        latent = rng.standard_normal((n, 6), dtype=np.float32)
+        basis = rng.standard_normal((6, d), dtype=np.float32)
+        weights = np.array([12.0, 8.0, 4.0, 2.0, 1.0, 0.5], dtype=np.float32)
+        mat = (latent * weights) @ basis + 0.25 * rng.standard_normal((n, d), dtype=np.float32)
+        mat = mat.astype(np.float32)
+
+        coords, ratio = sim.pca_2d(mat)
+        coords_arr = np.asarray(coords, dtype=np.float64)
+
+        centered = mat - mat.mean(axis=0, keepdims=True, dtype=np.float64).astype(np.float32)
+        _, s_ref, vt_ref = np.linalg.svd(centered, full_matrices=False)
+        coords_ref = (centered @ vt_ref[:2].T).astype(np.float64)
+        total_ref = float(np.sum(centered.astype(np.float64) ** 2))
+        ratio_ref = [float((float(s_ref[i]) ** 2) / total_ref) for i in range(2)]
+
+        for got, exp in zip(ratio, ratio_ref, strict=True):
+            self.assertLess(abs(got - exp) / exp, 1e-4)
+
+        # Pairwise Euclidean distances in the 2D projection are sign-invariant.
+        diff_got = coords_arr[:, None, :] - coords_arr[None, :, :]
+        diff_ref = coords_ref[:, None, :] - coords_ref[None, :, :]
+        dist_got = np.linalg.norm(diff_got, axis=-1)
+        dist_ref = np.linalg.norm(diff_ref, axis=-1)
+        rel_err = float(np.linalg.norm(dist_got - dist_ref) / np.linalg.norm(dist_ref))
+        self.assertLess(rel_err, 1e-4)
+
+        # Small-matrix exact fallback (min(n, d) <= 12).
+        small = mat[:10]
+        c_small, r_small = sim.pca_2d(small)
+        c_small_arr = np.asarray(c_small, dtype=np.float64)
+        small_centered = small - small.mean(axis=0, keepdims=True, dtype=np.float64).astype(np.float32)
+        _, s_s, vt_s = np.linalg.svd(small_centered, full_matrices=False)
+        c_s_ref = (small_centered @ vt_s[:2].T).astype(np.float64)
+        tot_s = float(np.sum(small_centered.astype(np.float64) ** 2))
+        r_s_ref = [float((float(s_s[i]) ** 2) / tot_s) for i in range(2)]
+        for got, exp in zip(r_small, r_s_ref, strict=True):
+            self.assertLess(abs(got - exp) / exp, 1e-5)
+        d_s_got = np.linalg.norm(c_small_arr[:, None, :] - c_small_arr[None, :, :], axis=-1)
+        d_s_ref = np.linalg.norm(c_s_ref[:, None, :] - c_s_ref[None, :, :], axis=-1)
+        self.assertLess(float(np.linalg.norm(d_s_got - d_s_ref) / np.linalg.norm(d_s_ref)), 1e-5)
 
     def test_load_matrix_validates_shape(self):
         with tempfile.TemporaryDirectory() as d:

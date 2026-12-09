@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import ast
 import csv
+import itertools
 import json
 import math
 import re
@@ -233,9 +234,11 @@ def read_library_index(csv_path: Path) -> tuple[list[str], list[str]]:
     """Names and SMILES from a library CSV (either layout), skipping vector columns."""
     names: list[str] = []
     smiles: list[str] = []
-    with csv_path.open("r", encoding="utf-8", newline="") as handle:
-        reader = csv.reader(handle)
-        header = next(reader, None)
+    with csv_path.open("rb", buffering=1 << 20) as handle:
+        header_line = handle.readline()
+        if not header_line:
+            raise LibraryError("索引 CSV 为空")
+        header = next(csv.reader([header_line.decode("utf-8")]), None)
         if header is None:
             raise LibraryError("索引 CSV 为空")
         cols = [c.strip() for c in header]
@@ -243,9 +246,27 @@ def read_library_index(csv_path: Path) -> tuple[list[str], list[str]]:
             i_name, i_smi = cols.index("name"), cols.index("smiles")
         except ValueError as exc:
             raise LibraryError("索引 CSV 缺少 name / smiles 列") from exc
-        for row in reader:
-            if not row:
+
+        need = max(i_name, i_smi) + 1
+        for raw_line in handle:
+            if raw_line in (b"", b"\n", b"\r\n", b"\r"):
                 continue
+            pos = -1
+            for _ in range(need):
+                pos = raw_line.find(b",", pos + 1)
+                if pos == -1:
+                    break
+            prefix = raw_line[:pos] if pos != -1 else raw_line.rstrip(b"\r\n")
+            if b'"' not in prefix:
+                row = prefix.decode("utf-8").split(",")
+            else:
+                lines = itertools.chain(
+                    (raw_line.decode("utf-8"),),
+                    (line.decode("utf-8") for line in handle),
+                )
+                row = next(csv.reader(lines), [])
+                if not row:
+                    continue
             names.append(row[i_name] if len(row) > i_name else "")
             smiles.append(row[i_smi] if len(row) > i_smi else "")
     return names, smiles
@@ -314,23 +335,86 @@ def top_k_indices(scores, k: int, exclude: set[int] | None = None) -> list[int]:
     return picked
 
 
-def pca_2d(mat) -> tuple[list[list[float]], list[float]]:
-    """Two leading principal components plus their explained-variance ratios."""
+def _orthonormalize_columns(mat):
+    """In-place twice-reorthogonalised Modified Gram-Schmidt (low scratch).
+
+    Avoids the ~8x internal LAPACK copy buffer that ``np.linalg.qr`` allocates
+    on tall-skinny matrices such as ``(50_000, 10)``.
+    """
     import numpy as np
 
-    n = int(mat.shape[0])
+    ncols = int(mat.shape[1])
+    for j in range(ncols):
+        col = mat[:, j]
+        for _ in range(2):
+            if j > 0:
+                prev = mat[:, :j]
+                col -= prev @ (prev.T @ col)
+        norm = float(np.linalg.norm(col))
+        if norm > 1e-12:
+            col /= norm
+        else:
+            col[:] = 0.0
+    return mat
+
+
+def pca_2d(mat) -> tuple[list[list[float]], list[float]]:
+    """Two leading principal components plus their explained-variance ratios.
+
+    Uses exact thin SVD when ``min(n, d) <= 12`` and deterministic pure-NumPy
+    randomized SVD (Halko-Martinsson-Tropp subspace iteration with ``l=10``,
+    ``q=2`` power iterations, fixed seed ``0``) for larger matrices so high-
+    dimensional libraries stay fast and memory-safe.
+    """
+    import numpy as np
+
+    arr = np.asarray(mat)
+    if arr.dtype not in (np.float32, np.float64):
+        arr = arr.astype(np.float32, copy=False)
+
+    n = int(arr.shape[0])
     if n == 0:
         return [], [0.0, 0.0]
     if n == 1:
         return [[0.0, 0.0]], [1.0, 0.0]
-    centered = mat - mat.mean(axis=0, keepdims=True)
-    _, s, vt = np.linalg.svd(centered, full_matrices=False)
-    coords = centered @ vt[:2].T
+
+    d = int(arr.shape[1])
+    mean = arr.mean(axis=0, keepdims=True, dtype=np.float64).astype(arr.dtype)
+    centered = arr - mean
+
+    total_var = float(np.einsum("ij,ij->", centered, centered, dtype=np.float64))
+    if total_var <= 1e-12:
+        total_var = 1.0
+
+    if min(n, d) <= 12:
+        _, s, vt = np.linalg.svd(centered, full_matrices=False)
+        k = min(2, int(vt.shape[0]))
+        coords = centered @ vt[:k].T
+    else:
+        l_subspace = 10
+        rng = np.random.default_rng(0)
+        omega = rng.standard_normal((d, l_subspace), dtype=centered.dtype)
+        q_mat = _orthonormalize_columns(centered @ omega)
+        for _ in range(2):
+            z_mat = _orthonormalize_columns(centered.T @ q_mat)
+            del q_mat
+            q_mat = _orthonormalize_columns(centered @ z_mat)
+        b_mat = q_mat.T @ centered
+        u_b, s, vt = np.linalg.svd(b_mat, full_matrices=False)
+        k = min(2, int(vt.shape[0]))
+        coords = q_mat @ (u_b[:, :k] * s[:k])
+
+    for j in range(k):
+        if s[j] > 0:
+            row = vt[j]
+            if row.size and row[int(np.argmax(np.abs(row)))] < 0:
+                coords[:, j] = -coords[:, j]
+
     if coords.shape[1] < 2:
-        coords = np.hstack([coords, np.zeros((n, 2 - coords.shape[1]), dtype=np.float32)])
-    var = s ** 2
-    total = float(var.sum()) or 1.0
-    ratio = [float(var[i] / total) if i < len(var) else 0.0 for i in range(2)]
+        coords = np.hstack([coords, np.zeros((n, 2 - coords.shape[1]), dtype=centered.dtype)])
+
+    var = s[:k].astype(np.float64) ** 2
+    ratio = [float(var[i] / total_var) if i < len(var) else 0.0 for i in range(2)]
     return coords.tolist(), ratio
 
 
@@ -403,27 +487,36 @@ def silhouette_cosine(mat, labels) -> float | None:
     """Mean silhouette over cosine distance, or ``None`` when it is not defined."""
     import numpy as np
 
+    if mat.ndim != 2:
+        return None
     n = int(mat.shape[0])
-    uniq = np.unique(labels)
+    labels_arr = np.asarray(labels)
+    if labels_arr.ndim != 1 or labels_arr.shape[0] != n:
+        return None
+    uniq, inv, counts = np.unique(labels_arr, return_inverse=True, return_counts=True)
     if n > SILHOUETTE_MAX_ROWS or uniq.size < 2 or n <= uniq.size:
         return None
+
     dist = np.clip(1.0 - (mat @ mat.T), 0.0, 2.0)
     np.fill_diagonal(dist, 0.0)
+
+    one_hot = np.zeros((n, uniq.size), dtype=np.float64)
+    rows = np.arange(n)
+    one_hot[rows, inv] = 1.0
+
+    cluster_sums = dist @ one_hot
+    cluster_means = cluster_sums / counts[None, :]
+    cluster_means[rows, inv] = np.inf
+    b = cluster_means.min(axis=1)
+
+    own_counts = counts[inv] - 1
+    own_sums = cluster_sums[rows, inv]
+    a = np.divide(own_sums, own_counts, out=np.zeros(n, dtype=np.float64), where=own_counts > 0)
+
+    denom = np.maximum(a, b)
     scores = np.zeros(n, dtype=np.float64)
-    for i in range(n):
-        own = labels == labels[i]
-        own_count = int(own.sum()) - 1
-        if own_count <= 0:
-            scores[i] = 0.0
-            continue
-        a = float(dist[i][own].sum()) / own_count
-        b = min(
-            float(dist[i][labels == c].mean())
-            for c in uniq
-            if c != labels[i] and int((labels == c).sum()) > 0
-        )
-        denom = max(a, b)
-        scores[i] = 0.0 if denom <= 1e-12 else (b - a) / denom
+    valid = (own_counts > 0) & (denom > 1e-12)
+    np.divide(b - a, denom, out=scores, where=valid)
     return float(scores.mean())
 
 

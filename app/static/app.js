@@ -38,11 +38,19 @@
     lastEgmofMetrics: null,
     lastEgmofGenStatus: null,
     lastLibraryMolecules: null,
+    molQuery: "",
+    molOffset: 0,
+    molLimit: 200,
+    molFilterTimer: null,
+    molAbortController: null,
+    molRequestSeq: 0,
+    selectedQueryIndex: null,
     lastSearchStatus: null,
     lastSearchResult: null,
     lastClusterStatus: null,
     lastClusterResult: null,
     lastQueue: null,
+    lastQueueNowKey: "idle",
     lastHistory: null,
     storageAvailable: true,
     savedPredModel: null,
@@ -92,6 +100,90 @@
   const t = (key, vars) => (window.ZAO_I18N ? window.ZAO_I18N.t(key, vars) : key);
   const tx = (str) => (window.ZAO_I18N ? window.ZAO_I18N.translateBackendText(str) : str);
 
+  const announceFrames = new WeakMap();
+  const savedAriaLive = new WeakMap();
+  let muteRestoreFrame = null;
+  let muteActiveCount = 0;
+
+  function scheduleFrame(cb) {
+    if (typeof requestAnimationFrame === "function") {
+      return requestAnimationFrame(cb);
+    }
+    return setTimeout(cb, 0);
+  }
+
+  function cancelFrame(id) {
+    if (typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(id);
+    } else {
+      clearTimeout(id);
+    }
+  }
+
+  function announceTo(el, msg) {
+    if (!el) return;
+    const text = msg == null ? "" : String(msg).trim();
+    if (!text) return;
+    const prevFrame = announceFrames.get(el);
+    if (prevFrame) cancelFrame(prevFrame);
+    el.textContent = "";
+    const id = scheduleFrame(() => {
+      announceFrames.delete(el);
+      el.textContent = text;
+    });
+    announceFrames.set(el, id);
+  }
+
+  function collectInlineLiveRegions() {
+    return Array.from(
+      document.querySelectorAll('[aria-live]:not(#a11y-status-announcer):not(#a11y-alert-announcer)')
+    );
+  }
+
+  function muteDuring(fn) {
+    const regions = collectInlineLiveRegions();
+    regions.forEach((el) => {
+      if (!savedAriaLive.has(el)) {
+        savedAriaLive.set(el, el.getAttribute("aria-live"));
+      }
+      el.setAttribute("aria-live", "off");
+    });
+    if (muteRestoreFrame) {
+      cancelFrame(muteRestoreFrame);
+      muteRestoreFrame = null;
+    }
+    muteActiveCount += 1;
+    try {
+      return fn();
+    } finally {
+      muteActiveCount -= 1;
+      if (muteActiveCount === 0) {
+        muteRestoreFrame = scheduleFrame(() => {
+          muteRestoreFrame = null;
+          collectInlineLiveRegions().forEach((el) => {
+            if (savedAriaLive.has(el)) {
+              const orig = savedAriaLive.get(el);
+              if (orig !== null) el.setAttribute("aria-live", orig);
+              else el.removeAttribute("aria-live");
+              savedAriaLive.delete(el);
+            }
+          });
+        });
+      }
+    }
+  }
+
+  const ZAO_ANNOUNCE = {
+    status(msg) {
+      announceTo($("a11y-status-announcer"), msg);
+    },
+    alert(msg) {
+      announceTo($("a11y-alert-announcer"), msg);
+    },
+    muteDuring,
+  };
+  window.ZAO_ANNOUNCE = ZAO_ANNOUNCE;
+
   function showToast(msg, type = "success") {
     const el = $("global-toast");
     el.textContent = msg;
@@ -99,6 +191,11 @@
     el.classList.remove("hidden");
     clearTimeout(el._hideTimer);
     el._hideTimer = setTimeout(() => el.classList.add("hidden"), 5000);
+    if (type === "error") {
+      ZAO_ANNOUNCE.alert(msg);
+    } else {
+      ZAO_ANNOUNCE.status(msg);
+    }
   }
 
   function escapeHtml(s) {
@@ -107,6 +204,149 @@
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;");
+  }
+
+  // ---------------------------------------------------------------------------
+  // Shared SVG Accessibility Helpers (molecules + interactive charts)
+  // ---------------------------------------------------------------------------
+
+  const SVG_NS = "http://www.w3.org/2000/svg";
+
+  function renderMoleculeSvg(svgMarkup, label, fallbackText = "") {
+    if (!svgMarkup) {
+      return fallbackText ? `<span class="muted-text">${escapeHtml(fallbackText)}</span>` : "";
+    }
+    const cleanLabel = String(label || "").trim();
+    const safeLabel = escapeHtml(cleanLabel);
+    const openRe = /<svg\b[^>]*>/i;
+    const match = openRe.exec(svgMarkup);
+    if (!match) return svgMarkup;
+
+    let openTag = match[0].replace(/\s+(?:role|aria-label|focusable)\s*=\s*"[^"]*"/gi, "");
+    const attrs = safeLabel
+      ? ` role="img" aria-label="${safeLabel}" focusable="false"`
+      : ` role="img" focusable="false"`;
+    openTag = openTag.slice(0, -1) + attrs + ">";
+
+    const rest = svgMarkup
+      .slice(match.index + match[0].length)
+      .replace(/^\s*<title>[\s\S]*?<\/title>/i, "");
+    const titleEl = safeLabel ? `<title>${safeLabel}</title>` : "";
+    return svgMarkup.slice(0, match.index) + openTag + titleEl + rest;
+  }
+
+  function setChartSemantics(svg, label, description) {
+    if (!svg) return;
+    const cleanLabel = String(label || "").trim();
+    svg.setAttribute("role", "img");
+    if (cleanLabel) {
+      svg.setAttribute("aria-label", cleanLabel);
+      let titleEl = svg.querySelector(":scope > title");
+      if (!titleEl) {
+        titleEl = document.createElementNS(SVG_NS, "title");
+        svg.insertBefore(titleEl, svg.firstChild);
+      }
+      titleEl.textContent = cleanLabel;
+    }
+    if (description) {
+      let descEl = svg.querySelector(":scope > desc");
+      if (!descEl) {
+        descEl = document.createElementNS(SVG_NS, "desc");
+        const firstAfterTitle = svg.querySelector(":scope > title")?.nextSibling || svg.firstChild;
+        svg.insertBefore(descEl, firstAfterTitle);
+      }
+      descEl.textContent = String(description);
+    }
+  }
+
+  function bindAccessibleChart(svg, marks, options = {}) {
+    const items = Array.from(marks || []);
+    if (!svg || !items.length) return;
+
+    const cols = Number.isInteger(options.cols) && options.cols > 0 ? options.cols : 0;
+    const getLabel = typeof options.getLabel === "function" ? options.getLabel : null;
+    const onActivate = typeof options.onActivate === "function" ? options.onActivate : null;
+    const onDeactivate = typeof options.onDeactivate === "function" ? options.onDeactivate : null;
+    const onMouseMove = typeof options.onMouseMove === "function" ? options.onMouseMove : null;
+    const onEscape = typeof options.onEscape === "function" ? options.onEscape : null;
+
+    let activeIndex = 0;
+
+    function setActive(nextIdx, shouldFocus = false) {
+      const clamped = Math.max(0, Math.min(items.length - 1, nextIdx));
+      if (clamped !== activeIndex) {
+        items[activeIndex].setAttribute("tabindex", "-1");
+        items[activeIndex].classList.remove("is-focused");
+        activeIndex = clamped;
+      }
+      items[activeIndex].setAttribute("tabindex", "0");
+      if (shouldFocus) {
+        items[activeIndex].focus();
+      }
+    }
+
+    items.forEach((mark, idx) => {
+      mark.classList.add("chart-mark");
+      mark.setAttribute("role", "img");
+      mark.setAttribute("tabindex", idx === 0 ? "0" : "-1");
+      if (getLabel) {
+        const lbl = getLabel(mark, idx);
+        if (lbl) mark.setAttribute("aria-label", lbl);
+      }
+
+      mark.addEventListener("focus", (evt) => {
+        setActive(idx, false);
+        items.forEach((el, i) => el.classList.toggle("is-focused", i === idx));
+        if (onActivate) onActivate(mark, idx, evt);
+      });
+
+      mark.addEventListener("blur", (evt) => {
+        mark.classList.remove("is-focused");
+        if (onDeactivate) onDeactivate(mark, idx, evt);
+      });
+
+      mark.addEventListener("mouseenter", (evt) => {
+        if (onActivate) onActivate(mark, idx, evt);
+      });
+
+      if (onMouseMove) {
+        mark.addEventListener("mousemove", (evt) => {
+          onMouseMove(mark, idx, evt);
+        });
+      }
+
+      mark.addEventListener("mouseleave", (evt) => {
+        if (onDeactivate) onDeactivate(mark, idx, evt);
+      });
+
+      mark.addEventListener("keydown", (evt) => {
+        let next = null;
+        if (evt.key === "ArrowRight") {
+          next = idx + 1 < items.length ? idx + 1 : idx;
+        } else if (evt.key === "ArrowLeft") {
+          next = idx - 1 >= 0 ? idx - 1 : idx;
+        } else if (evt.key === "ArrowDown") {
+          next = cols ? (idx + cols < items.length ? idx + cols : idx) : (idx + 1 < items.length ? idx + 1 : idx);
+        } else if (evt.key === "ArrowUp") {
+          next = cols ? (idx - cols >= 0 ? idx - cols : idx) : (idx - 1 >= 0 ? idx - 1 : idx);
+        } else if (evt.key === "Home") {
+          next = 0;
+        } else if (evt.key === "End") {
+          next = items.length - 1;
+        } else if (evt.key === "Escape") {
+          if (onEscape) {
+            evt.preventDefault();
+            onEscape(mark, idx, evt);
+          }
+          return;
+        }
+
+        if (next !== null) {
+          evt.preventDefault();
+          setActive(next, true);
+        }
+      });
+    });
   }
 
   // Theme-aware colour ramp for heatmaps: interpolates --heat-lo → --heat-hi.
@@ -212,6 +452,31 @@
           refreshSystem(false);
         }
       }, SYSTEM_POLL_MS);
+    }
+  }
+
+  const tabLoaderInFlight = {
+    libraries: false,
+    history: false,
+    queue: false,
+  };
+
+  function runTabLazyLoaders(tabBtnId) {
+    if (tabBtnId === "tab-btn-search" || tabBtnId === "tab-btn-cluster") {
+      ensureLibrariesLoaded({ loadMolecules: tabBtnId === "tab-btn-search" });
+    } else if (tabBtnId === "tab-btn-history") {
+      if (!tabLoaderInFlight.queue) {
+        tabLoaderInFlight.queue = true;
+        Promise.resolve(refreshQueue()).finally(() => {
+          tabLoaderInFlight.queue = false;
+        });
+      }
+      if (!tabLoaderInFlight.history) {
+        tabLoaderInFlight.history = true;
+        Promise.resolve(loadHistory()).finally(() => {
+          tabLoaderInFlight.history = false;
+        });
+      }
     }
   }
 
@@ -369,18 +634,24 @@
     });
   }
 
-  function activateTab(tabBtnId, opts = {}) {
+  function activateTab(tabBtnId, options = {}) {
     const btn = $(tabBtnId);
     if (!btn) return;
+    const { focusTarget = "none", persist = true } = options;
     document.querySelectorAll(".nav-item").forEach((b) => {
       b.classList.remove("active");
       b.setAttribute("aria-selected", "false");
+      b.setAttribute("tabindex", "-1");
     });
     document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
     btn.classList.add("active");
     btn.setAttribute("aria-selected", "true");
+    btn.setAttribute("tabindex", "0");
     const panelId = btn.getAttribute("aria-controls");
-    $(panelId).classList.add("active");
+    const panel = $(panelId);
+    if (panel) {
+      panel.classList.add("active");
+    }
     state.activeTab = tabBtnId;
 
     if (panelId === "panel-system" && state.lastSystem && state.lastSystemOk) {
@@ -388,14 +659,50 @@
     } else if (panelId === "panel-history" && state.lastQueue) {
       renderQueue(state.lastQueue);
     }
-    if (opts.persist !== false) {
+    runTabLazyLoaders(tabBtnId);
+    if (persist !== false) {
       saveWorkbenchState();
+    }
+    if (focusTarget === "tab") {
+      btn.focus();
+    } else if (focusTarget === "panel" && panel) {
+      panel.focus();
     }
   }
 
+  window.ZaoNav = { activateTab };
+
+  const navList = document.querySelector(".nav-list");
   document.querySelectorAll(".nav-item").forEach((btn) => {
     btn.addEventListener("click", () => activateTab(btn.id));
   });
+
+  if (navList) {
+    navList.addEventListener("keydown", (event) => {
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      const currentTab = event.target.closest(".nav-item");
+      if (!currentTab || !navList.contains(currentTab)) return;
+      const tabs = Array.from(navList.querySelectorAll('.nav-item[role="tab"]'));
+      const currentIndex = tabs.indexOf(currentTab);
+      if (currentIndex === -1) return;
+
+      let nextIndex = -1;
+      if (event.key === "ArrowDown") {
+        nextIndex = (currentIndex + 1) % tabs.length;
+      } else if (event.key === "ArrowUp") {
+        nextIndex = (currentIndex - 1 + tabs.length) % tabs.length;
+      } else if (event.key === "Home") {
+        nextIndex = 0;
+      } else if (event.key === "End") {
+        nextIndex = tabs.length - 1;
+      } else {
+        return;
+      }
+
+      event.preventDefault();
+      activateTab(tabs[nextIndex].id, { focusTarget: "tab" });
+    });
+  }
 
   function setEngine(eng, opts = {}) {
     state.engine = eng;
@@ -459,8 +766,13 @@
       renderSystemTab(data);
       renderModelsDropdown(data.models || []);
     } catch (err) {
+      const wasDisconnected = state.lastSystemOk === false;
       state.lastSystemOk = false;
-      $("pill-vram").textContent = t("gpu.disconnected");
+      const msg = t("gpu.disconnected");
+      $("pill-vram").textContent = msg;
+      if (!wasDisconnected) {
+        ZAO_ANNOUNCE.alert(msg);
+      }
     }
   }
 
@@ -647,7 +959,11 @@
     $("inspect-grid").innerHTML = res.items
       .map((item) => {
         const badgeCls = item.eligible ? "badge-ok" : "badge-err";
-        const svgHtml = item.svg || `<span class="muted-text">${escapeHtml(t("common.cannot_draw"))}</span>`;
+        const svgHtml = renderMoleculeSvg(
+          item.svg,
+          t("a11y.mol_structure", { name: item.name }),
+          t("common.cannot_draw")
+        );
         const meta =
           item.mw !== null
             ? t("encode.inspect_meta", { mw: item.mw, atoms: item.atoms_with_h })
@@ -937,12 +1253,20 @@
     }
 
     wrap.innerHTML = `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${rects}${labels}</svg>`;
-    wrap.querySelectorAll("rect").forEach((rect) => {
-      rect.addEventListener("mouseenter", () => {
+    const svg = wrap.querySelector("svg");
+    setChartSemantics(svg, t("encode.heatmap_aria"));
+    bindAccessibleChart(svg, svg.querySelectorAll("rect"), {
+      cols: n,
+      getLabel: (rect) => {
+        const i = Number(rect.dataset.i);
+        const j = Number(rect.dataset.j);
+        return `${names[i]} vs ${names[j]} : cos = ${rect.dataset.v}`;
+      },
+      onActivate: (rect) => {
         const i = Number(rect.dataset.i);
         const j = Number(rect.dataset.j);
         $("cos-hover-info").textContent = `${names[i]} vs ${names[j]} : cos = ${rect.dataset.v}`;
-      });
+      },
     });
   }
 
@@ -999,10 +1323,13 @@
         ${circles}
       </svg>`;
 
-    wrap.querySelectorAll("circle").forEach((c) => {
-      c.addEventListener("mouseenter", () => {
+    const svg = wrap.querySelector("svg");
+    setChartSemantics(svg, t("encode.pca_aria"));
+    bindAccessibleChart(svg, svg.querySelectorAll("circle"), {
+      getLabel: (c) => `${c.dataset.name} (L2=${c.dataset.norm})`,
+      onActivate: (c) => {
         $("pca-hover-info").textContent = `${c.dataset.name} (L2=${c.dataset.norm})`;
-      });
+      },
     });
   }
 
@@ -1243,11 +1570,17 @@
       const mx = (v) => pad + ((v - lo) / span) * (w - pad * 2);
       const my = (v) => h - pad - ((v - lo) / span) * (h - pad * 2);
 
+      const parityInfo = $("parity-hover-info");
+      if (parityInfo) {
+        parityInfo.classList.remove("hidden");
+        parityInfo.textContent = t("train.parity_hover");
+      }
+
       const dots = pts
-        .map(
-          (p) =>
-            `<circle cx="${mx(p.actual).toFixed(1)}" cy="${my(p.predicted).toFixed(1)}" r="4.5" class="chart-dot soft"><title>${escapeHtml(t("train.parity_tip", { actual: p.actual.toFixed(2), pred: p.predicted.toFixed(2) }))}</title></circle>`
-        )
+        .map((p) => {
+          const tipText = t("train.parity_tip", { actual: p.actual.toFixed(2), pred: p.predicted.toFixed(2) });
+          return `<circle cx="${mx(p.actual).toFixed(1)}" cy="${my(p.predicted).toFixed(1)}" r="4.5" class="chart-dot soft" data-tip="${escapeHtml(tipText)}"><title>${escapeHtml(tipText)}</title></circle>`;
+        })
         .join("");
 
       wrap.innerHTML = `
@@ -1258,7 +1591,18 @@
           <text x="14" y="${h / 2}" text-anchor="middle" transform="rotate(-90 14 ${h / 2})" font-size="11" class="chart-label">${escapeHtml(t("train.parity_y"))}</text>
           ${dots}
         </svg>`;
+
+      const svg = wrap.querySelector("svg");
+      setChartSemantics(svg, t("train.parity_aria"));
+      bindAccessibleChart(svg, svg.querySelectorAll("circle"), {
+        getLabel: (c) => c.dataset.tip,
+        onActivate: (c) => {
+          if (parityInfo) parityInfo.textContent = c.dataset.tip;
+        },
+      });
     } else {
+      const parityInfo = $("parity-hover-info");
+      if (parityInfo) parityInfo.classList.add("hidden");
       wrap.innerHTML = `<div class="muted-text">${escapeHtml(t("train.clf_done"))}</div>`;
     }
   }
@@ -1384,7 +1728,7 @@
       .map(
         (s) => `
         <div class="mol-card">
-          <div class="mol-svg-box">${s.svg || `<span class="muted-text">${escapeHtml(t("scaffold.acyclic"))}</span>`}</div>
+          <div class="mol-svg-box">${renderMoleculeSvg(s.svg, t("a11y.scaffold_structure", { name: tx(s.label) }), t("scaffold.acyclic"))}</div>
           <div class="mol-title" title="${escapeHtml(tx(s.label))}">${escapeHtml(tx(s.label))}</div>
           <div class="mol-meta">${escapeHtml(t("scaffold.mol_count", { cnt: s.count }))}</div>
         </div>`
@@ -1426,6 +1770,7 @@
         }),
       });
       renderScaffoldResults(res);
+      showToast(t("scaffold.toast_done", { total: res.total_molecules, unique: res.unique_scaffolds }));
       refreshSystem();
     } catch (err) {
       showToast(err.message, "error");
@@ -1633,7 +1978,11 @@
     $("egmof-linker-grid").innerHTML = linkers
       .map((item) => {
         const insp = item.inspection || {};
-        const svgHtml = insp.svg || `<span class="muted-text">${escapeHtml(t("common.cannot_draw"))}</span>`;
+        const svgHtml = renderMoleculeSvg(
+          insp.svg,
+          t("a11y.mol_structure", { name: item.linker_id }),
+          t("common.cannot_draw")
+        );
         const srcBadge = item.is_novel
           ? `<span class="badge badge-info">${escapeHtml(t("egmof.badge_novel"))}</span>`
           : `<span class="badge badge-running">${escapeHtml(t("egmof.badge_known"))}</span>`;
@@ -1923,16 +2272,16 @@
       $("encode-smiles-input").value = lines;
       $("encode-csv-mapper").classList.add("hidden");
       $("enc-prefix").value = "egmof_linkers_zao";
-      activateTab("tab-btn-encode");
+      window.ZaoNav.activateTab("tab-btn-encode", { focusTarget: "panel" });
       runInspect();
       showToast(t("egmof.toast_sent_encode", { n: filtered.length }));
     } else if (targetMode === "predict") {
       $("pred-smiles-input").value = lines;
-      activateTab("tab-btn-train");
+      window.ZaoNav.activateTab("tab-btn-train", { focusTarget: "panel" });
       showToast(t("egmof.toast_sent_predict", { n: filtered.length }));
     } else if (targetMode === "scaffold") {
       $("scaffold-smiles-input").value = lines;
-      activateTab("tab-btn-scaffold");
+      window.ZaoNav.activateTab("tab-btn-scaffold", { focusTarget: "panel" });
       showToast(t("egmof.toast_sent_scaffold", { n: filtered.length }));
     }
   }
@@ -1981,7 +2330,7 @@
     updateLibraryMeta("cluster");
   }
 
-  async function loadLibraries(selectedStem) {
+  async function loadLibraries(selectedStem, { loadMolecules = true } = {}) {
     let data;
     try {
       data = await apiJson("/api/libraries");
@@ -1994,12 +2343,26 @@
     state.librariesLoadedAt = Date.now();
     state.librariesStale = false;
     renderLibraryDropdowns(selectedStem);
-    await loadLibraryMolecules();
+    if (loadMolecules) {
+      await loadLibraryMolecules();
+    }
   }
 
-  function ensureLibrariesLoaded() {
-    if (!state.librariesLoaded || state.librariesStale || Date.now() - state.librariesLoadedAt > LIBRARIES_TTL_MS) {
-      loadLibraries();
+  async function ensureLibrariesLoaded({ loadMolecules = true } = {}) {
+    if (tabLoaderInFlight.libraries) return;
+    const needsLibs =
+      !state.librariesLoaded ||
+      state.librariesStale ||
+      Date.now() - state.librariesLoadedAt > LIBRARIES_TTL_MS;
+    if (needsLibs) {
+      tabLoaderInFlight.libraries = true;
+      try {
+        await loadLibraries(undefined, { loadMolecules });
+      } finally {
+        tabLoaderInFlight.libraries = false;
+      }
+    } else if (loadMolecules && !state.lastLibraryMolecules && $("search-library").value) {
+      await loadLibraryMolecules();
     }
   }
 
@@ -2011,10 +2374,45 @@
       : "";
   }
 
+  function updateMoleculePager(data) {
+    const summaryEl = $("search-mol-summary");
+    const prevBtn = $("search-mol-prev");
+    const nextBtn = $("search-mol-next");
+    if (!summaryEl || !prevBtn || !nextBtn) return;
+    if (!data) {
+      summaryEl.textContent = "";
+      prevBtn.disabled = true;
+      nextBtn.disabled = true;
+      return;
+    }
+    const total = Number(data.total ?? data.molecules.length);
+    const filtered = Number(data.filtered_total ?? data.molecules.length);
+    const offset = Number(data.offset ?? 0);
+    const count = data.molecules.length;
+    if (count === 0) {
+      summaryEl.textContent = total > 0 ? t("search.mol_summary_empty", { total }) : "";
+    } else {
+      const start = offset + 1;
+      const end = offset + count;
+      const isFiltered = Boolean(state.molQuery) || filtered !== total;
+      summaryEl.textContent = isFiltered
+        ? t("search.mol_summary_filtered", { start, end, filtered, total })
+        : t("search.mol_summary", { start, end, total });
+    }
+    prevBtn.disabled = offset <= 0;
+    nextBtn.disabled = !data.has_more;
+  }
+
   function renderLibraryMolecules(data) {
     state.lastLibraryMolecules = data;
     const sel = $("search-query-index");
-    const prev = sel.value;
+    const prev = sel.value || (state.selectedQueryIndex !== null ? String(state.selectedQueryIndex) : "");
+    if (!data.molecules.length) {
+      sel.innerHTML = `<option value="" disabled selected>${escapeHtml(t("search.mol_no_match"))}</option>`;
+      sel.value = "";
+      updateMoleculePager(data);
+      return;
+    }
     sel.innerHTML = data.molecules
       .map(
         (m) =>
@@ -2023,22 +2421,67 @@
       .join("");
     if (prev && data.molecules.some((m) => String(m.index) === prev && m.ok)) {
       sel.value = prev;
+      state.selectedQueryIndex = Number(prev);
+    } else {
+      const firstOk = data.molecules.find((m) => m.ok);
+      if (firstOk) {
+        sel.value = String(firstOk.index);
+        state.selectedQueryIndex = firstOk.index;
+      } else {
+        sel.value = "";
+      }
     }
+    updateMoleculePager(data);
   }
 
-  async function loadLibraryMolecules() {
+  async function loadLibraryMolecules({ resetOffset = false } = {}) {
+    if (resetOffset) state.molOffset = 0;
     const stem = $("search-library").value;
     const sel = $("search-query-index");
+    if (state.molAbortController) {
+      state.molAbortController.abort();
+      state.molAbortController = null;
+    }
+    const reqId = ++state.molRequestSeq;
     if (!stem) {
       state.lastLibraryMolecules = null;
       sel.innerHTML = "";
+      updateMoleculePager(null);
       return;
     }
+    const controller = new AbortController();
+    state.molAbortController = controller;
+    const params = new URLSearchParams({
+      offset: String(state.molOffset),
+      limit: String(state.molLimit),
+    });
+    if (state.molQuery) {
+      params.set("q", state.molQuery);
+    }
     try {
-      const data = await apiJson(`/api/libraries/${encodeURIComponent(stem)}/molecules`);
+      const data = await apiJson(
+        `/api/libraries/${encodeURIComponent(stem)}/molecules?${params.toString()}`,
+        { signal: controller.signal }
+      );
+      if (reqId !== state.molRequestSeq || stem !== $("search-library").value) {
+        return;
+      }
+      if (data.molecules.length === 0 && data.offset > 0 && data.filtered_total > 0) {
+        state.molOffset = 0;
+        await loadLibraryMolecules();
+        return;
+      }
+      state.molOffset = Number(data.offset ?? state.molOffset);
       renderLibraryMolecules(data);
     } catch (err) {
+      if (err && err.name === "AbortError") return;
+      if (reqId !== state.molRequestSeq) return;
       sel.innerHTML = `<option value="">${escapeHtml(err.message)}</option>`;
+      updateMoleculePager(null);
+    } finally {
+      if (state.molAbortController === controller) {
+        state.molAbortController = null;
+      }
     }
   }
 
@@ -2066,6 +2509,35 @@
   $("search-mode-new").addEventListener("click", () => setSearchMode("new"));
   $("search-library").addEventListener("change", () => {
     updateLibraryMeta("search");
+    clearTimeout(state.molFilterTimer);
+    state.molQuery = "";
+    state.molOffset = 0;
+    state.selectedQueryIndex = null;
+    const filterEl = $("search-query-filter");
+    if (filterEl) filterEl.value = "";
+    loadLibraryMolecules({ resetOffset: true });
+  });
+  $("search-query-index").addEventListener("change", () => {
+    const raw = $("search-query-index").value;
+    state.selectedQueryIndex = raw === "" ? null : Number(raw);
+  });
+  $("search-query-filter").addEventListener("input", (e) => {
+    const nextQuery = e.target.value.trim();
+    clearTimeout(state.molFilterTimer);
+    state.molFilterTimer = setTimeout(() => {
+      state.molQuery = nextQuery;
+      state.molOffset = 0;
+      loadLibraryMolecules({ resetOffset: true });
+    }, 200);
+  });
+  $("search-mol-prev").addEventListener("click", () => {
+    if (state.molOffset <= 0) return;
+    state.molOffset = Math.max(0, state.molOffset - state.molLimit);
+    loadLibraryMolecules();
+  });
+  $("search-mol-next").addEventListener("click", () => {
+    if (!state.lastLibraryMolecules || !state.lastLibraryMolecules.has_more) return;
+    state.molOffset = state.molOffset + state.molLimit;
     loadLibraryMolecules();
   });
   $("cluster-library").addEventListener("change", () => updateLibraryMeta("cluster"));
@@ -2075,9 +2547,11 @@
 
   function hitCard(h, opts = {}) {
     const pct = Math.max(0, Math.min(1, Number(h.score))) * 100;
-    const plate = h.svg
-      ? h.svg
-      : `<span class="muted-text">${escapeHtml(h.smiles ? t("search.not_rendered") : t("search.no_struct"))}</span>`;
+    const plate = renderMoleculeSvg(
+      h.svg,
+      t("a11y.mol_structure", { name: h.name }),
+      h.smiles ? t("search.not_rendered") : t("search.no_struct")
+    );
     const bar = opts.hideScore
       ? `<div class="muted-text" style="font-size:12px;">${opts.extra || ""}</div>`
       : `<div class="sim-bar"><div class="track"><div class="fill" style="width:${pct.toFixed(1)}%"></div></div><span class="val">${fmtScore(h.score)}</span></div>`;
@@ -2095,7 +2569,7 @@
     state.lastSearchResult = res;
     $("search-results").classList.remove("hidden");
     $("search-query-strip").innerHTML = `
-      <div class="paper-plate">${res.query_svg || ""}</div>
+      <div class="paper-plate">${renderMoleculeSvg(res.query_svg, t("a11y.mol_structure", { name: res.query_label }), "")}</div>
       <div>
         <div class="eyebrow">${escapeHtml(res.query_is_new ? t("search.query_new_tag") : t("search.query_lib_tag"))}</div>
         <div class="q-title">${escapeHtml(res.query_label)}</div>
@@ -2134,7 +2608,12 @@
       }
       payload.query_smiles = smi;
     } else {
-      payload.query_index = Number($("search-query-index").value);
+      const rawIdx = $("search-query-index").value;
+      if (rawIdx === "" || !Number.isFinite(Number(rawIdx))) {
+        showToast(t("search.toast_no_mol"), "error");
+        return;
+      }
+      payload.query_index = Number(rawIdx);
     }
     if (payload.min_score < 0) payload.min_score = -1;
 
@@ -2161,6 +2640,7 @@
           $("search-status-badge").className = "badge badge-ok";
           $("search-status-badge").textContent = t("common.complete");
           renderSearchResults(res);
+          showToast(t("search.toast_done", { returned: res.returned }));
           refreshQueue();
         },
         (msg) => {
@@ -2186,24 +2666,66 @@
 
   const tip = document.createElement("div");
   tip.className = "chart-tip hidden";
+  tip.setAttribute("role", "tooltip");
   document.body.appendChild(tip);
 
-  function showTip(evt, htmlText) {
+  let tipHideTimer = null;
+
+  function cancelHideTip() {
+    if (tipHideTimer) {
+      clearTimeout(tipHideTimer);
+      tipHideTimer = null;
+    }
+  }
+
+  function showTip(anchorOrEvt, htmlText) {
+    cancelHideTip();
     tip.innerHTML = htmlText;
     tip.classList.remove("hidden");
     const pad = 14;
     const rect = tip.getBoundingClientRect();
-    let x = evt.clientX + pad;
-    let y = evt.clientY + pad;
-    if (x + rect.width > window.innerWidth - 8) x = evt.clientX - rect.width - pad;
-    if (y + rect.height > window.innerHeight - 8) y = evt.clientY - rect.height - pad;
+    let baseX;
+    let baseY;
+    if (anchorOrEvt && typeof anchorOrEvt.clientX === "number" && typeof anchorOrEvt.clientY === "number") {
+      baseX = anchorOrEvt.clientX;
+      baseY = anchorOrEvt.clientY;
+    } else if (anchorOrEvt && typeof anchorOrEvt.getBoundingClientRect === "function") {
+      const targetRect = anchorOrEvt.getBoundingClientRect();
+      baseX = targetRect.left + targetRect.width / 2;
+      baseY = targetRect.top + targetRect.height / 2;
+    } else {
+      baseX = pad;
+      baseY = pad;
+    }
+    let x = baseX + pad;
+    let y = baseY + pad;
+    if (x + rect.width > window.innerWidth - 8) x = baseX - rect.width - pad;
+    if (y + rect.height > window.innerHeight - 8) y = baseY - rect.height - pad;
+    x = Math.max(8, x);
+    y = Math.max(8, y);
     tip.style.left = `${x}px`;
     tip.style.top = `${y}px`;
   }
 
-  function hideTip() {
-    tip.classList.add("hidden");
+  function hideTip(immediate = false) {
+    cancelHideTip();
+    if (immediate) {
+      tip.classList.add("hidden");
+      return;
+    }
+    tipHideTimer = setTimeout(() => {
+      tip.classList.add("hidden");
+      tipHideTimer = null;
+    }, 120);
   }
+
+  tip.addEventListener("mouseenter", cancelHideTip);
+  tip.addEventListener("mouseleave", () => hideTip(false));
+  document.addEventListener("keydown", (evt) => {
+    if (evt.key === "Escape" && !tip.classList.contains("hidden")) {
+      hideTip(true);
+    }
+  });
 
   function clusterName(id) {
     return id < CAT_SLOTS
@@ -2240,7 +2762,7 @@
       .join("");
 
     wrap.innerHTML = `
-      <svg class="scatter-svg" width="100%" viewBox="0 0 ${w} ${h}" role="img" aria-label="${escapeHtml(t("cluster.scatter_aria"))}">
+      <svg class="scatter-svg" width="100%" viewBox="0 0 ${w} ${h}">
         <rect x="${pad}" y="${pad / 2}" width="${w - pad * 2}" height="${h - pad * 1.5}" rx="10" class="chart-frame"></rect>
         <text x="${w / 2}" y="${h - 8}" text-anchor="middle" font-size="11" class="chart-label">PC1 (${r0}%)</text>
         <text x="12" y="${h / 2}" text-anchor="middle" transform="rotate(-90 12 ${h / 2})" font-size="11" class="chart-label">PC2 (${r1}%)</text>
@@ -2248,14 +2770,22 @@
       </svg>`;
 
     const svg = wrap.querySelector("svg");
-    svg.querySelectorAll("circle").forEach((c) => {
-      // Hit target larger than the mark.
-      c.addEventListener("mousemove", (e) => {
+    setChartSemantics(svg, t("cluster.scatter_aria"));
+    const activateClusterMark = (c, evt) => {
+      const p = pts[Number(c.dataset.i)];
+      const anchor = evt && typeof evt.clientX === "number" ? evt : c;
+      showTip(anchor, `<b>${escapeHtml(p.name)}</b><br><small>${escapeHtml(clusterName(p.c))}</small>`);
+      $("cluster-hover-info").textContent = `${p.name} · ${clusterName(p.c)}`;
+    };
+    bindAccessibleChart(svg, svg.querySelectorAll("circle"), {
+      getLabel: (c) => {
         const p = pts[Number(c.dataset.i)];
-        showTip(e, `<b>${escapeHtml(p.name)}</b><br><small>${escapeHtml(clusterName(p.c))}</small>`);
-        $("cluster-hover-info").textContent = `${p.name} · ${clusterName(p.c)}`;
-      });
-      c.addEventListener("mouseleave", hideTip);
+        return `${p.name} · ${clusterName(p.c)}`;
+      },
+      onActivate: (c, _idx, evt) => activateClusterMark(c, evt),
+      onMouseMove: (c, _idx, evt) => activateClusterMark(c, evt),
+      onDeactivate: () => hideTip(false),
+      onEscape: () => hideTip(true),
     });
 
     // Legend: one entry per non-empty cluster, in cluster-id order (colour follows the entity).
@@ -2308,7 +2838,7 @@
         const rep = c.representative;
         return `
           <div class="cluster-row" data-c="${c.id}">
-            <div class="paper-plate">${rep?.svg || ""}</div>
+            <div class="paper-plate">${renderMoleculeSvg(rep?.svg, t("a11y.mol_structure", { name: rep?.name || clusterName(c.id) }), "")}</div>
             <div style="min-width:0;">
               <div class="c-head"><span class="swatch" style="background:${catVar(c.id)}"></span>${escapeHtml(clusterName(c.id))}<span class="muted-text" style="font-weight:400;">${escapeHtml(t("cluster.row_size", { size: c.size, pct: (c.share * 100).toFixed(1) }))}</span></div>
               <div class="c-sub" title="${escapeHtml(rep?.smiles || "")}">${escapeHtml(t("cluster.row_rep", { name: rep?.name || "-", sim: fmtScore(c.mean_similarity) }))}</div>
@@ -2370,6 +2900,7 @@
           $("cluster-status-badge").className = "badge badge-ok";
           $("cluster-status-badge").textContent = t("common.complete");
           renderClusterResults(res);
+          showToast(t("cluster.toast_done", { k: res.clusters.length, picked: res.n_picked }));
         },
         (msg) => {
           btn.disabled = false;
@@ -2411,7 +2942,7 @@
     return m < 60 ? `${m}m ${s}s` : `${Math.floor(m / 60)}h ${m % 60}m`;
   }
 
-  function renderQueue(snap) {
+  function renderQueue(snap, options = {}) {
     state.lastQueue = snap;
     const busy = Boolean(snap.running);
     const waiting = snap.queued.length;
@@ -2433,12 +2964,25 @@
     $("queue-meta").textContent = busy ? t("history.queue_busy", { waiting }) : t("history.idle");
     const now = $("queue-now");
     now.classList.toggle("busy", busy);
-    now.innerHTML = busy
-      ? `<span class="eyebrow">${escapeHtml(t("history.now_running"))} · ${escapeHtml(kindLabel(snap.running.kind))}</span>
-         <span class="qn-title">${escapeHtml(tx(snap.running.label))}</span>
-         <span class="qn-time">${fmtDuration(snap.running.running_sec)}</span>
-         <span class="muted-text">${escapeHtml(t("history.job_id", { id: snap.running.job_id }))}</span>`
-      : `<span class="eyebrow">${escapeHtml(t("history.now_running"))}</span><span class="qn-title">${escapeHtml(t("history.idle"))}</span><span class="muted-text">${escapeHtml(t("history.now_idle_hint"))}</span>`;
+    const nextNowKey = busy ? `job:${snap.running.job_id}` : "idle";
+    const statusEl = $("queue-now-status");
+    const timeEl = $("queue-now-time");
+    const metaEl = $("queue-now-meta");
+    if (statusEl && (nextNowKey !== state.lastQueueNowKey || options.forceStatusUpdate)) {
+      state.lastQueueNowKey = nextNowKey;
+      statusEl.innerHTML = busy
+        ? `<span class="eyebrow">${escapeHtml(t("history.now_running"))} · ${escapeHtml(kindLabel(snap.running.kind))}</span>
+           <span class="qn-title">${escapeHtml(tx(snap.running.label))}</span>`
+        : `<span class="eyebrow">${escapeHtml(t("history.now_running"))}</span>
+           <span class="qn-title">${escapeHtml(t("history.idle"))}</span>`;
+    }
+    if (timeEl) {
+      timeEl.textContent = busy ? fmtDuration(snap.running.running_sec) : "";
+      timeEl.classList.toggle("hidden", !busy);
+    }
+    if (metaEl) {
+      metaEl.textContent = busy ? t("history.job_id", { id: snap.running.job_id }) : t("history.now_idle_hint");
+    }
     $("queue-list").innerHTML = waiting
       ? snap.queued
           .map(
@@ -2581,13 +3125,13 @@
     }
   });
   $("btn-queue-pill").addEventListener("click", () => {
-    activateTab("tab-btn-history");
+    window.ZaoNav.activateTab("tab-btn-history", { focusTarget: "panel" });
     loadHistory();
   });
 
   // Lazy-load libraries on Search/Cluster tab open only when unloaded or stale.
-  $("tab-btn-search").addEventListener("click", () => ensureLibrariesLoaded());
-  $("tab-btn-cluster").addEventListener("click", () => ensureLibrariesLoaded());
+  $("tab-btn-search").addEventListener("click", () => ensureLibrariesLoaded({ loadMolecules: true }));
+  $("tab-btn-cluster").addEventListener("click", () => ensureLibrariesLoaded({ loadMolecules: false }));
   $("tab-btn-history").addEventListener("click", () => {
     refreshQueue();
     loadHistory();
@@ -2726,9 +3270,6 @@
         e.preventDefault();
         const tabId = WORKFLOW_TAB_IDS[idx];
         activateTab(tabId);
-        if (tabId === "tab-btn-search" || tabId === "tab-btn-cluster") {
-          loadLibraries();
-        }
         return;
       }
     }
@@ -2745,45 +3286,47 @@
 
   function rerenderOnLangChange() {
     clearDomSignatures();
-    updateSessionStatusIndicator();
-    if (state.lastSystem && state.lastSystemOk) {
-      renderSystemTelemetry(state.lastSystem);
-      renderSystemTab(state.lastSystem);
-      renderModelsDropdown(state.lastSystem.models || []);
-    } else if (state.lastSystemOk === false) {
-      $("pill-vram").textContent = t("gpu.disconnected");
-    }
-    state.smilesImporters.forEach((imp) => imp.rerender());
-    if (state.lastInspect) {
-      renderInspectResult(state.lastInspect);
-    } else {
-      $("inspect-summary").textContent = t("encode.inspect_waiting");
-      $("inspect-grid").innerHTML = `<div class="empty-state">${escapeHtml(t("encode.inspect_empty"))}</div>`;
-    }
-    if (state.lastEncodeResult) {
-      renderEncodeResults(state.lastEncodeResult);
-    }
-    if (state.lastTrainDatasetInfo) {
-      renderTrainDatasetStatus();
-    }
-    if (state.lastTrainResult) renderTrainResults(state.lastTrainResult);
-    if (state.lastPredictResult) renderPredictResults(state.lastPredictResult);
-    updateScaffoldParamLabel();
-    if (state.lastScaffoldResult) renderScaffoldResults(state.lastScaffoldResult);
-    if (state.egmofStatus) renderEgmofStatus(state.egmofStatus);
-    if (state.egmofExtracted) {
-      renderEgmofExtraction(state.egmofExtracted, state.lastEgmofMetrics, state.egmofMofCsvName);
-    } else if (state.egmofMofs.length) {
-      renderEgmofMofs(state.egmofMofs, state.lastEgmofMetrics, state.egmofMofCsvName);
-    }
-    if (state.libraries) renderLibraryDropdowns();
-    if (state.lastLibraryMolecules) renderLibraryMolecules(state.lastLibraryMolecules);
-    updateSearchMinScoreVal();
-    if (state.lastSearchResult) renderSearchResults(state.lastSearchResult);
-    if (state.lastClusterResult) renderClusterResults(state.lastClusterResult);
-    if (state.lastQueue) renderQueue(state.lastQueue);
-    if (state.lastHistory) renderHistoryData(state.lastHistory);
-    refreshStatusBadgesOnLangChange();
+    muteDuring(() => {
+      updateSessionStatusIndicator();
+      if (state.lastSystem && state.lastSystemOk) {
+        renderSystemTelemetry(state.lastSystem);
+        renderSystemTab(state.lastSystem);
+        renderModelsDropdown(state.lastSystem.models || []);
+      } else if (state.lastSystemOk === false) {
+        $("pill-vram").textContent = t("gpu.disconnected");
+      }
+      state.smilesImporters.forEach((imp) => imp.rerender());
+      if (state.lastInspect) {
+        renderInspectResult(state.lastInspect);
+      } else {
+        $("inspect-summary").textContent = t("encode.inspect_waiting");
+        $("inspect-grid").innerHTML = `<div class="empty-state">${escapeHtml(t("encode.inspect_empty"))}</div>`;
+      }
+      if (state.lastEncodeResult) {
+        renderEncodeResults(state.lastEncodeResult);
+      }
+      if (state.lastTrainDatasetInfo) {
+        renderTrainDatasetStatus();
+      }
+      if (state.lastTrainResult) renderTrainResults(state.lastTrainResult);
+      if (state.lastPredictResult) renderPredictResults(state.lastPredictResult);
+      updateScaffoldParamLabel();
+      if (state.lastScaffoldResult) renderScaffoldResults(state.lastScaffoldResult);
+      if (state.egmofStatus) renderEgmofStatus(state.egmofStatus);
+      if (state.egmofExtracted) {
+        renderEgmofExtraction(state.egmofExtracted, state.lastEgmofMetrics, state.egmofMofCsvName);
+      } else if (state.egmofMofs.length) {
+        renderEgmofMofs(state.egmofMofs, state.lastEgmofMetrics, state.egmofMofCsvName);
+      }
+      if (state.libraries) renderLibraryDropdowns();
+      if (state.lastLibraryMolecules) renderLibraryMolecules(state.lastLibraryMolecules);
+      updateSearchMinScoreVal();
+      if (state.lastSearchResult) renderSearchResults(state.lastSearchResult);
+      if (state.lastClusterResult) renderClusterResults(state.lastClusterResult);
+      if (state.lastQueue) renderQueue(state.lastQueue, { forceStatusUpdate: true });
+      if (state.lastHistory) renderHistoryData(state.lastHistory);
+      refreshStatusBadgesOnLangChange();
+    });
   }
 
   window.addEventListener("zao-lang-change", rerenderOnLangChange);
