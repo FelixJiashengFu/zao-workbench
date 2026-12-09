@@ -26,6 +26,8 @@ logs/
 # Secrets & OS files
 .env
 .env.*
+.zao_model_signing.key
+*.sig
 egmof_config.json
 .DS_Store
 ._*
