@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import ctypes
 import gc
+import html
 import io
 import json
 import math
@@ -384,14 +385,33 @@ def get_windows_transformer(num_conformers: int, batch_size: int, chunk_size: in
     return _win_transformer
 
 
-def mol_to_svg(mol: Chem.Mol, width: int = 190, height: int = 125) -> str:
+_SVG_OPEN_RE = re.compile(r"<svg\b[^>]*>", re.IGNORECASE)
+_SVG_LEADING_TITLE_RE = re.compile(r"\s*<title>.*?</title>", re.IGNORECASE | re.DOTALL)
+
+
+def annotate_svg_label(svg_text: str, label: str | None = None) -> str:
+    """Inject accessible role, aria-label, and <title> onto the root <svg> element."""
+    if not svg_text or not label or not label.strip():
+        return svg_text
+    escaped = html.escape(label.strip(), quote=True)
+    match = _SVG_OPEN_RE.search(svg_text)
+    if not match:
+        return svg_text
+    open_tag = match.group(0)
+    open_tag = re.sub(r'\s+(?:role|aria-label)\s*=\s*"[^"]*"', "", open_tag, flags=re.IGNORECASE)
+    open_tag = open_tag[:-1] + f' role="img" aria-label="{escaped}">'
+    rest = _SVG_LEADING_TITLE_RE.sub("", svg_text[match.end():], count=1)
+    return f"{svg_text[:match.start()]}{open_tag}<title>{escaped}</title>{rest}"
+
+
+def mol_to_svg(mol: Chem.Mol, width: int = 190, height: int = 125, label: str | None = None) -> str:
     drawer = rdMolDraw2D.MolDraw2DSVG(width, height)
     opts = drawer.drawOptions()
     opts.clearBackground = False
     opts.padding = 0.08
     rdMolDraw2D.PrepareAndDrawMolecule(drawer, mol)
     drawer.FinishDrawing()
-    return drawer.GetDrawingText()
+    return annotate_svg_label(drawer.GetDrawingText(), label=label)
 
 
 def inspect_single_molecule(smi: str, name: str) -> dict[str, Any]:
@@ -409,7 +429,7 @@ def inspect_single_molecule(smi: str, name: str) -> dict[str, Any]:
             "svg": None,
         }
 
-    svg = mol_to_svg(raw_mol)
+    svg = mol_to_svg(raw_mol, label=name or smi)
     mw_raw = Descriptors.MolWt(raw_mol)
     formula = rdMolDescriptors.CalcMolFormula(raw_mol)
     std = standardize_smiles(smi)
@@ -666,7 +686,7 @@ def library_hit(entry: dict[str, Any], row: int, score: float, rank: int, with_s
     }
     if with_svg:
         mol = Chem.MolFromSmiles(smi) if smi else None
-        hit["svg"] = mol_to_svg(mol, 170, 110) if mol is not None else None
+        hit["svg"] = mol_to_svg(mol, 170, 110, label=hit["name"]) if mol is not None else None
     return hit
 
 
@@ -1572,7 +1592,7 @@ def split_scaffolds(req: ScaffoldRequest):
             label = "无环分子 (Acyclic)"
         else:
             m = Chem.MolFromSmiles(scaf)
-            svg = mol_to_svg(m, width=170, height=110) if m is not None else None
+            svg = mol_to_svg(m, width=170, height=110, label=scaf) if m is not None else None
             label = scaf
         top_scaffolds.append({"scaffold": scaf, "label": label, "count": cnt, "svg": svg})
 
@@ -1688,7 +1708,7 @@ def start_search(req: SearchRequest):
             query_label = entry["names"][int(req.query_index)] or f"Mol_{int(req.query_index) + 1}"
             query_smi = entry["smiles"][int(req.query_index)]
             mol = Chem.MolFromSmiles(query_smi) if query_smi else None
-            query_svg = mol_to_svg(mol, 170, 110) if mol is not None else None
+            query_svg = mol_to_svg(mol, 170, 110, label=query_label) if mol is not None else None
             if req.exclude_self:
                 exclude.add(row)
 
