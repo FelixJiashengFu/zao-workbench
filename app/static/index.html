@@ -11,6 +11,7 @@
   <script src="/static/theme.js"></script>
 </head>
 <body>
+  <a class="skip-link" href="#main-content" data-i18n="nav.skip_to_main">跳至主内容</a>
   <div class="sky" aria-hidden="true"></div>
   <div class="queue-progress" id="queue-progress" aria-hidden="true"></div>
   <div class="app-shell">
@@ -97,31 +98,31 @@
     <div class="workspace-body">
       <!-- Left Sidebar -->
       <aside class="sidebar">
-        <nav class="nav-list" role="tablist" aria-label="工作台功能模块" data-i18n-aria-label="nav.aria">
+        <nav class="nav-list" role="tablist" aria-orientation="vertical" aria-label="工作台功能模块" data-i18n-aria-label="nav.aria">
           <div class="nav-eyebrow" role="presentation" data-i18n="nav.group.workflow">工作流 · Workflow</div>
-          <button type="button" class="nav-item active" role="tab" id="tab-btn-encode" aria-selected="true" aria-controls="panel-encode">
+          <button type="button" class="nav-item active" role="tab" id="tab-btn-encode" aria-selected="true" aria-controls="panel-encode" tabindex="0">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
               <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"></path>
               <path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"></path>
             </svg>
             <span data-i18n="nav.encode">分子编码与分析</span>
           </button>
-          <button type="button" class="nav-item" role="tab" id="tab-btn-search" aria-selected="false" aria-controls="panel-search">
+          <button type="button" class="nav-item" role="tab" id="tab-btn-search" aria-selected="false" aria-controls="panel-search" tabindex="-1">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"></circle><path d="M20 20l-4.8-4.8"></path><circle cx="10.5" cy="10.5" r="2"></circle></svg>
             <span data-i18n="nav.search">相似性检索</span>
           </button>
-          <button type="button" class="nav-item" role="tab" id="tab-btn-cluster" aria-selected="false" aria-controls="panel-cluster">
+          <button type="button" class="nav-item" role="tab" id="tab-btn-cluster" aria-selected="false" aria-controls="panel-cluster" tabindex="-1">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="7" cy="8" r="2.5"></circle><circle cx="16.5" cy="6.5" r="2.5"></circle><circle cx="12" cy="17" r="2.5"></circle><path d="M8.8 9.8l2 4.8M14.8 8.4l-1.8 6.2"></path></svg>
             <span data-i18n="nav.cluster">聚类与挑选</span>
           </button>
-          <button type="button" class="nav-item" role="tab" id="tab-btn-train" aria-selected="false" aria-controls="panel-train">
+          <button type="button" class="nav-item" role="tab" id="tab-btn-train" aria-selected="false" aria-controls="panel-train" tabindex="-1">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
               <path d="M3 3v18h18"></path>
               <path d="M7 15l4-4 3 3 5-6"></path>
             </svg>
             <span data-i18n="nav.train">性质预测建模</span>
           </button>
-          <button type="button" class="nav-item" role="tab" id="tab-btn-scaffold" aria-selected="false" aria-controls="panel-scaffold">
+          <button type="button" class="nav-item" role="tab" id="tab-btn-scaffold" aria-selected="false" aria-controls="panel-scaffold" tabindex="-1">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
               <rect x="3" y="4" width="7" height="7" rx="1"></rect>
               <rect x="14" y="4" width="7" height="7" rx="1"></rect>
@@ -130,7 +131,7 @@
             <span data-i18n="nav.scaffold">骨架划分工具</span>
           </button>
           <div class="nav-eyebrow" role="presentation" data-i18n="nav.group.extensions">拓展 · Extensions</div>
-          <button type="button" class="nav-item" role="tab" id="tab-btn-egmof" aria-selected="false" aria-controls="panel-egmof">
+          <button type="button" class="nav-item" role="tab" id="tab-btn-egmof" aria-selected="false" aria-controls="panel-egmof" tabindex="-1">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
               <path d="M12 2l7 4v8l-7 4-7-4V6l7-4z"></path>
               <path d="M12 22v-4M5 14l-3 2M19 14l3 2"></path>
@@ -138,11 +139,11 @@
             <span data-i18n="nav.egmof">MOF 逆向生成</span>
           </button>
           <div class="nav-eyebrow" role="presentation" data-i18n="nav.group.records">记录 · Records</div>
-          <button type="button" class="nav-item" role="tab" id="tab-btn-history" aria-selected="false" aria-controls="panel-history">
+          <button type="button" class="nav-item" role="tab" id="tab-btn-history" aria-selected="false" aria-controls="panel-history" tabindex="-1">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="8.5"></circle><path d="M12 7.5V12l3 2"></path></svg>
             <span data-i18n="nav.history">任务与历史</span><span class="nav-badge hidden" id="nav-queue-badge">0</span>
           </button>
-          <button type="button" class="nav-item" role="tab" id="tab-btn-theory" aria-selected="false" aria-controls="panel-theory">
+          <button type="button" class="nav-item" role="tab" id="tab-btn-theory" aria-selected="false" aria-controls="panel-theory" tabindex="-1">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
               <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5v-16z"></path>
               <path d="M4 21.5A2.5 2.5 0 0 1 6.5 19H20"></path>
@@ -150,7 +151,7 @@
             </svg>
             <span data-i18n="nav.theory">原理与公式</span>
           </button>
-          <button type="button" class="nav-item" role="tab" id="tab-btn-system" aria-selected="false" aria-controls="panel-system">
+          <button type="button" class="nav-item" role="tab" id="tab-btn-system" aria-selected="false" aria-controls="panel-system" tabindex="-1">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
               <circle cx="12" cy="12" r="3"></circle>
               <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
@@ -176,12 +177,14 @@
       </aside>
 
       <!-- Main Panels -->
-      <main class="main-content">
+      <main id="main-content" class="main-content" tabindex="-1">
         <!-- Global Banner -->
-        <div id="global-toast" class="toast hidden" role="status" aria-live="polite"></div>
+        <div id="global-toast" class="toast hidden"></div>
+        <div id="a11y-status-announcer" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+        <div id="a11y-alert-announcer" class="sr-only" role="alert" aria-live="assertive" aria-atomic="true"></div>
 
         <!-- TAB 1: Encode & Explore -->
-        <section id="panel-encode" class="tab-panel active" role="tabpanel" aria-labelledby="tab-btn-encode">
+        <section id="panel-encode" class="tab-panel active" role="tabpanel" aria-labelledby="tab-btn-encode" tabindex="-1">
           <div class="panel-header">
             <div>
               <div class="eyebrow" data-i18n="encode.eyebrow">Encode · 4D Conformers</div>
@@ -201,8 +204,10 @@
                 <button type="button" class="btn btn-secondary btn-sm" id="btn-load-encode-preset" data-i18n="encode.load_preset">载入示例</button>
               </div>
               <div class="toolbar-group">
-                <label for="encode-file-input" class="btn btn-secondary btn-sm file-label" data-i18n="encode.import_file">导入 .csv / .smi 文件</label>
-                <input type="file" id="encode-file-input" accept=".csv,.smi,.txt" class="sr-only" />
+                <label for="encode-file-input" class="btn btn-secondary btn-sm file-label">
+                  <span data-i18n="encode.import_file">导入 .csv / .smi 文件</span>
+                  <input type="file" id="encode-file-input" accept=".csv,.smi,.txt" class="sr-only" />
+                </label>
               </div>
             </div>
 
@@ -253,7 +258,7 @@
             <div class="card-header-row">
               <h3 data-i18n="encode.preview_title">分子结构实时校验预览</h3>
               <div class="inspect-header-meta">
-                <span class="muted-text" id="inspect-summary" data-i18n="encode.inspect_waiting">等待输入 SMILES…</span>
+                <span class="muted-text" id="inspect-summary" role="status" aria-live="polite" data-i18n="encode.inspect_waiting">等待输入 SMILES…</span>
                 <span class="inline-loading hidden" id="inspect-loading" role="status" aria-live="polite">
                   <span class="btn-spinner" aria-hidden="true"></span>
                   <span data-i18n="encode.inspect_loading">校验中… · 正在更新最新输入</span>
@@ -269,7 +274,7 @@
           <div id="encode-progress-card" class="card hidden">
             <div class="card-header-row">
               <h3 data-i18n="encode.log_title">编码执行日志</h3>
-              <span class="badge badge-running" id="encode-status-badge">运行中</span>
+              <span class="badge badge-running" id="encode-status-badge" role="status" aria-live="polite">运行中</span>
             </div>
             <pre id="encode-log-box" class="log-box"></pre>
           </div>
@@ -321,7 +326,7 @@
         </section>
 
         <!-- TAB 2: Train & Predict -->
-        <section id="panel-train" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-train">
+        <section id="panel-train" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-train" tabindex="-1">
           <div class="panel-header">
             <div>
               <div class="eyebrow" data-i18n="train.eyebrow">Predict · Modeling</div>
@@ -339,8 +344,10 @@
               </div>
 
               <div class="toolbar-row">
-                <label for="train-file-input" class="btn btn-secondary btn-sm file-label" data-i18n="train.import_csv">导入训练 CSV</label>
-                <input type="file" id="train-file-input" accept=".csv" class="sr-only" />
+                <label for="train-file-input" class="btn btn-secondary btn-sm file-label">
+                  <span data-i18n="train.import_csv">导入训练 CSV</span>
+                  <input type="file" id="train-file-input" accept=".csv" class="sr-only" />
+                </label>
                 <span class="muted-text" id="train-dataset-status" data-i18n="train.no_dataset">尚未载入数据集</span>
               </div>
 
@@ -401,7 +408,7 @@
               <div id="train-progress-wrap" class="hidden" style="margin-top: 12px;">
                 <div class="card-header-row">
                   <span class="field-label" data-i18n="train.log_label">训练日志</span>
-                  <span class="badge badge-running" id="train-status-badge">训练中</span>
+                  <span class="badge badge-running" id="train-status-badge" role="status" aria-live="polite">训练中</span>
                 </div>
                 <pre id="train-log-box" class="log-box"></pre>
               </div>
@@ -431,8 +438,10 @@
               </div>
 
               <div class="toolbar-row">
-                <label for="pred-file-input" class="btn btn-secondary btn-sm file-label" data-i18n="predict.import_file">导入 .csv / .smi</label>
-                <input type="file" id="pred-file-input" accept=".csv,.smi,.txt" class="sr-only" />
+                <label for="pred-file-input" class="btn btn-secondary btn-sm file-label">
+                  <span data-i18n="predict.import_file">导入 .csv / .smi</span>
+                  <input type="file" id="pred-file-input" accept=".csv,.smi,.txt" class="sr-only" />
+                </label>
                 <span class="muted-text" id="pred-file-status"></span>
               </div>
 
@@ -473,7 +482,7 @@
         </section>
 
         <!-- TAB 3: Scaffold Split -->
-        <section id="panel-scaffold" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-scaffold">
+        <section id="panel-scaffold" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-scaffold" tabindex="-1">
           <div class="panel-header">
             <div>
               <div class="eyebrow" data-i18n="scaffold.eyebrow">Scaffold · Split</div>
@@ -486,8 +495,10 @@
             <div class="card-toolbar">
               <div class="toolbar-group">
                 <button type="button" class="btn btn-secondary btn-sm" id="btn-load-scaffold-preset" data-i18n="scaffold.load_preset">载入骨架对比示例 (12 分子)</button>
-                <label for="scaffold-file-input" class="btn btn-secondary btn-sm file-label" data-i18n="scaffold.import_file">导入 .csv / .smi</label>
-                <input type="file" id="scaffold-file-input" accept=".csv,.smi,.txt" class="sr-only" />
+                <label for="scaffold-file-input" class="btn btn-secondary btn-sm file-label">
+                  <span data-i18n="scaffold.import_file">导入 .csv / .smi</span>
+                  <input type="file" id="scaffold-file-input" accept=".csv,.smi,.txt" class="sr-only" />
+                </label>
                 <span class="muted-text" id="scaffold-file-status"></span>
               </div>
               <div class="toolbar-group">
@@ -551,7 +562,7 @@
         </section>
 
         <!-- TAB 4: EGMOF Inverse Design & Linker Extraction -->
-        <section id="panel-egmof" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-egmof">
+        <section id="panel-egmof" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-egmof" tabindex="-1">
           <div class="panel-header">
             <div>
               <div class="eyebrow" data-i18n="egmof.eyebrow">Inverse Design · EGMOF</div>
@@ -607,8 +618,10 @@
               <h3 data-i18n-html="egmof.card1_html">1. 条件生成 MOF（<code>egmof-rs</code> 子进程）或导入候选列表</h3>
               <div class="toolbar-group">
                 <button type="button" class="btn btn-secondary btn-sm" id="btn-load-egmof-demo" data-i18n="egmof.load_demo">载入 H₂ 储氢示例 MOF (12 个)</button>
-                <label for="egmof-file-input" class="btn btn-secondary btn-sm file-label" data-i18n="egmof.import_csv">导入 egmof-rs CSV / 列表</label>
-                <input type="file" id="egmof-file-input" accept=".csv,.txt" class="sr-only" />
+                <label for="egmof-file-input" class="btn btn-secondary btn-sm file-label">
+                  <span data-i18n="egmof.import_csv">导入 egmof-rs CSV / 列表</span>
+                  <input type="file" id="egmof-file-input" accept=".csv,.txt" class="sr-only" />
+                </label>
               </div>
             </div>
 
@@ -664,7 +677,7 @@
             <div id="egmof-gen-progress-wrap" class="hidden" style="margin-top: 12px;">
               <div class="card-header-row">
                 <span class="field-label" data-i18n="egmof.gen_log_title">egmof-rs 执行日志</span>
-                <span class="badge badge-running" id="egmof-gen-status-badge">运行中</span>
+                <span class="badge badge-running" id="egmof-gen-status-badge" role="status" aria-live="polite">运行中</span>
               </div>
               <pre id="egmof-gen-log-box" class="log-box"></pre>
             </div>
@@ -783,7 +796,7 @@
         </section>
 
         <!-- TAB: Similarity search / virtual screening -->
-        <section id="panel-search" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-search">
+        <section id="panel-search" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-search" tabindex="-1">
           <div class="panel-header">
             <div>
               <div class="eyebrow" data-i18n="search.eyebrow">Search · Virtual Screening</div>
@@ -837,7 +850,7 @@
             </div>
 
             <div class="control-row" style="margin-top: 16px;">
-              <label class="switch-row" for="search-exclude-self" style="flex: 1; min-width: 260px;">
+              <label class="switch-row" for="search-exclude-self" style="flex: 1;">
                 <span class="switch-text"><span data-i18n="search.exclude_self">排除查询分子自身</span><small data-i18n="search.exclude_self_sub">库内查询时，不把自己算作第 1 名</small></span>
                 <input type="checkbox" id="search-exclude-self" checked />
                 <span class="switch" aria-hidden="true"></span>
@@ -849,7 +862,7 @@
           <div id="search-progress-card" class="card hidden">
             <div class="card-header-row">
               <h3 data-i18n="search.log_title">检索日志</h3>
-              <span class="badge badge-running" id="search-status-badge">运行中</span>
+              <span class="badge badge-running" id="search-status-badge" role="status" aria-live="polite">运行中</span>
             </div>
             <pre id="search-log-box" class="log-box"></pre>
           </div>
@@ -859,7 +872,7 @@
               <div class="card-header-row">
                 <h3 data-i18n="search.hits_title">查询与命中</h3>
                 <div class="control-row">
-                  <span class="muted-text" id="search-result-meta"></span>
+                  <span class="muted-text" id="search-result-meta" role="status" aria-live="polite"></span>
                   <a id="dl-search-csv" class="btn btn-secondary btn-sm hidden" download data-i18n="common.download_csv">下载 .csv</a>
                 </div>
               </div>
@@ -870,7 +883,7 @@
         </section>
 
         <!-- TAB: Chemical-space clustering & diversity picking -->
-        <section id="panel-cluster" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-cluster">
+        <section id="panel-cluster" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-cluster" tabindex="-1">
           <div class="panel-header">
             <div>
               <div class="eyebrow" data-i18n="cluster.eyebrow">Chemical Space · Clustering</div>
@@ -912,7 +925,7 @@
           <div id="cluster-progress-card" class="card hidden">
             <div class="card-header-row">
               <h3 data-i18n="cluster.log_title">聚类日志</h3>
-              <span class="badge badge-running" id="cluster-status-badge">运行中</span>
+              <span class="badge badge-running" id="cluster-status-badge" role="status" aria-live="polite">运行中</span>
             </div>
             <pre id="cluster-log-box" class="log-box"></pre>
           </div>
@@ -957,7 +970,7 @@
         </section>
 
         <!-- TAB: Queue & run history -->
-        <section id="panel-history" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-history">
+        <section id="panel-history" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-history" tabindex="-1">
           <div class="panel-header">
             <div>
               <div class="eyebrow" data-i18n="history.eyebrow">Queue · History</div>
@@ -974,9 +987,12 @@
             </div>
             <div class="queue-board">
               <div class="queue-now" id="queue-now">
-                <span class="eyebrow" data-i18n="history.now_running">Now running</span>
-                <span class="qn-title" data-i18n="history.idle">空闲</span>
-                <span class="muted-text" data-i18n="history.now_idle_hint">提交编码、训练、预测或 EGMOF 任务后会在这里显示</span>
+                <div class="qn-status" id="queue-now-status" role="status" aria-live="polite" aria-atomic="true">
+                  <span class="eyebrow" data-i18n="history.now_running">Now running</span>
+                  <span class="qn-title" data-i18n="history.idle">空闲</span>
+                </div>
+                <span class="qn-time hidden" id="queue-now-time"></span>
+                <span class="muted-text" id="queue-now-meta" data-i18n="history.now_idle_hint">提交编码、训练、预测或 EGMOF 任务后会在这里显示</span>
               </div>
               <div class="queue-list" id="queue-list">
                 <div class="empty-state" data-i18n="history.queue_empty">没有排队中的任务</div>
@@ -1006,7 +1022,7 @@
         </section>
 
         <!-- TAB 5: Theory & Formulas (offline MathML, rendered by theory.js) -->
-        <section id="panel-theory" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-theory">
+        <section id="panel-theory" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-theory" tabindex="-1">
           <div class="panel-header">
             <div>
               <div class="eyebrow" data-i18n="theory.eyebrow">Theory · Formulas</div>
@@ -1015,7 +1031,7 @@
             </div>
             <div class="theory-search-box">
               <input id="theory-search" type="search" class="input-text" placeholder="搜索：玻尔兹曼 / 余弦 / DDIM / 骨架…" data-i18n-placeholder="theory.search_ph" aria-label="搜索原理章节" data-i18n-aria-label="theory.search_aria" />
-              <span class="muted-text" id="theory-match-count"></span>
+              <span class="muted-text" id="theory-match-count" role="status" aria-live="polite"></span>
             </div>
           </div>
 
@@ -1035,7 +1051,7 @@
         </section>
 
         <!-- TAB 5: System & Files -->
-        <section id="panel-system" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-system">
+        <section id="panel-system" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-system" tabindex="-1">
           <div class="panel-header">
             <div>
               <div class="eyebrow" data-i18n="system.eyebrow">System · Files</div>

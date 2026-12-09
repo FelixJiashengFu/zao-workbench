@@ -37,6 +37,7 @@
     lastClusterStatus: null,
     lastClusterResult: null,
     lastQueue: null,
+    lastQueueNowKey: "idle",
     lastHistory: null,
     storageAvailable: true,
     savedPredModel: null,
@@ -86,6 +87,90 @@
   const t = (key, vars) => (window.ZAO_I18N ? window.ZAO_I18N.t(key, vars) : key);
   const tx = (str) => (window.ZAO_I18N ? window.ZAO_I18N.translateBackendText(str) : str);
 
+  const announceFrames = new WeakMap();
+  const savedAriaLive = new WeakMap();
+  let muteRestoreFrame = null;
+  let muteActiveCount = 0;
+
+  function scheduleFrame(cb) {
+    if (typeof requestAnimationFrame === "function") {
+      return requestAnimationFrame(cb);
+    }
+    return setTimeout(cb, 0);
+  }
+
+  function cancelFrame(id) {
+    if (typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(id);
+    } else {
+      clearTimeout(id);
+    }
+  }
+
+  function announceTo(el, msg) {
+    if (!el) return;
+    const text = msg == null ? "" : String(msg).trim();
+    if (!text) return;
+    const prevFrame = announceFrames.get(el);
+    if (prevFrame) cancelFrame(prevFrame);
+    el.textContent = "";
+    const id = scheduleFrame(() => {
+      announceFrames.delete(el);
+      el.textContent = text;
+    });
+    announceFrames.set(el, id);
+  }
+
+  function collectInlineLiveRegions() {
+    return Array.from(
+      document.querySelectorAll('[aria-live]:not(#a11y-status-announcer):not(#a11y-alert-announcer)')
+    );
+  }
+
+  function muteDuring(fn) {
+    const regions = collectInlineLiveRegions();
+    regions.forEach((el) => {
+      if (!savedAriaLive.has(el)) {
+        savedAriaLive.set(el, el.getAttribute("aria-live"));
+      }
+      el.setAttribute("aria-live", "off");
+    });
+    if (muteRestoreFrame) {
+      cancelFrame(muteRestoreFrame);
+      muteRestoreFrame = null;
+    }
+    muteActiveCount += 1;
+    try {
+      return fn();
+    } finally {
+      muteActiveCount -= 1;
+      if (muteActiveCount === 0) {
+        muteRestoreFrame = scheduleFrame(() => {
+          muteRestoreFrame = null;
+          collectInlineLiveRegions().forEach((el) => {
+            if (savedAriaLive.has(el)) {
+              const orig = savedAriaLive.get(el);
+              if (orig !== null) el.setAttribute("aria-live", orig);
+              else el.removeAttribute("aria-live");
+              savedAriaLive.delete(el);
+            }
+          });
+        });
+      }
+    }
+  }
+
+  const ZAO_ANNOUNCE = {
+    status(msg) {
+      announceTo($("a11y-status-announcer"), msg);
+    },
+    alert(msg) {
+      announceTo($("a11y-alert-announcer"), msg);
+    },
+    muteDuring,
+  };
+  window.ZAO_ANNOUNCE = ZAO_ANNOUNCE;
+
   function showToast(msg, type = "success") {
     const el = $("global-toast");
     el.textContent = msg;
@@ -93,6 +178,11 @@
     el.classList.remove("hidden");
     clearTimeout(el._hideTimer);
     el._hideTimer = setTimeout(() => el.classList.add("hidden"), 5000);
+    if (type === "error") {
+      ZAO_ANNOUNCE.alert(msg);
+    } else {
+      ZAO_ANNOUNCE.status(msg);
+    }
   }
 
   function escapeHtml(s) {
@@ -312,7 +402,20 @@
   const activePendingControls = new Map();
   const latestScopes = new Map();
 
-  function renderBusyControlContent(controlEl, label) {
+  function renderBusyControlContent(controlEl, label, entry) {
+    if (entry && entry.preserveInput && entry.inputEl) {
+      let busyWrap = controlEl.querySelector(":scope > .btn-busy-content");
+      if (!busyWrap) {
+        busyWrap = document.createElement("span");
+        busyWrap.className = "btn-busy-content";
+        busyWrap.style.display = "inline-flex";
+        busyWrap.style.alignItems = "center";
+        busyWrap.style.gap = "6px";
+        controlEl.insertBefore(busyWrap, entry.inputEl);
+      }
+      busyWrap.innerHTML = `<span class="btn-spinner" aria-hidden="true"></span><span>${escapeHtml(label)}</span>`;
+      return;
+    }
     controlEl.innerHTML = `<span class="btn-spinner" aria-hidden="true"></span><span>${escapeHtml(label)}</span>`;
   }
 
@@ -329,11 +432,17 @@
       const inputEl =
         options.inputEl ||
         (controlEl.tagName === "LABEL" && controlEl.htmlFor ? $(controlEl.htmlFor) : null);
+      const preserveInput = Boolean(inputEl && controlEl.contains(inputEl));
+      const originalNodes = preserveInput
+        ? Array.from(controlEl.childNodes).filter((node) => node !== inputEl)
+        : null;
       const entry = {
         busyKey: options.busyKey || "pending.working",
         busyLabel: options.busyLabel || null,
         idleKey: options.idleKey || controlEl.getAttribute("data-i18n") || null,
-        originalHtml: controlEl.innerHTML,
+        originalHtml: preserveInput ? null : controlEl.innerHTML,
+        originalNodes,
+        preserveInput,
         inputEl,
         hasDisabledProp: "disabled" in controlEl,
         prevDisabled: "disabled" in controlEl ? Boolean(controlEl.disabled) : false,
@@ -351,7 +460,12 @@
       }
       controlEl.setAttribute("aria-busy", "true");
       controlEl.classList.add("is-busy");
-      renderBusyControlContent(controlEl, resolveBusyLabel(entry));
+      if (preserveInput && originalNodes) {
+        originalNodes.forEach((node) => {
+          if (node.parentNode === controlEl) controlEl.removeChild(node);
+        });
+      }
+      renderBusyControlContent(controlEl, resolveBusyLabel(entry), entry);
       return;
     }
 
@@ -370,7 +484,18 @@
     if (entry.inputEl) {
       entry.inputEl.disabled = entry.prevInputDisabled;
     }
-    if (entry.idleKey) {
+    if (entry.preserveInput && entry.originalNodes) {
+      const busyWrap = controlEl.querySelector(":scope > .btn-busy-content");
+      if (busyWrap) busyWrap.remove();
+      const anchor = entry.inputEl && entry.inputEl.parentNode === controlEl ? entry.inputEl : null;
+      entry.originalNodes.forEach((node) => {
+        controlEl.insertBefore(node, anchor);
+      });
+      controlEl.querySelectorAll("[data-i18n]").forEach((child) => {
+        const key = child.getAttribute("data-i18n");
+        if (key) child.textContent = t(key);
+      });
+    } else if (entry.idleKey) {
       controlEl.textContent = t(entry.idleKey);
     } else {
       controlEl.innerHTML = entry.originalHtml;
@@ -384,7 +509,7 @@
   function refreshBusyControlsOnLangChange() {
     activePendingControls.forEach((entry, controlEl) => {
       if (controlEl.isConnected) {
-        renderBusyControlContent(controlEl, resolveBusyLabel(entry));
+        renderBusyControlContent(controlEl, resolveBusyLabel(entry), entry);
       }
     });
   }
@@ -459,6 +584,36 @@
   // ---------------------------------------------------------------------------
   // Navigation, Engine Switcher & Workbench Persistence
   // ---------------------------------------------------------------------------
+
+  const tabLoaderInFlight = {
+    libraries: false,
+    history: false,
+    queue: false,
+  };
+
+  function runTabLazyLoaders(tabBtnId) {
+    if (tabBtnId === "tab-btn-search" || tabBtnId === "tab-btn-cluster") {
+      if (!tabLoaderInFlight.libraries) {
+        tabLoaderInFlight.libraries = true;
+        Promise.resolve(loadLibraries()).finally(() => {
+          tabLoaderInFlight.libraries = false;
+        });
+      }
+    } else if (tabBtnId === "tab-btn-history") {
+      if (!tabLoaderInFlight.queue) {
+        tabLoaderInFlight.queue = true;
+        Promise.resolve(refreshQueue()).finally(() => {
+          tabLoaderInFlight.queue = false;
+        });
+      }
+      if (!tabLoaderInFlight.history) {
+        tabLoaderInFlight.history = true;
+        Promise.resolve(loadHistory()).finally(() => {
+          tabLoaderInFlight.history = false;
+        });
+      }
+    }
+  }
 
   function utf8ByteLength(str) {
     if (typeof TextEncoder !== "undefined") {
@@ -614,25 +769,67 @@
     });
   }
 
-  function activateTab(tabBtnId, opts = {}) {
+  function activateTab(tabBtnId, options = {}) {
     const btn = $(tabBtnId);
     if (!btn) return;
+    const { focusTarget = "none", persist = true } = options;
     document.querySelectorAll(".nav-item").forEach((b) => {
       b.classList.remove("active");
       b.setAttribute("aria-selected", "false");
+      b.setAttribute("tabindex", "-1");
     });
     document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
     btn.classList.add("active");
     btn.setAttribute("aria-selected", "true");
-    $(btn.getAttribute("aria-controls")).classList.add("active");
-    if (opts.persist !== false) {
+    btn.setAttribute("tabindex", "0");
+    const panel = $(btn.getAttribute("aria-controls"));
+    if (panel) {
+      panel.classList.add("active");
+    }
+    runTabLazyLoaders(tabBtnId);
+    if (persist !== false) {
       saveWorkbenchState();
+    }
+    if (focusTarget === "tab") {
+      btn.focus();
+    } else if (focusTarget === "panel" && panel) {
+      panel.focus();
     }
   }
 
+  window.ZaoNav = { activateTab };
+
+  const navList = document.querySelector(".nav-list");
   document.querySelectorAll(".nav-item").forEach((btn) => {
     btn.addEventListener("click", () => activateTab(btn.id));
   });
+
+  if (navList) {
+    navList.addEventListener("keydown", (event) => {
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      const currentTab = event.target.closest(".nav-item");
+      if (!currentTab || !navList.contains(currentTab)) return;
+      const tabs = Array.from(navList.querySelectorAll('.nav-item[role="tab"]'));
+      const currentIndex = tabs.indexOf(currentTab);
+      if (currentIndex === -1) return;
+
+      let nextIndex = -1;
+      if (event.key === "ArrowDown") {
+        nextIndex = (currentIndex + 1) % tabs.length;
+      } else if (event.key === "ArrowUp") {
+        nextIndex = (currentIndex - 1 + tabs.length) % tabs.length;
+      } else if (event.key === "Home") {
+        nextIndex = 0;
+      } else if (event.key === "End") {
+        nextIndex = tabs.length - 1;
+      } else {
+        return;
+      }
+
+      event.preventDefault();
+      activateTab(tabs[nextIndex].id, { focusTarget: "tab" });
+    });
+  }
 
   function setEngine(eng, opts = {}) {
     state.engine = eng;
@@ -702,10 +899,14 @@
       renderModelsDropdown(data.models || []);
     } catch (err) {
       if (isAbortError(err)) return;
+      const wasDisconnected = state.lastSystemOk === false;
       state.lastSystemOk = false;
-      $("pill-vram").textContent = t("gpu.disconnected");
+      const msg = t("gpu.disconnected");
+      $("pill-vram").textContent = msg;
       if (notifyError) {
         showToast(err.message, "error");
+      } else if (!wasDisconnected) {
+        ZAO_ANNOUNCE.alert(msg);
       }
     } finally {
       if (refreshWsl) {
@@ -1758,6 +1959,7 @@
             }),
           });
           renderScaffoldResults(res);
+          showToast(t("scaffold.toast_done", { total: res.total_molecules, unique: res.unique_scaffolds }));
           refreshSystem();
         } catch (err) {
           showToast(err.message, "error");
@@ -2329,16 +2531,16 @@
       $("encode-smiles-input").value = lines;
       $("encode-csv-mapper").classList.add("hidden");
       $("enc-prefix").value = "egmof_linkers_zao";
-      activateTab("tab-btn-encode");
+      window.ZaoNav.activateTab("tab-btn-encode", { focusTarget: "panel" });
       runInspect();
       showToast(t("egmof.toast_sent_encode", { n: filtered.length }));
     } else if (targetMode === "predict") {
       $("pred-smiles-input").value = lines;
-      activateTab("tab-btn-train");
+      window.ZaoNav.activateTab("tab-btn-train", { focusTarget: "panel" });
       showToast(t("egmof.toast_sent_predict", { n: filtered.length }));
     } else if (targetMode === "scaffold") {
       $("scaffold-smiles-input").value = lines;
-      activateTab("tab-btn-scaffold");
+      window.ZaoNav.activateTab("tab-btn-scaffold", { focusTarget: "panel" });
       showToast(t("egmof.toast_sent_scaffold", { n: filtered.length }));
     }
   }
@@ -2669,6 +2871,7 @@
           $("search-status-badge").className = "badge badge-ok";
           $("search-status-badge").textContent = t("common.complete");
           renderSearchResults(res);
+          showToast(t("search.toast_done", { returned: res.returned }));
           refreshQueue();
         },
         (msg) => {
@@ -2928,6 +3131,7 @@
           $("cluster-status-badge").className = "badge badge-ok";
           $("cluster-status-badge").textContent = t("common.complete");
           renderClusterResults(res);
+          showToast(t("cluster.toast_done", { k: res.clusters.length, picked: res.n_picked }));
         },
         (msg) => {
           setControlBusy(btn, false);
@@ -2969,7 +3173,7 @@
     return m < 60 ? `${m}m ${s}s` : `${Math.floor(m / 60)}h ${m % 60}m`;
   }
 
-  function renderQueue(snap) {
+  function renderQueue(snap, options = {}) {
     state.lastQueue = snap;
     const busy = Boolean(snap.running);
     const waiting = snap.queued.length;
@@ -2985,12 +3189,25 @@
     $("queue-meta").textContent = busy ? t("history.queue_busy", { waiting }) : t("history.idle");
     const now = $("queue-now");
     now.classList.toggle("busy", busy);
-    now.innerHTML = busy
-      ? `<span class="eyebrow">${escapeHtml(t("history.now_running"))} · ${escapeHtml(kindLabel(snap.running.kind))}</span>
-         <span class="qn-title">${escapeHtml(tx(snap.running.label))}</span>
-         <span class="qn-time">${fmtDuration(snap.running.running_sec)}</span>
-         <span class="muted-text">${escapeHtml(t("history.job_id", { id: snap.running.job_id }))}</span>`
-      : `<span class="eyebrow">${escapeHtml(t("history.now_running"))}</span><span class="qn-title">${escapeHtml(t("history.idle"))}</span><span class="muted-text">${escapeHtml(t("history.now_idle_hint"))}</span>`;
+    const nextNowKey = busy ? `job:${snap.running.job_id}` : "idle";
+    const statusEl = $("queue-now-status");
+    const timeEl = $("queue-now-time");
+    const metaEl = $("queue-now-meta");
+    if (statusEl && (nextNowKey !== state.lastQueueNowKey || options.forceStatusUpdate)) {
+      state.lastQueueNowKey = nextNowKey;
+      statusEl.innerHTML = busy
+        ? `<span class="eyebrow">${escapeHtml(t("history.now_running"))} · ${escapeHtml(kindLabel(snap.running.kind))}</span>
+           <span class="qn-title">${escapeHtml(tx(snap.running.label))}</span>`
+        : `<span class="eyebrow">${escapeHtml(t("history.now_running"))}</span>
+           <span class="qn-title">${escapeHtml(t("history.idle"))}</span>`;
+    }
+    if (timeEl) {
+      timeEl.textContent = busy ? fmtDuration(snap.running.running_sec) : "";
+      timeEl.classList.toggle("hidden", !busy);
+    }
+    if (metaEl) {
+      metaEl.textContent = busy ? t("history.job_id", { id: snap.running.job_id }) : t("history.now_idle_hint");
+    }
     $("queue-list").innerHTML = waiting
       ? snap.queued
           .map(
@@ -3142,7 +3359,7 @@
     );
   });
   $("btn-queue-pill").addEventListener("click", () => {
-    activateTab("tab-btn-history");
+    window.ZaoNav.activateTab("tab-btn-history", { focusTarget: "panel" });
     loadHistory();
   });
 
@@ -3287,9 +3504,6 @@
         e.preventDefault();
         const tabId = WORKFLOW_TAB_IDS[idx];
         activateTab(tabId);
-        if (tabId === "tab-btn-search" || tabId === "tab-btn-cluster") {
-          loadLibraries();
-        }
         return;
       }
     }
@@ -3305,46 +3519,48 @@
   });
 
   function rerenderOnLangChange() {
-    updateSessionStatusIndicator();
-    if (state.lastSystem && state.lastSystemOk) {
-      renderSystemTelemetry(state.lastSystem);
-      renderSystemTab(state.lastSystem);
-      renderModelsDropdown(state.lastSystem.models || []);
-    } else if (state.lastSystemOk === false) {
-      $("pill-vram").textContent = t("gpu.disconnected");
-    }
-    state.smilesImporters.forEach((imp) => imp.rerender());
-    if (state.lastInspect) {
-      renderInspectResult(state.lastInspect);
-    } else {
-      $("inspect-summary").textContent = t("encode.inspect_waiting");
-      $("inspect-grid").innerHTML = `<div class="empty-state">${escapeHtml(t("encode.inspect_empty"))}</div>`;
-    }
-    if (state.lastEncodeResult) {
-      renderEncodeResults(state.lastEncodeResult);
-    }
-    if (state.lastTrainDatasetInfo) {
-      renderTrainDatasetStatus();
-    }
-    if (state.lastTrainResult) renderTrainResults(state.lastTrainResult);
-    if (state.lastPredictResult) renderPredictResults(state.lastPredictResult);
-    updateScaffoldParamLabel();
-    if (state.lastScaffoldResult) renderScaffoldResults(state.lastScaffoldResult);
-    if (state.egmofStatus) renderEgmofStatus(state.egmofStatus);
-    if (state.egmofExtracted) {
-      renderEgmofExtraction(state.egmofExtracted, state.lastEgmofMetrics, state.egmofMofCsvName);
-    } else if (state.egmofMofs.length) {
-      renderEgmofMofs(state.egmofMofs, state.lastEgmofMetrics, state.egmofMofCsvName);
-    }
-    if (state.libraries) renderLibraryDropdowns();
-    if (state.lastLibraryMolecules) renderLibraryMolecules(state.lastLibraryMolecules);
-    updateSearchMinScoreVal();
-    if (state.lastSearchResult) renderSearchResults(state.lastSearchResult);
-    if (state.lastClusterResult) renderClusterResults(state.lastClusterResult);
-    if (state.lastQueue) renderQueue(state.lastQueue);
-    if (state.lastHistory) renderHistoryData(state.lastHistory);
-    refreshStatusBadgesOnLangChange();
-    refreshBusyControlsOnLangChange();
+    muteDuring(() => {
+      updateSessionStatusIndicator();
+      if (state.lastSystem && state.lastSystemOk) {
+        renderSystemTelemetry(state.lastSystem);
+        renderSystemTab(state.lastSystem);
+        renderModelsDropdown(state.lastSystem.models || []);
+      } else if (state.lastSystemOk === false) {
+        $("pill-vram").textContent = t("gpu.disconnected");
+      }
+      state.smilesImporters.forEach((imp) => imp.rerender());
+      if (state.lastInspect) {
+        renderInspectResult(state.lastInspect);
+      } else {
+        $("inspect-summary").textContent = t("encode.inspect_waiting");
+        $("inspect-grid").innerHTML = `<div class="empty-state">${escapeHtml(t("encode.inspect_empty"))}</div>`;
+      }
+      if (state.lastEncodeResult) {
+        renderEncodeResults(state.lastEncodeResult);
+      }
+      if (state.lastTrainDatasetInfo) {
+        renderTrainDatasetStatus();
+      }
+      if (state.lastTrainResult) renderTrainResults(state.lastTrainResult);
+      if (state.lastPredictResult) renderPredictResults(state.lastPredictResult);
+      updateScaffoldParamLabel();
+      if (state.lastScaffoldResult) renderScaffoldResults(state.lastScaffoldResult);
+      if (state.egmofStatus) renderEgmofStatus(state.egmofStatus);
+      if (state.egmofExtracted) {
+        renderEgmofExtraction(state.egmofExtracted, state.lastEgmofMetrics, state.egmofMofCsvName);
+      } else if (state.egmofMofs.length) {
+        renderEgmofMofs(state.egmofMofs, state.lastEgmofMetrics, state.egmofMofCsvName);
+      }
+      if (state.libraries) renderLibraryDropdowns();
+      if (state.lastLibraryMolecules) renderLibraryMolecules(state.lastLibraryMolecules);
+      updateSearchMinScoreVal();
+      if (state.lastSearchResult) renderSearchResults(state.lastSearchResult);
+      if (state.lastClusterResult) renderClusterResults(state.lastClusterResult);
+      if (state.lastQueue) renderQueue(state.lastQueue, { forceStatusUpdate: true });
+      if (state.lastHistory) renderHistoryData(state.lastHistory);
+      refreshStatusBadgesOnLangChange();
+      refreshBusyControlsOnLangChange();
+    });
   }
 
   window.addEventListener("zao-lang-change", rerenderOnLangChange);

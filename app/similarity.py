@@ -285,23 +285,86 @@ def top_k_indices(scores, k: int, exclude: set[int] | None = None) -> list[int]:
     return picked
 
 
-def pca_2d(mat) -> tuple[list[list[float]], list[float]]:
-    """Two leading principal components plus their explained-variance ratios."""
+def _orthonormalize_columns(mat):
+    """In-place twice-reorthogonalised Modified Gram-Schmidt (low scratch).
+
+    Avoids the ~8x internal LAPACK copy buffer that ``np.linalg.qr`` allocates
+    on tall-skinny matrices such as ``(50_000, 10)``.
+    """
     import numpy as np
 
-    n = int(mat.shape[0])
+    ncols = int(mat.shape[1])
+    for j in range(ncols):
+        col = mat[:, j]
+        for _ in range(2):
+            if j > 0:
+                prev = mat[:, :j]
+                col -= prev @ (prev.T @ col)
+        norm = float(np.linalg.norm(col))
+        if norm > 1e-12:
+            col /= norm
+        else:
+            col[:] = 0.0
+    return mat
+
+
+def pca_2d(mat) -> tuple[list[list[float]], list[float]]:
+    """Two leading principal components plus their explained-variance ratios.
+
+    Uses exact thin SVD when ``min(n, d) <= 12`` and deterministic pure-NumPy
+    randomized SVD (Halko-Martinsson-Tropp subspace iteration with ``l=10``,
+    ``q=2`` power iterations, fixed seed ``0``) for larger matrices so high-
+    dimensional libraries stay fast and memory-safe.
+    """
+    import numpy as np
+
+    arr = np.asarray(mat)
+    if arr.dtype not in (np.float32, np.float64):
+        arr = arr.astype(np.float32, copy=False)
+
+    n = int(arr.shape[0])
     if n == 0:
         return [], [0.0, 0.0]
     if n == 1:
         return [[0.0, 0.0]], [1.0, 0.0]
-    centered = mat - mat.mean(axis=0, keepdims=True)
-    _, s, vt = np.linalg.svd(centered, full_matrices=False)
-    coords = centered @ vt[:2].T
+
+    d = int(arr.shape[1])
+    mean = arr.mean(axis=0, keepdims=True, dtype=np.float64).astype(arr.dtype)
+    centered = arr - mean
+
+    total_var = float(np.einsum("ij,ij->", centered, centered, dtype=np.float64))
+    if total_var <= 1e-12:
+        total_var = 1.0
+
+    if min(n, d) <= 12:
+        _, s, vt = np.linalg.svd(centered, full_matrices=False)
+        k = min(2, int(vt.shape[0]))
+        coords = centered @ vt[:k].T
+    else:
+        l_subspace = 10
+        rng = np.random.default_rng(0)
+        omega = rng.standard_normal((d, l_subspace), dtype=centered.dtype)
+        q_mat = _orthonormalize_columns(centered @ omega)
+        for _ in range(2):
+            z_mat = _orthonormalize_columns(centered.T @ q_mat)
+            del q_mat
+            q_mat = _orthonormalize_columns(centered @ z_mat)
+        b_mat = q_mat.T @ centered
+        u_b, s, vt = np.linalg.svd(b_mat, full_matrices=False)
+        k = min(2, int(vt.shape[0]))
+        coords = q_mat @ (u_b[:, :k] * s[:k])
+
+    for j in range(k):
+        if s[j] > 0:
+            row = vt[j]
+            if row.size and row[int(np.argmax(np.abs(row)))] < 0:
+                coords[:, j] = -coords[:, j]
+
     if coords.shape[1] < 2:
-        coords = np.hstack([coords, np.zeros((n, 2 - coords.shape[1]), dtype=np.float32)])
-    var = s ** 2
-    total = float(var.sum()) or 1.0
-    ratio = [float(var[i] / total) if i < len(var) else 0.0 for i in range(2)]
+        coords = np.hstack([coords, np.zeros((n, 2 - coords.shape[1]), dtype=centered.dtype)])
+
+    var = s[:k].astype(np.float64) ** 2
+    ratio = [float(var[i] / total_var) if i < len(var) else 0.0 for i in range(2)]
     return coords.tolist(), ratio
 
 
