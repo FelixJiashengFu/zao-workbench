@@ -480,29 +480,47 @@ def compute_cosine_matrix(valid_emb: np.ndarray) -> list[list[float]]:
 
 
 def list_recent_files(folder: Path, limit: int = 25) -> list[dict[str, Any]]:
-    items = []
-    for p in sorted(folder.iterdir(), key=lambda x: x.stat().st_mtime, reverse=True):
-        if p.is_file() and not p.name.startswith("._") and not p.name.endswith(".meta.json"):
-            st = p.stat()
-            items.append(
-                {
-                    "name": p.name,
-                    "size_kb": round(st.st_size / 1024, 1),
-                    "mtime": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(st.st_mtime)),
-                }
-            )
-            if len(items) >= limit:
-                break
-    return items
+    entries: list[tuple[float, str, os.stat_result]] = []
+    with os.scandir(folder) as it:
+        for entry in it:
+            name = entry.name
+            if name.startswith("._") or name.endswith(".meta.json"):
+                continue
+            try:
+                if not entry.is_file():
+                    continue
+                st = entry.stat()
+            except OSError:
+                continue
+            entries.append((st.st_mtime, name, st))
+    entries.sort(key=lambda item: item[0], reverse=True)
+    return [
+        {
+            "name": name,
+            "size_kb": round(st.st_size / 1024, 1),
+            "mtime": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(st.st_mtime)),
+        }
+        for _, name, st in entries[:limit]
+    ]
 
 
 def list_saved_models() -> list[dict[str, Any]]:
+    entries: list[tuple[float, Path, os.stat_result]] = []
+    with os.scandir(MODELS_DIR) as it:
+        for entry in it:
+            name = entry.name
+            if name.startswith("._") or not name.endswith(".joblib"):
+                continue
+            try:
+                if not entry.is_file():
+                    continue
+                st = entry.stat()
+            except OSError:
+                continue
+            entries.append((st.st_mtime, Path(entry.path), st))
+    entries.sort(key=lambda item: item[0], reverse=True)
     models = []
-    for p in sorted(
-        (m for m in MODELS_DIR.glob("*.joblib") if not m.name.startswith("._")),
-        key=lambda x: x.stat().st_mtime,
-        reverse=True,
-    ):
+    for _, p, st in entries:
         meta_path = p.with_suffix(".meta.json")
         meta = {}
         if meta_path.exists():
@@ -514,7 +532,7 @@ def list_saved_models() -> list[dict[str, Any]]:
             {
                 "name": p.stem,
                 "filename": p.name,
-                "size_kb": round(p.stat().st_size / 1024, 1),
+                "size_kb": round(st.st_size / 1024, 1),
                 "engine": meta.get("engine", "windows"),
                 "task_type": meta.get("task_type", "regression"),
                 "n_samples": meta.get("n_samples"),
@@ -522,7 +540,7 @@ def list_saved_models() -> list[dict[str, Any]]:
                 "metrics": meta.get("metrics", {}),
                 "created_at": meta.get(
                     "created_at",
-                    time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(p.stat().st_mtime)),
+                    time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(st.st_mtime)),
                 ),
             }
         )
@@ -943,6 +961,17 @@ def favicon():
 @app.get("/api/health")
 def health():
     return {"status": "ok", "pid": os.getpid()}
+
+
+@app.get("/api/system/telemetry")
+def system_telemetry():
+    return {
+        "gpu": get_gpu_info(),
+        "ram": get_ram_info(),
+        "windows": {
+            "model_loaded": _win_transformer is not None and getattr(_win_transformer, "_model", None) is not None,
+        },
+    }
 
 
 @app.get("/api/system")

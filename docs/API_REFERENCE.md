@@ -14,6 +14,7 @@
 | `GET` | `/favicon.ico` | 应用图标 | `image/x-icon` |
 | `GET` | `/api/health` | 存活探针 | `{status: "ok", pid}` |
 | `GET` | `/api/system` | 平台 / GPU / 内存 / 引擎 / 文件列表总览 | 见 §3 |
+| `GET` | `/api/system/telemetry` | 轻量实时遥测（仅 GPU / 内存 / 模型加载状态，不做目录扫描） | `{gpu, ram, windows: {model_loaded}}` |
 | `GET` | `/api/presets` | 内置示例分子、24 分子 ESOL 数据、骨架示例 | `{encode_presets, train_demo_esol, scaffold_preset}` |
 | `POST` | `/api/inspect` | 校验 SMILES 并渲染 2D 结构 SVG | 最多 36 个分子的检查结果 |
 | `POST` | `/api/parse-csv` | 解析上传的 `.csv` / `.smi` | 列信息 + 行数据 |
