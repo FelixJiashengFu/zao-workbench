@@ -296,6 +296,8 @@ function runScenario(initialHash) {
       querySelector: () => null,
     },
     requestAnimationFrame: (fn) => fn(),
+    setTimeout,
+    clearTimeout,
   };
   sandbox.globalThis = sandbox;
   vm.runInNewContext(code, sandbox);

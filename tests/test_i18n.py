@@ -142,8 +142,8 @@ class I18nDictionaryTests(unittest.TestCase):
             "common.prev_page": set(),
             "common.next_page": set(),
             "encode.page_info": {"page", "pages", "total"},
-            "search.query_filter_ph": set(),
-            "search.mol_page_info": {"start", "end", "total"},
+            "search.mol_filter_ph": set(),
+            "search.mol_summary": {"start", "end", "total"},
             "search.mol_no_match": set(),
         }
         for key, expected_vars in required.items():

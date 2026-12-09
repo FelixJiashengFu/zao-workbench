@@ -1,0 +1,479 @@
+"""Tests for streaming upload limits, schema list caps, queue 429s, and bounded job retention.
+
+Uses an inline ASGI caller (no httpx required) and stubs heavy ML/chemistry
+packages when absent, while skipping automatically if ``fastapi`` or
+``python-multipart`` is not installed (e.g., in the dependency-free CI job).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import importlib.util
+import json
+import sys
+import tempfile
+import threading
+import types
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+HAS_FASTAPI = all(
+    importlib.util.find_spec(m) is not None for m in ("fastapi", "multipart")
+)
+
+
+def _install_minimal_stubs() -> None:
+    """Stub heavy third-party packages so app.server can be imported without ML/chem stack."""
+    if "app.server" in sys.modules:
+        return
+
+    def _ensure_mod(name: str, attrs: dict | None = None) -> types.ModuleType:
+        if name in sys.modules:
+            return sys.modules[name]
+        mod = types.ModuleType(name)
+        for k, v in (attrs or {}).items():
+            setattr(mod, k, v)
+        sys.modules[name] = mod
+        return mod
+
+    if importlib.util.find_spec("joblib") is None:
+        _ensure_mod("joblib", {"load": lambda *a, **k: None, "dump": lambda *a, **k: None})
+
+    if importlib.util.find_spec("numpy") is None:
+        _ensure_mod("numpy", {"ndarray": object, "floating": float, "nan": float("nan")})
+
+    if importlib.util.find_spec("torch") is None:
+        _ensure_mod(
+            "torch",
+            {
+                "__version__": "0.0-stub",
+                "Tensor": type("Tensor", (), {}),
+                "version": types.SimpleNamespace(cuda=None),
+                "cuda": types.SimpleNamespace(
+                    is_available=lambda: False,
+                    reset_peak_memory_stats=lambda: None,
+                    max_memory_allocated=lambda: 0,
+                    empty_cache=lambda: None,
+                ),
+                "backends": types.SimpleNamespace(
+                    mps=types.SimpleNamespace(is_available=lambda: False)
+                ),
+            },
+        )
+
+    if importlib.util.find_spec("rdkit") is None:
+        chem = _ensure_mod("rdkit.Chem", {"MolFromSmiles": lambda s: None})
+        _ensure_mod("rdkit.Chem.AllChem")
+        _ensure_mod("rdkit.Chem.Descriptors")
+        _ensure_mod("rdkit.Chem.rdMolDescriptors")
+        draw = _ensure_mod("rdkit.Chem.Draw", {"rdMolDraw2D": types.SimpleNamespace()})
+        chem.AllChem = sys.modules["rdkit.Chem.AllChem"]
+        chem.Descriptors = sys.modules["rdkit.Chem.Descriptors"]
+        chem.rdMolDescriptors = sys.modules["rdkit.Chem.rdMolDescriptors"]
+        chem.Draw = draw
+        _ensure_mod("rdkit", {"Chem": chem})
+
+    if importlib.util.find_spec("sklearn") is None:
+        _ensure_mod("sklearn")
+        _ensure_mod(
+            "sklearn.metrics",
+            {
+                "accuracy_score": lambda *a, **k: 0.0,
+                "f1_score": lambda *a, **k: 0.0,
+                "mean_absolute_error": lambda *a, **k: 0.0,
+                "r2_score": lambda *a, **k: 0.0,
+                "root_mean_squared_error": lambda *a, **k: 0.0,
+            },
+        )
+        _ensure_mod(
+            "sklearn.model_selection",
+            {"GroupKFold": object, "GroupShuffleSplit": object},
+        )
+
+    if importlib.util.find_spec("zao") is None:
+        _ensure_mod(
+            "zao",
+            {
+                "__version__": "0.0-stub",
+                "ZAOClassifier": object,
+                "ZAORegressor": object,
+                "ZAOTransformer": object,
+                "scaffold_groups": lambda smiles, **kw: list(range(len(smiles))),
+            },
+        )
+        _ensure_mod("zao.predictors")
+        _ensure_mod("zao.predictors.estimator", {"default_features": lambda *a, **k: []})
+        _ensure_mod("zao.preprocess")
+        _ensure_mod("zao.preprocess.standardize", {"standardize_smiles": lambda s: s})
+
+
+class _Response:
+    def __init__(self, status_code: int, body: bytes) -> None:
+        self.status_code = status_code
+        self.content = body
+
+    def json(self):
+        return json.loads(self.content.decode("utf-8"))
+
+
+class _AsgiClient:
+    """Tiny ASGI client that drives FastAPI directly without httpx."""
+
+    def __init__(self, app) -> None:
+        self._app = app
+
+    def request(
+        self,
+        method: str,
+        path: str,
+        *,
+        json_body=None,
+        files: dict[str, tuple[str, bytes, str]] | None = None,
+    ) -> _Response:
+        headers: list[tuple[bytes, bytes]] = [(b"host", b"127.0.0.1:8765")]
+        body = b""
+        if json_body is not None:
+            body = json.dumps(json_body).encode("utf-8")
+            headers.append((b"content-type", b"application/json"))
+            headers.append((b"content-length", str(len(body)).encode("ascii")))
+        elif files is not None:
+            boundary = "----zaoTestBoundary7MA4YWxkTrZu0gW"
+            parts: list[bytes] = []
+            for field, (filename, content, content_type) in files.items():
+                parts.append(
+                    (
+                        f"--{boundary}\r\n"
+                        f'Content-Disposition: form-data; name="{field}"; filename="{filename}"\r\n'
+                        f"Content-Type: {content_type}\r\n\r\n"
+                    ).encode("utf-8")
+                    + content
+                    + b"\r\n"
+                )
+            parts.append(f"--{boundary}--\r\n".encode("utf-8"))
+            body = b"".join(parts)
+            headers.append(
+                (b"content-type", f"multipart/form-data; boundary={boundary}".encode("ascii"))
+            )
+            headers.append((b"content-length", str(len(body)).encode("ascii")))
+
+        scope = {
+            "type": "http",
+            "asgi": {"version": "3.0"},
+            "http_version": "1.1",
+            "method": method,
+            "scheme": "http",
+            "path": path,
+            "raw_path": path.encode("ascii"),
+            "query_string": b"",
+            "headers": headers,
+            "client": ("127.0.0.1", 12345),
+            "server": ("127.0.0.1", 8765),
+        }
+
+        status_code = 500
+        chunks: list[bytes] = []
+        chunk_size = 1024 * 1024
+        offset = 0
+
+        async def receive():
+            nonlocal offset
+            if offset < len(body):
+                piece = body[offset : offset + chunk_size]
+                offset += len(piece)
+                return {
+                    "type": "http.request",
+                    "body": piece,
+                    "more_body": offset < len(body),
+                }
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        async def send(message):
+            nonlocal status_code
+            if message["type"] == "http.response.start":
+                status_code = message["status"]
+            elif message["type"] == "http.response.body":
+                chunks.append(message.get("body", b""))
+
+        asyncio.run(self._app(scope, receive, send))
+        return _Response(status_code, b"".join(chunks))
+
+    def get(self, path: str) -> _Response:
+        return self.request("GET", path)
+
+    def post(self, path: str, *, json=None, files=None) -> _Response:
+        return self.request("POST", path, json_body=json, files=files)
+
+
+@unittest.skipUnless(HAS_FASTAPI, "needs fastapi and python-multipart")
+class ServerLimitsTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        _install_minimal_stubs()
+        from app import server
+
+        cls.server = server
+        cls.client = _AsgiClient(server.app)
+        cls.tmp = tempfile.TemporaryDirectory(prefix="zao-limits-")
+        cls._orig_dirs = (server.OUTPUTS_DIR, server.MODELS_DIR, server.JOBS_DIR)
+        server.OUTPUTS_DIR = Path(cls.tmp.name) / "outputs"
+        server.MODELS_DIR = Path(cls.tmp.name) / "models"
+        server.JOBS_DIR = Path(cls.tmp.name) / "jobs"
+        for d in (server.OUTPUTS_DIR, server.MODELS_DIR, server.JOBS_DIR):
+            d.mkdir(parents=True, exist_ok=True)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.OUTPUTS_DIR, cls.server.MODELS_DIR, cls.server.JOBS_DIR = cls._orig_dirs
+        cls.tmp.cleanup()
+
+    def setUp(self):
+        with self.server._jobs_lock:
+            self.server._jobs.clear()
+            self.server._cancel_events.clear()
+
+    # -- Requirement 1: streaming upload limits -----------------------------
+
+    def test_read_upload_limited_stops_reading_early(self):
+        """Streaming helper must raise 413 without reading the rest of the stream."""
+        from fastapi import HTTPException
+
+        class _CountingUpload:
+            def __init__(self, total_chunks: int, chunk_bytes: int) -> None:
+                self.remaining = total_chunks
+                self.chunk_bytes = chunk_bytes
+                self.reads = 0
+
+            async def read(self, size: int = -1) -> bytes:
+                self.reads += 1
+                if self.remaining <= 0:
+                    return b""
+                self.remaining -= 1
+                n = self.chunk_bytes if size < 0 else min(size, self.chunk_bytes)
+                return b"x" * n
+
+        fake = _CountingUpload(total_chunks=100, chunk_bytes=1024)
+        with self.assertRaises(HTTPException) as ctx:
+            asyncio.run(self.server._read_upload_limited(fake, max_bytes=2048, chunk_size=1024))
+        self.assertEqual(ctx.exception.status_code, 413)
+        # Should stop right after exceeding 2048 bytes (3 reads), nowhere near 100.
+        self.assertLessEqual(fake.reads, 3)
+
+    def test_oversized_csv_uploads_return_413(self):
+        pad = "A" * 90_000
+        csv_bytes = (
+            "\n".join(["name,smiles,pad"] + [f"Mol_{i},C,{pad}" for i in range(600)]) + "\n"
+        ).encode("utf-8")
+        resp = self.client.post(
+            "/api/parse-csv", files={"file": ("large.csv", csv_bytes, "text/csv")}
+        )
+        self.assertEqual(resp.status_code, 413)
+
+        mof_bytes = (
+            "\n".join(["filename,wmse,pred_value,pad"] + [f"pcu+N1+L{i},0.1,25.0,{pad}" for i in range(600)])
+            + "\n"
+        ).encode("utf-8")
+        resp_mof = self.client.post(
+            "/api/egmof/parse-mof-csv", files={"file": ("large_mof.csv", mof_bytes, "text/csv")}
+        )
+        self.assertEqual(resp_mof.status_code, 413)
+
+    def test_valid_csv_uploads_within_limit_succeed(self):
+        csv_bytes = b"name,smiles\nMethane,C\nEthanol,CCO\n"
+        resp = self.client.post(
+            "/api/parse-csv", files={"file": ("small.csv", csv_bytes, "text/csv")}
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json()["row_count"], 2)
+
+        mof_bytes = b"filename,wmse,pred_value\npcu+N1+L1,0.1,25.0\n"
+        resp_mof = self.client.post(
+            "/api/egmof/parse-mof-csv", files={"file": ("small_mof.csv", mof_bytes, "text/csv")}
+        )
+        self.assertEqual(resp_mof.status_code, 200)
+        self.assertEqual(resp_mof.json()["row_count"], 1)
+
+    # -- Requirement 2: schema list caps ------------------------------------
+
+    def test_oversized_request_lists_return_422(self):
+        too_many = ["C"] * (self.server.MAX_SMILES_PER_REQUEST + 1)
+        ok_one = ["C"]
+
+        # smiles > max_length on all 5 endpoints
+        self.assertEqual(self.client.post("/api/inspect", json={"smiles": too_many}).status_code, 422)
+        self.assertEqual(self.client.post("/api/encode", json={"smiles": too_many}).status_code, 422)
+        self.assertEqual(
+            self.client.post("/api/train", json={"smiles": too_many, "y": [1.0]}).status_code, 422
+        )
+        self.assertEqual(
+            self.client.post("/api/predict", json={"model_name": "m", "smiles": too_many}).status_code,
+            422,
+        )
+        self.assertEqual(
+            self.client.post("/api/scaffold", json={"smiles": ["C"] * 10_000, "n_splits": 2}).status_code,
+            422,
+        )
+
+        # names / y > max_length
+        self.assertEqual(
+            self.client.post("/api/inspect", json={"smiles": ok_one, "names": too_many}).status_code,
+            422,
+        )
+        self.assertEqual(
+            self.client.post("/api/encode", json={"smiles": ok_one, "names": too_many}).status_code,
+            422,
+        )
+        self.assertEqual(
+            self.client.post("/api/train", json={"smiles": ok_one, "y": too_many}).status_code,
+            422,
+        )
+        self.assertEqual(
+            self.client.post(
+                "/api/predict", json={"model_name": "m", "smiles": ok_one, "names": too_many}
+            ).status_code,
+            422,
+        )
+        self.assertEqual(
+            self.client.post("/api/scaffold", json={"smiles": ok_one, "names": too_many}).status_code,
+            422,
+        )
+
+    # -- Requirement 3: bounded queue & 429 before thread spawn -------------
+
+    def test_queue_full_returns_429_without_spawning_thread(self):
+        from app.jobqueue import FifoJobLock
+
+        tiny_lock = FifoJobLock(max_queue_size=2)
+        t1 = tiny_lock.submit("hold1", "encode")
+        t2 = tiny_lock.submit("hold2", "encode")
+        with self.server._jobs_lock:
+            self.server._jobs["hold1"] = {"job_id": "hold1", "kind": "encode", "status": "running", "logs": [], "result": None, "error": None}
+            self.server._jobs["hold2"] = {"job_id": "hold2", "kind": "encode", "status": "queued", "logs": [], "result": None, "error": None}
+
+        fake_model = self.server.MODELS_DIR / "demo.joblib"
+        fake_model.write_bytes(b"stub")
+        fake_lib = {
+            "names": ["A", "B"],
+            "smiles": ["C", "CC"],
+            "valid_idx": [0, 1],
+            "unit": None,
+        }
+        fake_egmof_env = {
+            "binary_found": True,
+            "binary_path": "/bin/true",
+            "models_ready": True,
+            "models_dir": "/tmp",
+            "missing_model_files": [],
+            "cif_builder_ready": True,
+            "egmof_python_bin": "/bin/true",
+            "egmof_repo_dir": "/tmp",
+        }
+
+        try:
+            with (
+                mock.patch.object(self.server, "_job_lock", tiny_lock),
+                mock.patch.object(self.server, "get_library", return_value=fake_lib),
+                mock.patch.object(self.server, "detect_egmof_environment", return_value=fake_egmof_env),
+                mock.patch.object(threading, "Thread", side_effect=AssertionError("Thread must not be spawned on 429")),
+            ):
+                # 1. /api/encode
+                self.assertEqual(
+                    self.client.post("/api/encode", json={"smiles": ["C"]}).status_code, 429
+                )
+                # 2. /api/train
+                self.assertEqual(
+                    self.client.post(
+                        "/api/train", json={"smiles": ["C", "CC"], "y": [1.0, 2.0], "cv": 2}
+                    ).status_code,
+                    429,
+                )
+                # 3. /api/predict
+                self.assertEqual(
+                    self.client.post(
+                        "/api/predict", json={"model_name": "demo", "smiles": ["C"]}
+                    ).status_code,
+                    429,
+                )
+                # 4a. /api/search (new molecule -> _job_lock)
+                self.assertEqual(
+                    self.client.post(
+                        "/api/search", json={"library": "demo", "query_smiles": "C"}
+                    ).status_code,
+                    429,
+                )
+                # 4b. /api/search (in-library -> background cap)
+                self.assertEqual(
+                    self.client.post(
+                        "/api/search", json={"library": "demo", "query_index": 0}
+                    ).status_code,
+                    429,
+                )
+                # 5. /api/cluster (background cap)
+                self.assertEqual(
+                    self.client.post("/api/cluster", json={"library": "demo", "k": 2}).status_code,
+                    429,
+                )
+                # 6. /api/egmof/generate
+                self.assertEqual(
+                    self.client.post("/api/egmof/generate", json={"num_samples": 1}).status_code,
+                    429,
+                )
+                # 7. /api/egmof/build-cif
+                self.assertEqual(
+                    self.client.post(
+                        "/api/egmof/build-cif", json={"mof_names": ["pcu+N1+L1"]}
+                    ).status_code,
+                    429,
+                )
+
+                # Rejected requests must not leak into _jobs or _cancel_events
+                with self.server._jobs_lock:
+                    self.assertEqual(set(self.server._jobs.keys()), {"hold1", "hold2"})
+                    self.assertEqual(self.server._cancel_events, {})
+        finally:
+            tiny_lock.drop(t1)
+            tiny_lock.drop(t2)
+
+    # -- Requirements 4 & 5: bounded _jobs retention & _cancel_events cleanup
+
+    def test_finished_jobs_evict_oldest_preserve_active_and_clean_cancel_events(self):
+        with mock.patch.object(self.server, "MAX_RETAINED_JOBS", 3):
+            # Create one active running job and one active queued job (must never be evicted)
+            running_id, _ = self.server._new_cancellable_job("egmof_generate")
+            self.server._set_job_running(running_id)
+            queued_id = self.server._create_job("encode")
+
+            finished_ids: list[str] = []
+            for i, status in enumerate(("done", "error", "cancelled", "done", "error")):
+                jid, _ = self.server._new_cancellable_job("egmof_generate")
+                self.assertIn(jid, self.server._cancel_events)
+                if status == "cancelled":
+                    self.server._mark_job_cancelled(jid)
+                elif status == "done":
+                    self.server._finish_job(jid, "done", result={"i": i})
+                else:
+                    self.server._finish_job(jid, "error", error=f"err-{i}")
+                # Cancel event must be cleaned up immediately on finish
+                self.assertNotIn(jid, self.server._cancel_events)
+                finished_ids.append(jid)
+
+            # Oldest 2 finished jobs must be evicted -> GET /api/jobs/{id} returns 404
+            for evicted in finished_ids[:2]:
+                self.assertEqual(self.client.get(f"/api/jobs/{evicted}").status_code, 404)
+
+            # Newest 3 finished jobs remain accessible -> HTTP 200
+            for kept in finished_ids[2:]:
+                self.assertEqual(self.client.get(f"/api/jobs/{kept}").status_code, 200)
+
+            # Active running & queued jobs were never evicted
+            self.assertEqual(self.client.get(f"/api/jobs/{running_id}").status_code, 200)
+            self.assertEqual(self.client.get(f"/api/jobs/{queued_id}").status_code, 200)
+            # Active cancellable job still has its cancel event; finished ones do not
+            self.assertEqual(set(self.server._cancel_events.keys()), {running_id})
+
+
+if __name__ == "__main__":
+    unittest.main()

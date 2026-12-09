@@ -152,6 +152,126 @@ class LibraryApiTests(unittest.TestCase):
         self.assertEqual(lib["n_molecules"], len(LIBRARY) + 1)
         self.assertEqual(lib["dim"], 2048)
 
+    def test_library_molecules_defaults_omit_smiles_and_include_paging_meta(self):
+        res = self.client.get(f"/api/libraries/{self.stem}/molecules")
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        expected_total = len(LIBRARY) + 1
+        self.assertEqual(data["library"], self.stem)
+        self.assertEqual(data["total"], expected_total)
+        self.assertEqual(data["filtered_total"], expected_total)
+        self.assertEqual(data["offset"], 0)
+        self.assertEqual(data["limit"], 200)
+        self.assertFalse(data["has_more"])
+        self.assertEqual(len(data["molecules"]), expected_total)
+        for item in data["molecules"]:
+            self.assertNotIn("smiles", item)
+            self.assertIn("index", item)
+            self.assertIn("name", item)
+            self.assertIn("ok", item)
+        self.assertTrue(data["molecules"][0]["ok"])
+        self.assertFalse(data["molecules"][-1]["ok"])
+
+    def test_library_molecules_include_smiles_opt_in(self):
+        res = self.client.get(f"/api/libraries/{self.stem}/molecules?include_smiles=true")
+        self.assertEqual(res.status_code, 200)
+        mols = res.json()["molecules"]
+        self.assertEqual(len(mols), len(LIBRARY) + 1)
+        self.assertEqual(mols[0]["smiles"], LIBRARY[0][1])
+        for item in mols:
+            self.assertIn("smiles", item)
+
+    def test_library_molecules_filter_and_pagination(self):
+        # Case-insensitive name match
+        res = self.client.get(f"/api/libraries/{self.stem}/molecules?q=aspirin&offset=0&limit=50")
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertEqual(data["total"], len(LIBRARY) + 1)
+        self.assertEqual(data["filtered_total"], 1)
+        self.assertFalse(data["has_more"])
+        self.assertEqual([m["name"] for m in data["molecules"]], ["Aspirin"])
+        self.assertEqual(data["molecules"][0]["index"], 0)
+        self.assertNotIn("smiles", data["molecules"][0])
+
+        # 1-based row label (#index) match
+        res_idx = self.client.get(f"/api/libraries/{self.stem}/molecules?q=%237")
+        self.assertEqual(res_idx.status_code, 200)
+        idx_mols = res_idx.json()["molecules"]
+        self.assertEqual([m["name"] for m in idx_mols], ["Caffeine"])
+        self.assertEqual(idx_mols[0]["index"], 6)
+
+        # Substring match with pagination
+        res_p1 = self.client.get(f"/api/libraries/{self.stem}/molecules?q=PROFEN&offset=0&limit=1")
+        p1 = res_p1.json()
+        self.assertEqual(p1["filtered_total"], 2)
+        self.assertTrue(p1["has_more"])
+        self.assertEqual(len(p1["molecules"]), 1)
+
+        res_p2 = self.client.get(f"/api/libraries/{self.stem}/molecules?q=PROFEN&offset=1&limit=1")
+        p2 = res_p2.json()
+        self.assertEqual(p2["filtered_total"], 2)
+        self.assertFalse(p2["has_more"])
+        self.assertEqual(len(p2["molecules"]), 1)
+        self.assertNotEqual(p1["molecules"][0]["index"], p2["molecules"][0]["index"])
+
+        # Cap limit at 1000
+        res_cap = self.client.get(f"/api/libraries/{self.stem}/molecules?limit=5000")
+        self.assertEqual(res_cap.status_code, 200)
+        self.assertEqual(res_cap.json()["limit"], 1000)
+
+    def test_library_molecules_default_page_caps_at_200(self):
+        import csv
+        import numpy as np
+
+        stem = "paged250"
+        npy_path = self.server.OUTPUTS_DIR / f"{stem}.npy"
+        csv_path = self.server.OUTPUTS_DIR / f"{stem}.csv"
+        np.save(npy_path, np.ones((250, 8), dtype=np.float32))
+        with csv_path.open("w", newline="", encoding="utf-8") as fh:
+            w = csv.writer(fh)
+            w.writerow(["name", "smiles"])
+            for i in range(250):
+                # Leave row 204 blank to test fallback Mol_205 matching too
+                w.writerow(["" if i == 204 else f"Comp_{i + 1}", "CCO"])
+
+        res = self.client.get(f"/api/libraries/{stem}/molecules")
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertEqual(data["total"], 250)
+        self.assertEqual(data["filtered_total"], 250)
+        self.assertEqual(data["offset"], 0)
+        self.assertEqual(data["limit"], 200)
+        self.assertTrue(data["has_more"])
+        self.assertEqual(len(data["molecules"]), 200)
+        self.assertTrue(all("smiles" not in m for m in data["molecules"]))
+
+        # Second page has remaining 50
+        res2 = self.client.get(f"/api/libraries/{stem}/molecules?offset=200&limit=200")
+        data2 = res2.json()
+        self.assertEqual(len(data2["molecules"]), 50)
+        self.assertFalse(data2["has_more"])
+
+        # Blank CSV name falls back to Mol_205 and is searchable
+        res_fb = self.client.get(f"/api/libraries/{stem}/molecules?q=mol_205")
+        fb = res_fb.json()
+        self.assertEqual(fb["filtered_total"], 1)
+        self.assertEqual(fb["molecules"][0]["index"], 204)
+        self.assertEqual(fb["molecules"][0]["name"], "Mol_205")
+
+    def test_library_molecules_rejects_invalid_paging_params(self):
+        self.assertIn(
+            self.client.get(f"/api/libraries/{self.stem}/molecules?offset=-1").status_code,
+            (400, 422),
+        )
+        self.assertIn(
+            self.client.get(f"/api/libraries/{self.stem}/molecules?limit=0").status_code,
+            (400, 422),
+        )
+        self.assertIn(
+            self.client.get(f"/api/libraries/{self.stem}/molecules?limit=-10").status_code,
+            (400, 422),
+        )
+
     def test_in_library_search_ranks_analogues_first(self):
         job = self.wait(self.client.post("/api/search", json={
             "library": self.stem, "query_index": 0, "top_k": 3,
@@ -234,36 +354,6 @@ class LibraryApiTests(unittest.TestCase):
         self.assertIn("running", snap)
         self.assertIsInstance(snap["queued"], list)
 
-    def test_library_molecules_default_and_filtered_pagination(self):
-        # Default call (no query params) returns all rows and total metadata.
-        full = self.client.get(f"/api/libraries/{self.stem}/molecules").json()
-        self.assertEqual(full["library"], self.stem)
-        self.assertEqual(full["total"], len(LIBRARY) + 1)
-        self.assertEqual(len(full["molecules"]), len(LIBRARY) + 1)
-        self.assertTrue(full["molecules"][0]["ok"])
-        self.assertFalse(full["molecules"][-1]["ok"])
-
-        # Pagination with offset and limit.
-        page = self.client.get(f"/api/libraries/{self.stem}/molecules", params={"offset": 2, "limit": 3}).json()
-        self.assertEqual(page["total"], len(LIBRARY) + 1)
-        self.assertEqual(page["offset"], 2)
-        self.assertEqual(page["limit"], 3)
-        self.assertEqual([m["index"] for m in page["molecules"]], [2, 3, 4])
-
-        # Case-insensitive filter by name with pagination.
-        filtered = self.client.get(
-            f"/api/libraries/{self.stem}/molecules",
-            params={"q": "zepam", "offset": 1, "limit": 1},
-        ).json()
-        self.assertEqual(filtered["total"], 3)
-        self.assertEqual(len(filtered["molecules"]), 1)
-        self.assertEqual(filtered["molecules"][0]["name"], "Lorazepam")
-
-        # Empty match returns empty list and total=0.
-        empty = self.client.get(f"/api/libraries/{self.stem}/molecules", params={"q": "no-such-mol"}).json()
-        self.assertEqual(empty["total"], 0)
-        self.assertEqual(empty["molecules"], [])
-
     def test_scaffold_accepts_valid_types_and_confines_output(self):
         smiles = [s for _, s in LIBRARY[:6]]
         names = [n for n, _ in LIBRARY[:6]]
@@ -324,65 +414,6 @@ class LibraryApiTests(unittest.TestCase):
             self.server.split_scaffolds(unvalidated)
         self.assertEqual(ctx.exception.status_code, 400)
         self.assertEqual(set(self.tmp.rglob("*")), before_files)
-
-
-class LibraryMoleculeFilterTests(unittest.TestCase):
-    """Dependency-free tests for the /api/libraries/{stem}/molecules filter/slice logic."""
-
-    def setUp(self):
-        from app import similarity as sim
-
-        self.sim = sim
-        self.names = [n for n, _ in LIBRARY] + ["Broken"]
-        self.smiles = [s for _, s in LIBRARY] + ["not_a_smiles"]
-        self.valid_idx = list(range(len(LIBRARY)))
-
-    def test_default_returns_all_molecules(self):
-        page, total = self.sim.filter_library_molecules(self.names, self.smiles, self.valid_idx)
-        self.assertEqual(total, len(LIBRARY) + 1)
-        self.assertEqual(len(page), len(LIBRARY) + 1)
-        self.assertEqual(page[0]["name"], "Aspirin")
-        self.assertTrue(page[0]["ok"])
-        self.assertFalse(page[-1]["ok"])
-
-    def test_offset_and_limit_slice(self):
-        page, total = self.sim.filter_library_molecules(
-            self.names, self.smiles, self.valid_idx, offset=3, limit=2
-        )
-        self.assertEqual(total, len(LIBRARY) + 1)
-        self.assertEqual([m["name"] for m in page], ["Ibuprofen", "Naproxen"])
-        self.assertEqual([m["index"] for m in page], [3, 4])
-
-        past_end, total2 = self.sim.filter_library_molecules(
-            self.names, self.smiles, self.valid_idx, offset=999, limit=10
-        )
-        self.assertEqual(total2, len(LIBRARY) + 1)
-        self.assertEqual(past_end, [])
-
-    def test_query_matches_name_smiles_and_index(self):
-        by_name, total = self.sim.filter_library_molecules(
-            self.names, self.smiles, self.valid_idx, q="ZEPAM", offset=1, limit=2
-        )
-        self.assertEqual(total, 3)
-        self.assertEqual([m["name"] for m in by_name], ["Lorazepam", "Nordazepam"])
-
-        by_smiles, smi_total = self.sim.filter_library_molecules(
-            self.names, self.smiles, self.valid_idx, q="Cn1cnc2"
-        )
-        self.assertEqual(smi_total, 2)
-        self.assertEqual({m["name"] for m in by_smiles}, {"Caffeine", "Theobromine"})
-
-        by_idx, idx_total = self.sim.filter_library_molecules(
-            self.names, self.smiles, self.valid_idx, q="#1"
-        )
-        self.assertEqual(idx_total, 1)
-        self.assertEqual(by_idx[0]["name"], "Aspirin")
-
-        empty, empty_total = self.sim.filter_library_molecules(
-            self.names, self.smiles, self.valid_idx, q="nonexistent"
-        )
-        self.assertEqual(empty_total, 0)
-        self.assertEqual(empty, [])
 
 
 if __name__ == "__main__":

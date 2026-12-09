@@ -15,11 +15,13 @@
       --muted-foreground: #556275;
       --primary: #0f766e;
       --primary-foreground: #ffffff;
-      --chart-1: #0284c7;
+      --chart-1: #0369a1;
       --chart-2: #0f766e;
       --chart-3: #7c3aed;
-      --chart-4: #d97706;
-      --chart-5: #059669;
+      --chart-4: #b45309;
+      --chart-5: #047857;
+      --focus-ring: #0f766e;
+      --focus-ring-offset: #ffffff;
     }
     html.dark {
       --background: #0b1120;
@@ -36,6 +38,8 @@
       --chart-3: #a78bfa;
       --chart-4: #fbbf24;
       --chart-5: #34d399;
+      --focus-ring: #5eead4;
+      --focus-ring-offset: #0b1120;
     }
     * { box-sizing: border-box; }
     body {
@@ -48,6 +52,18 @@
       line-height: 1.5;
     }
     .container { max-width: 1400px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+    .main-content { display: flex; flex-direction: column; gap: 14px; }
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
     .card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px; }
     .header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
     .title-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
@@ -77,6 +93,11 @@
     }
     .seg button { border: none; background: transparent; color: var(--muted-foreground); }
     .seg button.active { background: var(--primary); color: var(--primary-foreground); }
+    button:focus-visible {
+      outline: 2.5px solid var(--focus-ring);
+      outline-offset: 2px;
+      box-shadow: 0 0 0 4.5px var(--focus-ring-offset);
+    }
     .svg-box { padding: 10px; overflow: auto; }
     .zoom-wrap { transform-origin: top left; transition: transform 0.15s ease; }
     @keyframes dashFlow { to { stroke-dashoffset: -24; } }
@@ -84,6 +105,16 @@
     .flow-paused .flow-edge { animation-play-state: paused; }
     .node-group { cursor: pointer; transition: opacity 0.2s ease; }
     .node-group:hover .node-rect { stroke-width: 2.6px; }
+    .node-group:focus { outline: none; }
+    .node-group:focus-visible {
+      outline: 2.5px solid var(--focus-ring);
+      outline-offset: 3px;
+    }
+    .node-group:focus-visible .node-rect {
+      stroke: var(--focus-ring);
+      stroke-width: 3.2px;
+      filter: drop-shadow(0 0 3px var(--focus-ring-offset)) drop-shadow(0 0 2px var(--focus-ring));
+    }
     .bottom-grid { display: grid; grid-template-columns: 2fr 1fr; gap: 14px; }
     .insp-head { display: flex; justify-content: space-between; align-items: center; padding-bottom: 8px; border-bottom: 1px solid var(--border); gap: 8px; }
     .insp-title-wrap { display: flex; align-items: center; gap: 8px; }
@@ -111,27 +142,30 @@
         <p class="sub" data-i18n="sub">点击任意模块节点可高亮上下游张量流向，并在下方查看精确参数占比、张量维度与源码位置。</p>
       </div>
       <div class="controls">
-        <div class="seg" role="group" aria-label="Stage Filter">
-          <button type="button" class="stage-filter active" data-filter="all" data-i18n="f_all">全部视图</button>
-          <button type="button" class="stage-filter" data-filter="prep" data-i18n="f_prep">预处理与构象</button>
-          <button type="button" class="stage-filter" data-filter="backbone" data-i18n="f_back">2.23亿神经底座</button>
-          <button type="button" class="stage-filter" data-filter="downstream" data-i18n="f_down">下游建模与筛选</button>
+        <div class="seg" role="group" aria-label="阶段筛选" data-i18n-aria="aria_stage_filter">
+          <button type="button" class="stage-filter active" data-filter="all" aria-pressed="true" data-i18n="f_all">全部视图</button>
+          <button type="button" class="stage-filter" data-filter="prep" aria-pressed="false" data-i18n="f_prep">预处理与构象</button>
+          <button type="button" class="stage-filter" data-filter="backbone" aria-pressed="false" data-i18n="f_back">2.23亿神经底座</button>
+          <button type="button" class="stage-filter" data-filter="downstream" aria-pressed="false" data-i18n="f_down">下游建模与筛选</button>
         </div>
-        <button type="button" id="toggle-flow">暂停流动</button>
+        <button type="button" id="toggle-flow" aria-pressed="false">暂停流动</button>
         <button type="button" id="toggle-theme">切换暗色</button>
-        <button type="button" id="toggle-lang">EN</button>
-        <div class="seg">
-          <button type="button" id="zoom-out">−</button>
+        <button type="button" id="toggle-lang" aria-label="EN · 切换为英文" data-i18n-aria="aria_toggle_lang">EN</button>
+        <div class="seg" role="group" aria-label="缩放控制" data-i18n-aria="aria_zoom_controls">
+          <button type="button" id="zoom-out" aria-label="缩小视图" data-i18n-aria="aria_zoom_out">−</button>
           <span id="zoom-label" class="mono" style="padding:5px 8px;color:var(--foreground)">100%</span>
-          <button type="button" id="zoom-in">+</button>
-          <button type="button" id="zoom-reset" data-i18n="zoom_reset">重置</button>
+          <button type="button" id="zoom-in" aria-label="放大视图" data-i18n-aria="aria_zoom_in">+</button>
+          <button type="button" id="zoom-reset" aria-label="重置缩放至 100%" data-i18n-aria="aria_zoom_reset" data-i18n="zoom_reset">重置</button>
         </div>
       </div>
     </header>
 
-    <div class="card svg-box">
-      <div id="svg-zoom-wrap" class="zoom-wrap">
-        <svg id="arch-svg" viewBox="0 0 1380 740" style="width:100%;height:auto;min-width:1020px;display:block;user-select:none" xmlns="http://www.w3.org/2000/svg">
+    <main class="main-content">
+      <div id="live-status" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+      <div class="card svg-box">
+        <div id="svg-zoom-wrap" class="zoom-wrap">
+          <svg id="arch-svg" role="group" aria-labelledby="arch-svg-title" viewBox="0 0 1380 740" style="width:100%;height:auto;min-width:1020px;display:block;user-select:none" xmlns="http://www.w3.org/2000/svg">
+            <title id="arch-svg-title" data-i18n="svg_title">ZAO 4D 分子基础模型 2D 技术架构交互图</title>
           <defs>
             <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
               <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="var(--muted-foreground)" />
@@ -196,13 +230,13 @@
 
           <!-- Nodes Layer -->
           <g id="nodes-layer">
-            <g class="node-group" data-id="smiles" data-stage="prep">
+            <g class="node-group" data-id="smiles" data-stage="prep" tabindex="0" role="button" aria-pressed="false" aria-label="STAGE 0 · SMILES 输入与标准化">
               <rect class="node-rect" x="30" y="56" width="254" height="70" rx="8" fill="var(--card)" stroke="var(--chart-1)" stroke-width="1.6" />
               <text x="44" y="80" font-size="13" font-weight="700" fill="var(--foreground)" data-i18n="n_smiles_t">SMILES 输入与标准化</text>
               <text x="44" y="100" font-size="10.8" fill="var(--muted-foreground)" data-i18n="n_smiles_1">主核去盐 · 100 &lt; MW &lt; 1000 Da · ≤100 原子</text>
             </g>
 
-            <g class="node-group" data-id="nvmolkit" data-stage="prep">
+            <g class="node-group" data-id="nvmolkit" data-stage="prep" tabindex="0" role="button" aria-pressed="false" aria-label="STAGE 0 · nvMolKit (GPU)">
               <rect class="node-rect" x="28" y="182" width="128" height="88" rx="8" fill="var(--card)" stroke="var(--chart-1)" stroke-width="1.6" />
               <text x="40" y="205" font-size="12.5" font-weight="700" fill="var(--foreground)">nvMolKit (GPU)</text>
               <text x="40" y="224" font-size="10.5" fill="var(--muted-foreground)">Linux / WSL2</text>
@@ -210,7 +244,7 @@
               <text x="40" y="258" font-size="10.5" fill="var(--chart-1)" data-i18n="n_nvm_3">110亿语料同款</text>
             </g>
 
-            <g class="node-group" data-id="rdkit" data-stage="prep">
+            <g class="node-group" data-id="rdkit" data-stage="prep" tabindex="0" role="button" aria-pressed="false" aria-label="STAGE 0 · RDKit (CPU)">
               <rect class="node-rect" x="164" y="182" width="122" height="88" rx="8" fill="var(--card)" stroke="var(--border)" stroke-width="1.6" />
               <text x="176" y="205" font-size="12.5" font-weight="700" fill="var(--foreground)">RDKit (CPU)</text>
               <text x="176" y="224" font-size="10.5" fill="var(--muted-foreground)" data-i18n="n_rdk_1">Win / macOS 兜底</text>
@@ -218,7 +252,7 @@
               <text x="176" y="258" font-size="10.5" fill="var(--muted-foreground)" data-i18n="n_rdk_3">C++ 多线程</text>
             </g>
 
-            <g class="node-group" data-id="conformers" data-stage="prep">
+            <g class="node-group" data-id="conformers" data-stage="prep" tabindex="0" role="button" aria-pressed="false" aria-label="STAGE 0 · 10 个 3D 构象系综 (4D)">
               <rect class="node-rect" x="30" y="320" width="254" height="124" rx="8" fill="var(--card)" stroke="var(--chart-1)" stroke-width="1.6" />
               <text x="44" y="344" font-size="13" font-weight="700" fill="var(--foreground)" data-i18n="n_conf_t">10 个 3D 构象系综 (4D)</text>
               <text x="44" y="364" font-size="10.8" fill="var(--muted-foreground)" data-i18n="n_conf_1">ETKDGv3 采样 + MMFF94 力场优化 (1000步)</text>
@@ -227,7 +261,7 @@
               <text x="52" y="417" font-size="10.3" font-family="Cascadia Code, Consolas, monospace" fill="var(--foreground)" data-i18n="n_conf_3">同分子重原子 RMSD 平均 ~1.81 Å</text>
             </g>
 
-            <g class="node-group" data-id="tensors" data-stage="prep">
+            <g class="node-group" data-id="tensors" data-stage="prep" tabindex="0" role="button" aria-pressed="false" aria-label="STAGE 0 · 输入张量构建">
               <rect class="node-rect" x="30" y="496" width="254" height="160" rx="8" fill="var(--card)" stroke="var(--chart-1)" stroke-width="1.6" />
               <text x="44" y="520" font-size="13" font-weight="700" fill="var(--foreground)" data-i18n="n_ten_t">输入张量构建</text>
               <text x="44" y="544" font-size="11" font-family="Cascadia Code, Consolas, monospace" fill="var(--muted-foreground)">feats: (B·K, 100, 7)</text>
@@ -238,7 +272,7 @@
             </g>
 
             <!-- Stage 1 -->
-            <g class="node-group" data-id="egnn" data-stage="backbone">
+            <g class="node-group" data-id="egnn" data-stage="backbone" tabindex="0" role="button" aria-pressed="false" aria-label="STAGE 1 · 3D 几何分支：3 层 EGNN">
               <rect class="node-rect" x="342" y="88" width="342" height="156" rx="8" fill="var(--card)" stroke="var(--chart-2)" stroke-width="1.8" />
               <text x="356" y="114" font-size="13.5" font-weight="700" fill="var(--foreground)" data-i18n="n_egnn_t">3D 几何分支：3 层 EGNN</text>
               <text x="670" y="114" text-anchor="end" font-size="11" font-family="Cascadia Code, Consolas, monospace" fill="var(--chart-2)">2.48M (1.11%)</text>
@@ -249,7 +283,7 @@
               <text x="364" y="215" font-size="10" font-family="Cascadia Code, Consolas, monospace" fill="var(--foreground)" data-i18n="n_egnn_4">输出: h_out (B·K,100,256) + coors_out (B·K,100,3)</text>
             </g>
 
-            <g class="node-group" data-id="gin" data-stage="backbone">
+            <g class="node-group" data-id="gin" data-stage="backbone" tabindex="0" role="button" aria-pressed="false" aria-label="STAGE 1 · 2D 拓扑分支：3 层 GIN">
               <rect class="node-rect" x="342" y="278" width="342" height="140" rx="8" fill="var(--card)" stroke="var(--chart-2)" stroke-width="1.8" />
               <text x="356" y="304" font-size="13.5" font-weight="700" fill="var(--foreground)" data-i18n="n_gin_t">2D 拓扑分支：3 层 GIN</text>
               <text x="670" y="304" text-anchor="end" font-size="11" font-family="Cascadia Code, Consolas, monospace" fill="var(--chart-2)">0.47M (0.21%)</text>
@@ -259,7 +293,7 @@
               <text x="366" y="387" font-size="10.8" font-family="Cascadia Code, Consolas, monospace" fill="var(--foreground)" data-i18n="n_gin_3">输出: h_gin (B·K, 100, 256)</text>
             </g>
 
-            <g class="node-group" data-id="queries" data-stage="backbone">
+            <g class="node-group" data-id="queries" data-stage="backbone" tabindex="0" role="button" aria-pressed="false" aria-label="STAGE 1 · 64-Query 子结构交叉注意力">
               <rect class="node-rect" x="342" y="446" width="342" height="88" rx="8" fill="var(--card)" stroke="var(--chart-2)" stroke-width="1.8" />
               <text x="356" y="472" font-size="13" font-weight="700" fill="var(--foreground)" data-i18n="n_q_t">64-Query 子结构交叉注意力</text>
               <text x="670" y="472" text-anchor="end" font-size="11" font-family="Cascadia Code, Consolas, monospace" fill="var(--chart-2)">0.42M (0.19%)</text>
@@ -267,7 +301,7 @@
               <text x="356" y="514" font-size="11" fill="var(--muted-foreground)" data-i18n="n_q_2">• 同步计算 64 个子结构 3D 质心与两两欧氏距离 (64×64)</text>
             </g>
 
-            <g class="node-group" data-id="conf_tx" data-stage="backbone">
+            <g class="node-group" data-id="conf_tx" data-stage="backbone" tabindex="0" role="button" aria-pressed="false" aria-label="STAGE 1 · 单构象 RBF 距离 Transformer">
               <rect class="node-rect" x="342" y="574" width="342" height="114" rx="8" fill="var(--card)" stroke="var(--chart-2)" stroke-width="1.8" />
               <text x="356" y="600" font-size="13" font-weight="700" fill="var(--foreground)" data-i18n="n_ctx_t">单构象 RBF 距离 Transformer</text>
               <text x="670" y="600" text-anchor="end" font-size="11" font-family="Cascadia Code, Consolas, monospace" fill="var(--chart-2)">15.76M (7.08%)</text>
@@ -277,7 +311,7 @@
             </g>
 
             <!-- Stage 2 -->
-            <g class="node-group" data-id="boltzmann" data-stage="backbone">
+            <g class="node-group" data-id="boltzmann" data-stage="backbone" tabindex="0" role="button" aria-pressed="false" aria-label="STAGE 2 · 玻尔兹曼能量加权聚合">
               <rect class="node-rect" x="742" y="106" width="276" height="120" rx="8" fill="var(--card)" stroke="var(--chart-3)" stroke-width="1.8" />
               <text x="756" y="132" font-size="13.5" font-weight="700" fill="var(--foreground)" data-i18n="n_bol_t">玻尔兹曼能量加权聚合</text>
               <text x="756" y="156" font-size="11.2" fill="var(--muted-foreground)" data-i18n="n_bol_1">以构象相对 MMFF94 能量定权重：</text>
@@ -286,7 +320,7 @@
               <text x="766" y="202" font-size="10.5" fill="var(--chart-3)" data-i18n="n_bol_2">低能优势构象占主导 (T = 1.0)</text>
             </g>
 
-            <g class="node-group" data-id="ensemble_tx" data-stage="backbone">
+            <g class="node-group" data-id="ensemble_tx" data-stage="backbone" tabindex="0" role="button" aria-pressed="true" aria-label="STAGE 2 · 6 层宽幅系综 Transformer">
               <rect class="node-rect" x="742" y="278" width="276" height="204" rx="8" fill="var(--card)" stroke="var(--chart-3)" stroke-width="2.6" />
               <rect x="742" y="278" width="276" height="28" rx="8" fill="var(--chart-3)" fill-opacity="0.16" />
               <text x="756" y="297" font-size="11.5" font-weight="700" fill="var(--chart-3)" data-i18n="n_ens_b">核心重参数主干 · 91.41% 模型体量</text>
@@ -299,7 +333,7 @@
               <text x="756" y="464" font-size="10.8" fill="var(--chart-3)" data-i18n="n_ens_5">注: CC≥8.0 用 BF16, RTX 2080 用 FP32</text>
             </g>
 
-            <g class="node-group" data-id="emb_out" data-stage="backbone">
+            <g class="node-group" data-id="emb_out" data-stage="backbone" tabindex="0" role="button" aria-pressed="false" aria-label="STAGE 2 · 2,048 维 4D 分子表征向量">
               <rect class="node-rect" x="742" y="540" width="276" height="106" rx="8" fill="var(--card)" stroke="var(--primary)" stroke-width="2.2" />
               <text x="756" y="566" font-size="13.5" font-weight="700" fill="var(--foreground)" data-i18n="n_out_t">2,048 维 4D 分子表征向量</text>
               <text x="756" y="588" font-size="11.5" font-family="Cascadia Code, Consolas, monospace" fill="var(--primary)">Embedding: (B, 2048) float32</text>
@@ -308,7 +342,7 @@
             </g>
 
             <!-- Stage 3 -->
-            <g class="node-group" data-id="descriptors" data-stage="downstream">
+            <g class="node-group" data-id="descriptors" data-stage="downstream" tabindex="0" role="button" aria-pressed="false" aria-label="STAGE 3 · 拼接 9 组经典化学描述符">
               <rect class="node-rect" x="1078" y="88" width="268" height="158" rx="8" fill="var(--card)" stroke="var(--chart-4)" stroke-width="1.6" />
               <text x="1092" y="114" font-size="13" font-weight="700" fill="var(--foreground)" data-i18n="n_desc_t">拼接 9 组经典化学描述符</text>
               <text x="1092" y="136" font-size="11" fill="var(--muted-foreground)">• ECFP4 / FCFP4 / AtomPair / Torsion</text>
@@ -318,7 +352,7 @@
               <text x="1092" y="224" font-size="10.8" fill="var(--chart-4)" data-i18n="n_desc_5">FeatureUnion 自动与 ZAO 2048 拼接</text>
             </g>
 
-            <g class="node-group" data-id="estimators" data-stage="downstream">
+            <g class="node-group" data-id="estimators" data-stage="downstream" tabindex="0" role="button" aria-pressed="false" aria-label="STAGE 3 · ZAORegressor / Classifier">
               <rect class="node-rect" x="1078" y="288" width="268" height="128" rx="8" fill="var(--card)" stroke="var(--chart-4)" stroke-width="1.6" />
               <text x="1092" y="314" font-size="13" font-weight="700" fill="var(--foreground)">ZAORegressor / Classifier</text>
               <text x="1092" y="336" font-size="11" fill="var(--muted-foreground)" data-i18n="n_est_1">• scaffold_groups 骨架防泄漏交叉验证</text>
@@ -327,7 +361,7 @@
               <text x="1092" y="398" font-size="11" fill="var(--chart-4)" data-i18n="n_est_4">ADMET / 清除率 / 毒性 / pIC50</text>
             </g>
 
-            <g class="node-group" data-id="hopping" data-stage="downstream">
+            <g class="node-group" data-id="hopping" data-stage="downstream" tabindex="0" role="button" aria-pressed="false" aria-label="STAGE 3 · 4D 骨架跃迁虚拟筛选">
               <rect class="node-rect" x="1078" y="442" width="268" height="96" rx="8" fill="var(--card)" stroke="var(--chart-5)" stroke-width="1.6" />
               <text x="1092" y="468" font-size="13" font-weight="700" fill="var(--foreground)" data-i18n="n_hop_t">4D 骨架跃迁虚拟筛选</text>
               <text x="1092" y="490" font-size="10.8" fill="var(--muted-foreground)" data-i18n="n_hop_1">在百万级 .npy 库中检索高 ZAO 余弦</text>
@@ -335,7 +369,7 @@
               <text x="1092" y="526" font-size="10.5" fill="var(--chart-5)">examples/scaffold_hopping_screen.py</text>
             </g>
 
-            <g class="node-group" data-id="multimodal" data-stage="downstream">
+            <g class="node-group" data-id="multimodal" data-stage="downstream" tabindex="0" role="button" aria-pressed="false" aria-label="STAGE 3 · 多模态拼接与自定义模型">
               <rect class="node-rect" x="1078" y="566" width="268" height="96" rx="8" fill="var(--card)" stroke="var(--chart-5)" stroke-width="1.6" />
               <text x="1092" y="592" font-size="13" font-weight="700" fill="var(--foreground)" data-i18n="n_mm_t">多模态拼接与自定义模型</text>
               <text x="1092" y="614" font-size="10.8" fill="var(--muted-foreground)" data-i18n="n_mm_1">ZAO 2048-d + 蛋白表征 (如 ESM-2)</text>
@@ -374,12 +408,12 @@
       <div class="card" style="display:flex;flex-direction:column;justify-content:space-between">
         <div>
           <h2 style="margin:0;font-size:14px;font-weight:600" data-i18n="bar_title">2.23 亿参数构成比例</h2>
-          <div class="bar-wrap" aria-label="Parameter Breakdown">
-            <div style="width:90.47%;background:var(--chart-3)"></div>
-            <div style="width:7.08%;background:var(--chart-2)"></div>
-            <div style="width:1.13%;background:var(--chart-4)"></div>
-            <div style="width:1.11%;background:var(--chart-1)"></div>
-            <div style="width:0.21%;background:var(--chart-5)"></div>
+          <div class="bar-wrap" role="img" aria-label="2.23 亿参数构成比例：6 层系综 Transformer 90.47%，3 层子结构 Transformer 7.08%，投影/Query/Norm 层 1.13%，3 层 3D EGNN 1.11%，3 层 2D GIN 0.21%" data-i18n-aria="aria_bar_wrap">
+            <div aria-hidden="true" style="width:90.47%;background:var(--chart-3)"></div>
+            <div aria-hidden="true" style="width:7.08%;background:var(--chart-2)"></div>
+            <div aria-hidden="true" style="width:1.13%;background:var(--chart-4)"></div>
+            <div aria-hidden="true" style="width:1.11%;background:var(--chart-1)"></div>
+            <div aria-hidden="true" style="width:0.21%;background:var(--chart-5)"></div>
           </div>
           <ul class="bar-list">
             <li><span><span class="swatch" style="background:var(--chart-3)"></span><span data-i18n="b1">6 层系综 Transformer</span></span><span class="mono">201.46M (90.47%)</span></li>
@@ -394,6 +428,7 @@
         </div>
       </div>
     </div>
+    </main>
   </div>
 
   <script>
@@ -433,6 +468,15 @@
           bar_title: "2.23 亿参数构成比例",
           b1: "6 层系综 Transformer", b2: "3 层子结构 Transformer", b3: "投影 / Query / Norm 层", b4: "3 层 3D EGNN", b5: "3 层 2D GIN",
           total_lbl: "总计:", total_unit: "参数 (~890 MB FP32)",
+          svg_title: "ZAO 4D 分子基础模型 2D 技术架构交互图",
+          aria_stage_filter: "阶段筛选",
+          aria_zoom_controls: "缩放控制",
+          aria_zoom_out: "缩小视图",
+          aria_zoom_in: "放大视图",
+          aria_zoom_reset: "重置缩放至 100%",
+          aria_toggle_lang: "EN · 切换为英文",
+          aria_bar_wrap: "2.23 亿参数构成比例：6 层系综 Transformer 90.47%，3 层子结构 Transformer 7.08%，投影/Query/Norm 层 1.13%，3 层 3D EGNN 1.11%，3 层 2D GIN 0.21%",
+          status_prefix: "已选中模块：",
         },
         en: {
           docTitle: "ZAO 4D Molecular Foundation Model · 2D Architecture",
@@ -468,6 +512,15 @@
           bar_title: "223M Parameter Breakdown",
           b1: "6-Layer Ensemble Transformer", b2: "3-Layer Substructure Transformer", b3: "Projections / Queries / Norms", b4: "3-Layer 3D EGNN", b5: "3-Layer 2D GIN",
           total_lbl: "Total:", total_unit: "params (~890 MB FP32)",
+          svg_title: "ZAO 4D Molecular Foundation Model interactive 2D technical architecture diagram",
+          aria_stage_filter: "Stage filter",
+          aria_zoom_controls: "Zoom controls",
+          aria_zoom_out: "Zoom out",
+          aria_zoom_in: "Zoom in",
+          aria_zoom_reset: "Reset zoom to 100%",
+          aria_toggle_lang: "中文 · Switch to Chinese",
+          aria_bar_wrap: "223M parameter breakdown: 6-Layer Ensemble Transformer 90.47%, 3-Layer Substructure Transformer 7.08%, Projections/Queries/Norms 1.13%, 3-Layer 3D EGNN 1.11%, 3-Layer 2D GIN 0.21%",
+          status_prefix: "Selected module: ",
         },
       };
 
@@ -523,8 +576,24 @@
           const k = el.getAttribute("data-i18n");
           if (dict[k] !== undefined) el.textContent = dict[k];
         });
+        document.querySelectorAll("[data-i18n-aria]").forEach((el) => {
+          const k = el.getAttribute("data-i18n-aria");
+          if (dict[k] !== undefined) el.setAttribute("aria-label", dict[k]);
+        });
+        document.querySelectorAll(".node-group").forEach((g) => {
+          const info = MODULE_INFO[currentLang][g.dataset.id];
+          const visibleText = Array.from(g.querySelectorAll("text"))
+            .map((t) => t.textContent.trim())
+            .filter(Boolean)
+            .join(" ");
+          if (info) {
+            g.setAttribute("aria-label", `${info.stage}: ${visibleText || info.title}`);
+          }
+        });
         document.getElementById("toggle-lang").textContent = dict.lang_btn;
-        document.getElementById("toggle-flow").textContent = flowPaused ? dict.flow_resume : dict.flow_pause;
+        const flowBtn = document.getElementById("toggle-flow");
+        flowBtn.textContent = flowPaused ? dict.flow_resume : dict.flow_pause;
+        flowBtn.setAttribute("aria-pressed", String(flowPaused));
         const isDark = document.documentElement.classList.contains("dark");
         document.getElementById("toggle-theme").textContent = isDark ? dict.theme_light : dict.theme_dark;
         selectNode(selectedId, false);
@@ -548,7 +617,9 @@
       document.getElementById("toggle-flow").addEventListener("click", () => {
         flowPaused = svg.classList.toggle("flow-paused");
         const dict = UI_TEXT[currentLang];
-        document.getElementById("toggle-flow").textContent = flowPaused ? dict.flow_resume : dict.flow_pause;
+        const flowBtn = document.getElementById("toggle-flow");
+        flowBtn.textContent = flowPaused ? dict.flow_resume : dict.flow_pause;
+        flowBtn.setAttribute("aria-pressed", String(flowPaused));
       });
 
       document.getElementById("toggle-theme").addEventListener("click", () => {
@@ -561,6 +632,8 @@
         applyLang(currentLang === "zh" ? "en" : "zh");
       });
 
+      const liveStatus = document.getElementById("live-status");
+
       function selectNode(id, highlightEdges = true) {
         const info = MODULE_INFO[currentLang][id];
         if (!info) return;
@@ -571,6 +644,12 @@
         document.getElementById("insp-tensor").textContent = info.tensor;
         document.getElementById("insp-tip").textContent = info.tip;
         document.getElementById("insp-desc").textContent = info.desc;
+        document.querySelectorAll(".node-group").forEach((g) => {
+          g.setAttribute("aria-pressed", String(g.dataset.id === id));
+        });
+        if (liveStatus) {
+          liveStatus.textContent = `${UI_TEXT[currentLang].status_prefix}${info.title} (${info.stage}, ${info.params})`;
+        }
         if (!highlightEdges) return;
 
         const connected = new Set([id]);
@@ -597,12 +676,22 @@
 
       document.querySelectorAll(".node-group").forEach((g) => {
         g.addEventListener("click", () => selectNode(g.dataset.id, true));
+        g.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" || e.key === " " || e.key === "Spacebar") {
+            e.preventDefault();
+            selectNode(g.dataset.id, true);
+          }
+        });
       });
 
       document.querySelectorAll(".stage-filter").forEach((btn) => {
         btn.addEventListener("click", () => {
-          document.querySelectorAll(".stage-filter").forEach((b) => b.classList.remove("active"));
+          document.querySelectorAll(".stage-filter").forEach((b) => {
+            b.classList.remove("active");
+            b.setAttribute("aria-pressed", "false");
+          });
           btn.classList.add("active");
+          btn.setAttribute("aria-pressed", "true");
           const f = btn.dataset.filter;
           document.querySelectorAll(".node-group").forEach((g) => {
             g.style.opacity = f === "all" || g.dataset.stage === f ? "1" : "0.25";
