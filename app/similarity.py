@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import ast
 import csv
+import itertools
 import json
 import math
 import re
@@ -183,9 +184,11 @@ def read_library_index(csv_path: Path) -> tuple[list[str], list[str]]:
     """Names and SMILES from a library CSV (either layout), skipping vector columns."""
     names: list[str] = []
     smiles: list[str] = []
-    with csv_path.open("r", encoding="utf-8", newline="") as handle:
-        reader = csv.reader(handle)
-        header = next(reader, None)
+    with csv_path.open("rb", buffering=1 << 20) as handle:
+        header_line = handle.readline()
+        if not header_line:
+            raise LibraryError("索引 CSV 为空")
+        header = next(csv.reader([header_line.decode("utf-8")]), None)
         if header is None:
             raise LibraryError("索引 CSV 为空")
         cols = [c.strip() for c in header]
@@ -193,9 +196,27 @@ def read_library_index(csv_path: Path) -> tuple[list[str], list[str]]:
             i_name, i_smi = cols.index("name"), cols.index("smiles")
         except ValueError as exc:
             raise LibraryError("索引 CSV 缺少 name / smiles 列") from exc
-        for row in reader:
-            if not row:
+
+        need = max(i_name, i_smi) + 1
+        for raw_line in handle:
+            if raw_line in (b"", b"\n", b"\r\n", b"\r"):
                 continue
+            pos = -1
+            for _ in range(need):
+                pos = raw_line.find(b",", pos + 1)
+                if pos == -1:
+                    break
+            prefix = raw_line[:pos] if pos != -1 else raw_line.rstrip(b"\r\n")
+            if b'"' not in prefix:
+                row = prefix.decode("utf-8").split(",")
+            else:
+                lines = itertools.chain(
+                    (raw_line.decode("utf-8"),),
+                    (line.decode("utf-8") for line in handle),
+                )
+                row = next(csv.reader(lines), [])
+                if not row:
+                    continue
             names.append(row[i_name] if len(row) > i_name else "")
             smiles.append(row[i_smi] if len(row) > i_smi else "")
     return names, smiles

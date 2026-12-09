@@ -6,6 +6,7 @@ need numpy and are skipped without it.
 
 from __future__ import annotations
 
+import csv
 import importlib.util
 import sys
 import tempfile
@@ -64,6 +65,87 @@ class DiscoveryTests(unittest.TestCase):
     def test_read_index_skips_vectors(self):
         write_csv(self.out / "l.csv", ["name", "smiles", "zao0"], [["A", "CCO", "1"], ["B", "c1ccccc1", "2"]])
         self.assertEqual(sim.read_library_index(self.out / "l.csv"), (["A", "B"], ["CCO", "c1ccccc1"]))
+
+    def test_read_index_errors_on_empty_or_missing_columns(self):
+        empty = self.out / "empty.csv"
+        empty.write_bytes(b"")
+        with self.assertRaises(sim.LibraryError):
+            sim.read_library_index(empty)
+
+        missing = self.out / "missing.csv"
+        write_csv(missing, ["id", "zao0"], [["1", "0.5"]])
+        with self.assertRaises(sim.LibraryError):
+            sim.read_library_index(missing)
+
+    def test_read_index_edge_cases_and_layouts(self):
+        # embedding_csv layout with quoted commas, escaped quotes, embedded newline,
+        # UTF-8 names, empty lines, short malformed rows, and CRLF endings.
+        emb = self.out / "edge.csv"
+        emb.write_bytes(
+            (
+                "name,smiles,zao0,zao1\r\n"
+                '"aspirin, USP",CC(=O)Oc1ccccc1C(=O)O,0.1,0.2\r\n'
+                '"mol ""alpha""",CCO,0.3,0.4\r\n'
+                "\r\n"
+                "\n"
+                '"multi\nline",CCN,0.5,0.6\r\n'
+                "阿司匹林-β,c1ccccc1,0.7,0.8\r\n"
+                "short_only_name\r\n"
+                "no_trailing_nl,CCC,0.9,1.0"
+            ).encode("utf-8")
+        )
+        with emb.open("r", encoding="utf-8", newline="") as f:
+            r = csv.reader(f)
+            next(r)
+            ref_rows = [row for row in r if row]
+        ref_names = [row[0] if len(row) > 0 else "" for row in ref_rows]
+        ref_smiles = [row[1] if len(row) > 1 else "" for row in ref_rows]
+        self.assertEqual(sim.read_library_index(emb), (ref_names, ref_smiles))
+
+        # index_csv layout with reversed/offset columns and CRLF endings.
+        idx = self.out / "edge_index.csv"
+        idx.write_bytes(
+            (
+                "index,smiles,name,ok\r\n"
+                '0,CCO,"ethanol, pure",1\r\n'
+                '1,CCN,"ethyl ""amine""",1\r\n'
+                "\r\n"
+                "2,CCC\r\n"
+                "3,c1ccccc1,苯,1"
+            ).encode("utf-8")
+        )
+        self.assertEqual(
+            sim.read_library_index(idx),
+            (["ethanol, pure", 'ethyl "amine"', "", "苯"], ["CCO", "CCN", "CCC", "c1ccccc1"]),
+        )
+
+    def test_read_index_2050_columns_parity_with_csv_reader(self):
+        wide = self.out / "wide.csv"
+        vec = [f"{i * 0.001:.9g}" for i in range(2048)]
+        header = ["name", "smiles"] + [f"zao{i}" for i in range(2048)]
+        rows = [
+            ["plain_mol", "CCO"] + vec,
+            ["quoted, name", "c1ccccc1"] + vec,
+            ['escaped "quote" name', "CC(=O)O"] + vec,
+            ["中文分子", "CCN"] + vec,
+        ]
+        with wide.open("w", encoding="utf-8", newline="") as f:
+            writer = csv.writer(f)
+            writer.writerow(header)
+            writer.writerows(rows)
+
+        with wide.open("r", encoding="utf-8", newline="") as f:
+            reader = csv.reader(f)
+            next(reader)
+            expected_names = []
+            expected_smiles = []
+            for row in reader:
+                if not row:
+                    continue
+                expected_names.append(row[0])
+                expected_smiles.append(row[1])
+
+        self.assertEqual(sim.read_library_index(wide), (expected_names, expected_smiles))
 
     def test_streaming_index_layout_is_usable(self):
         """examples/stream_encode_library.py writes <prefix>.npy + <prefix>_index.csv."""
