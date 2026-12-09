@@ -8,7 +8,6 @@ import time
 import traceback
 from pathlib import Path
 
-import joblib
 import numpy as np
 import torch
 from sklearn.metrics import accuracy_score, f1_score, mean_absolute_error, r2_score, root_mean_squared_error
@@ -19,6 +18,11 @@ try:
     from .csv_safety import sanitize_csv_row
 except ImportError:
     from csv_safety import sanitize_csv_row
+
+try:
+    from app.model_io import load_verified_model, save_signed_model
+except ImportError:
+    from model_io import load_verified_model, save_signed_model
 
 
 def log_line(log_file: Path, msg: str) -> None:
@@ -217,7 +221,7 @@ def run_train(req: dict, log_file: Path) -> dict:
     peak_vram = torch.cuda.max_memory_allocated() / (1024 ** 2) if torch.cuda.is_available() else 0.0
 
     model_path.parent.mkdir(parents=True, exist_ok=True)
-    joblib.dump(est, model_path)
+    save_signed_model(est, model_path)
 
     cv_scores = {}
     for name, learner in zip([n for n, _ in est.model_.estimators], est.model_.estimators_, strict=True):
@@ -276,7 +280,7 @@ def run_predict(req: dict, log_file: Path) -> dict:
 
     log_line(log_file, f"WSL2 预测开始：模型={model_path.name}，分子数={len(smiles)}")
     t0 = time.perf_counter()
-    est = joblib.load(model_path)
+    est = load_verified_model(model_path)
     pred = est.predict(smiles)
     elapsed = time.perf_counter() - t0
 

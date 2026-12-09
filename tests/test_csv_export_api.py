@@ -10,6 +10,7 @@ from __future__ import annotations
 import csv
 import importlib.util
 import io
+import os
 import shutil
 import sys
 import tempfile
@@ -67,10 +68,15 @@ class CsvExportApiTests(unittest.TestCase):
         install_stubs()
         from fastapi.testclient import TestClient
 
-        from app import server
+        from app import model_io, server
 
         cls.server = server
         cls.tmp = Path(tempfile.mkdtemp(prefix="zao-csv-api-"))
+        cls._env_patch = mock.patch.dict(
+            os.environ,
+            {model_io.SIGNING_KEY_ENV: str(cls.tmp / "test_model_signing.key")},
+        )
+        cls._env_patch.start()
         cls._orig = (server.OUTPUTS_DIR, server.MODELS_DIR, server.JOBS_DIR)
         server.OUTPUTS_DIR = cls.tmp / "outputs"
         server.MODELS_DIR = cls.tmp / "models"
@@ -85,6 +91,7 @@ class CsvExportApiTests(unittest.TestCase):
     def tearDownClass(cls):
         cls.server.OUTPUTS_DIR, cls.server.MODELS_DIR, cls.server.JOBS_DIR = cls._orig
         cls.server._library_cache.clear()
+        cls._env_patch.stop()
         shutil.rmtree(cls.tmp, ignore_errors=True)
 
     @classmethod
@@ -202,10 +209,10 @@ class CsvExportApiTests(unittest.TestCase):
         self.assertEqual(cluster_by_smi["CCO"][0], "Ethanol")
 
     def test_predict_csv_neutralizes_text_and_preserves_negative_floats(self):
-        import joblib
+        from app.model_io import save_signed_model
 
         reg_path = self.server.MODELS_DIR / "neg_reg.joblib"
-        joblib.dump(_NegativeRegressionModel(), reg_path)
+        save_signed_model(_NegativeRegressionModel(), reg_path)
         job = self.wait(
             self.client.post(
                 "/api/predict",
@@ -221,7 +228,7 @@ class CsvExportApiTests(unittest.TestCase):
         self.assertEqual(rows[2][2], "-1.75")
 
         clf_path = self.server.MODELS_DIR / "formula_clf.joblib"
-        joblib.dump(_FormulaLabelClassifier(), clf_path)
+        save_signed_model(_FormulaLabelClassifier(), clf_path)
         clf_job = self.wait(
             self.client.post(
                 "/api/predict",
@@ -257,9 +264,8 @@ class CsvExportApiTests(unittest.TestCase):
         self.assertEqual(rows[1][wmse_idx], "0.142100")
 
     def test_wsl_worker_encode_and_predict_csv_sanitization(self):
-        import joblib
-
         from app import wsl_worker
+        from app.model_io import save_signed_model
 
         out_npy = self.tmp / "wsl_enc.npy"
         out_csv = self.tmp / "wsl_enc.csv"
@@ -282,7 +288,7 @@ class CsvExportApiTests(unittest.TestCase):
         self.assertTrue(any(v.startswith("-") and float(v) < 0 for v in rows[1][2:]))
 
         model_path = self.tmp / "wsl_reg.joblib"
-        joblib.dump(_NegativeRegressionModel(), model_path)
+        save_signed_model(_NegativeRegressionModel(), model_path)
         pred_csv = self.tmp / "wsl_pred.csv"
         pred_res = wsl_worker.run_predict(
             {
