@@ -10,6 +10,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -207,6 +208,73 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(history.clear_records(self.jobs), 1)
         self.assertEqual(history.list_records(self.jobs), [])
         self.assertTrue(appledouble.is_file())
+
+    def test_list_records_with_stats_matches_list_and_stats(self):
+        # Empty history directory
+        records, st = history.list_records_with_stats(self.jobs)
+        self.assertEqual(records, [])
+        self.assertEqual(st, history.stats(self.jobs))
+        self.assertEqual(st, {"total": 0, "by_kind": {}, "by_status": {}, "total_runtime_sec": 0.0})
+
+        # Mixed kinds, statuses, durations, corrupt files, and AppleDouble files
+        specs = [
+            ("j0", "encode", "done", 1.5),
+            ("j1", "search", "done", 2.25),
+            ("j2", "cluster", "error", 0.75),
+            ("j3", "search", "error", 3.0),
+            ("j4", "search", "done", 4.5),
+        ]
+        for i, (job_id, kind, status, dur) in enumerate(specs):
+            finished = 1_700_000_100.0 + i
+            self._save(job_id, kind=kind, status=status, started_at=finished - dur, finished_at=finished)
+            os.utime(history.history_dir(self.jobs) / f"{job_id}.json", (1_700_000_000 + i,) * 2)
+
+        hist = history.history_dir(self.jobs)
+        (hist / "bad.json").write_text("{not json", encoding="utf-8")
+        (hist / "list.json").write_text(json.dumps([1, 2]), encoding="utf-8")
+        (hist / "._j0.json").write_bytes(b"\x00\x05\x16\x07\xff\xfe")
+
+        expected_stats = history.stats(self.jobs)
+        cases = [
+            {},
+            {"kind": "search"},
+            {"status": "error"},
+            {"kind": "search", "status": "done"},
+            {"limit": 2},
+            {"kind": "search", "limit": 2},
+        ]
+        for kwargs in cases:
+            with self.subTest(kwargs=kwargs):
+                records, st = history.list_records_with_stats(self.jobs, **kwargs)
+                self.assertEqual(records, history.list_records(self.jobs, **kwargs))
+                self.assertEqual(st, expected_stats)
+
+    def test_list_records_with_stats_scans_disk_once(self):
+        for i in range(5):
+            self._save(f"s{i}", kind="search" if i % 2 else "encode", status="done")
+            os.utime(history.history_dir(self.jobs) / f"s{i}.json", (1_700_000_000 + i,) * 2)
+        hist = history.history_dir(self.jobs)
+        (hist / "bad.json").write_text("{broken", encoding="utf-8")
+        (hist / "._s0.json").write_bytes(b"\x00\x05\x16\x07\xff\xfe")
+
+        orig_read_text = Path.read_text
+        read_paths: list[Path] = []
+
+        def counting_read_text(path_self: Path, *args, **kwargs):
+            if path_self.parent == hist:
+                read_paths.append(path_self)
+            return orig_read_text(path_self, *args, **kwargs)
+
+        with mock.patch.object(Path, "read_text", counting_read_text), \
+             mock.patch.object(history, "list_records", wraps=history.list_records) as list_spy:
+            records, st = history.list_records_with_stats(self.jobs, limit=2, kind="search")
+
+        self.assertEqual(list_spy.call_count, 1)
+        # 5 valid files + 1 corrupt file read once each; AppleDouble file skipped.
+        self.assertEqual(len(read_paths), 6)
+        self.assertEqual(len(set(read_paths)), 6)
+        self.assertEqual([r["job_id"] for r in records], ["s3", "s1"])
+        self.assertEqual(st["total"], 5)
 
 
 if __name__ == "__main__":
