@@ -30,6 +30,8 @@ from urllib.parse import urlsplit
 DEFAULT_ALLOWED_HOSTS: frozenset[str] = frozenset({"127.0.0.1", "localhost", "::1", "testserver"})
 UNSAFE_METHODS: frozenset[str] = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 ALLOWED_HOSTS_ENV = "ZAO_ALLOWED_HOSTS"
+ALLOW_REMOTE_EGMOF_CONFIG_ENV = "ZAO_ALLOW_REMOTE_EGMOF_CONFIG"
+_TRUTHY_ENV_VALUES: frozenset[str] = frozenset({"1", "true", "yes", "on"})
 
 Scope = dict[str, Any]
 Receive = Callable[[], Awaitable[dict[str, Any]]]
@@ -42,6 +44,19 @@ def allowed_hosts_from_env(env: Mapping[str, str] | None = None) -> frozenset[st
     source = os.environ if env is None else env
     extra = {h.strip().lower().strip("[]") for h in source.get(ALLOWED_HOSTS_ENV, "").split(",") if h.strip()}
     return DEFAULT_ALLOWED_HOSTS | extra
+
+
+def is_exposed_beyond_loopback(env: Mapping[str, str] | None = None) -> bool:
+    """Return True when ``ZAO_ALLOWED_HOSTS`` allows any non-loopback host."""
+    return bool(allowed_hosts_from_env(env) - DEFAULT_ALLOWED_HOSTS)
+
+
+def is_egmof_http_config_allowed(env: Mapping[str, str] | None = None) -> bool:
+    """Allow HTTP mutation of ``egmof_config.json`` on loopback, or with explicit opt-in."""
+    if not is_exposed_beyond_loopback(env):
+        return True
+    source = os.environ if env is None else env
+    return source.get(ALLOW_REMOTE_EGMOF_CONFIG_ENV, "").strip().lower() in _TRUTHY_ENV_VALUES
 
 
 def host_from_header(value: str) -> str | None:

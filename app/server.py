@@ -53,7 +53,7 @@ from .egmof_bridge import (
     validate_egmof_config,
 )
 from .jobqueue import FifoJobLock
-from .local_guard import LocalOnlyGuard
+from .local_guard import ALLOW_REMOTE_EGMOF_CONFIG_ENV, LocalOnlyGuard, is_egmof_http_config_allowed
 
 WORKSPACE_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -1999,6 +1999,14 @@ def egmof_status():
 
 @app.post("/api/egmof/config")
 def egmof_update_config(req: EgmofConfigRequest):
+    if not is_egmof_http_config_allowed():
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                "当前服务已通过 ZAO_ALLOWED_HOSTS 允许非本机访问，已禁用通过 HTTP 修改 EGMOF 路径配置。"
+                f"如确需启用，请设置环境变量 {ALLOW_REMOTE_EGMOF_CONFIG_ENV}=1。"
+            ),
+        )
     cfg = req.model_dump()
     errors = validate_egmof_config(cfg)
     if errors:
