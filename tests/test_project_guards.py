@@ -8,6 +8,7 @@ hardcoded CUDA device from the smoke test.
 
 from __future__ import annotations
 
+import re
 import unittest
 from pathlib import Path
 
@@ -96,6 +97,66 @@ class WorkflowGuardTests(unittest.TestCase):
             self.assertNotIn("actions/cache@v4", text)
         arm = (ROOT / ".github" / "workflows" / "macos-arm64.yml").read_text(encoding="utf-8")
         self.assertIn("actions/cache@v6", arm)
+
+
+class GlassCssPerformanceGuardTests(unittest.TestCase):
+    @staticmethod
+    def _read_glass_css() -> str:
+        return (ROOT / "app" / "static" / "glass.css").read_text(encoding="utf-8")
+
+    def test_starfield_hidden_in_light_mode_and_static_in_dark_mode(self):
+        css = self._read_glass_css()
+
+        light_sky = re.search(
+            r"(?m)^\.sky::before,\s*^\.sky::after\s*\{([^}]*)\}",
+            css,
+        )
+        self.assertIsNotNone(light_sky, "expected default .sky::before, .sky::after rule")
+        self.assertRegex(light_sky.group(1), r"\bdisplay\s*:\s*none\s*;")
+
+        dark_sky = re.search(
+            r':root\[data-theme="dark"\]\s+\.sky::before,\s*:root\[data-theme="dark"\]\s+\.sky::after\s*\{([^}]*)\}',
+            css,
+        )
+        self.assertIsNotNone(dark_sky, "expected dark-mode starfield pseudo-element rule")
+        self.assertRegex(dark_sky.group(1), r"\bdisplay\s*:\s*block\s*;")
+        self.assertRegex(dark_sky.group(1), r"\binset\s*:\s*0\s*;")
+        self.assertNotIn("inset: -50%", css)
+
+        self.assertNotIn("@keyframes drift", css)
+        self.assertNotRegex(css, r"\banimation\s*:[^;]*\bdrift\b")
+
+    def test_queue_progress_animation_is_gated_behind_active_and_uses_transform(self):
+        css = self._read_glass_css()
+
+        base_after = re.search(r"(?m)^\.queue-progress::after\s*\{([^}]*)\}", css)
+        self.assertIsNotNone(base_after, "expected .queue-progress::after rule")
+        self.assertRegex(base_after.group(1), r"\bleft\s*:\s*0\s*;")
+        self.assertNotRegex(base_after.group(1), r"\banimation\s*:")
+
+        active_after = re.search(r"(?m)^\.queue-progress\.active::after\s*\{([^}]*)\}", css)
+        self.assertIsNotNone(active_after, "expected .queue-progress.active::after rule")
+        self.assertRegex(active_after.group(1), r"\banimation\s*:[^;]*\bindeterminate\b")
+
+        keyframes = re.search(r"@keyframes\s+indeterminate\s*\{([\s\S]*?)\n\}", css)
+        self.assertIsNotNone(keyframes, "expected @keyframes indeterminate block")
+        body = keyframes.group(1)
+        self.assertIn("translateX(-100%)", body)
+        self.assertIn("translateX(295%)", body)
+        self.assertNotRegex(body, r"\bleft\s*:")
+
+    def test_reduced_motion_targets_active_queue_progress_without_sky(self):
+        css = self._read_glass_css()
+        reduced = re.search(
+            r"@media\s*\(\s*prefers-reduced-motion\s*:\s*reduce\s*\)\s*\{([\s\S]*?)\n\}",
+            css,
+        )
+        self.assertIsNotNone(reduced, "expected prefers-reduced-motion media query")
+        block = reduced.group(1)
+        self.assertIn(".queue-progress.active::after", block)
+        self.assertNotIn(".sky::before", block)
+        self.assertNotIn(".sky::after", block)
+        self.assertRegex(block, r"\banimation\s*:\s*none\s*;")
 
 
 if __name__ == "__main__":

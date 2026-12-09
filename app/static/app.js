@@ -25,13 +25,62 @@
     lastEgmofMetrics: null,
     lastEgmofGenStatus: null,
     lastLibraryMolecules: null,
+    molQuery: "",
+    molOffset: 0,
+    molLimit: 200,
+    molFilterTimer: null,
+    molAbortController: null,
+    molRequestSeq: 0,
+    selectedQueryIndex: null,
     lastSearchStatus: null,
     lastSearchResult: null,
     lastClusterStatus: null,
     lastClusterResult: null,
     lastQueue: null,
     lastHistory: null,
+    storageAvailable: true,
+    savedPredModel: null,
+    saveTimer: null,
+    smilesImporters: [],
   };
+
+  const STATE_STORAGE_KEY = "zao-workbench-state";
+  const MAX_TEXTAREA_BYTES = 200 * 1024;
+  const PERSISTED_VALUE_IDS = [
+    "encode-preset-select",
+    "enc-conformers",
+    "enc-batch",
+    "enc-chunk",
+    "enc-jobs",
+    "enc-prefix",
+    "tr-model-name",
+    "tr-task-type",
+    "tr-trials",
+    "tr-cv",
+    "tr-jobs",
+    "tr-batch",
+    "pred-model-select",
+    "scaf-type",
+    "scaf-mode",
+    "scaf-param",
+    "search-topk",
+    "search-min-score",
+    "cluster-k",
+    "cluster-pick",
+    "cluster-seed",
+    "cluster-max",
+  ];
+  const PERSISTED_CHECK_IDS = [
+    "tr-use-zao",
+    "tr-search-blocks",
+    "tr-use-mordred",
+    "search-exclude-self",
+  ];
+  const PERSISTED_TEXTAREA_IDS = [
+    "encode-smiles-input",
+    "pred-smiles-input",
+    "scaffold-smiles-input",
+  ];
 
   const $ = (id) => document.getElementById(id);
   const t = (key, vars) => (window.ZAO_I18N ? window.ZAO_I18N.t(key, vars) : key);
@@ -52,6 +101,149 @@
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;");
+  }
+
+  // ---------------------------------------------------------------------------
+  // Shared SVG Accessibility Helpers (molecules + interactive charts)
+  // ---------------------------------------------------------------------------
+
+  const SVG_NS = "http://www.w3.org/2000/svg";
+
+  function renderMoleculeSvg(svgMarkup, label, fallbackText = "") {
+    if (!svgMarkup) {
+      return fallbackText ? `<span class="muted-text">${escapeHtml(fallbackText)}</span>` : "";
+    }
+    const cleanLabel = String(label || "").trim();
+    const safeLabel = escapeHtml(cleanLabel);
+    const openRe = /<svg\b[^>]*>/i;
+    const match = openRe.exec(svgMarkup);
+    if (!match) return svgMarkup;
+
+    let openTag = match[0].replace(/\s+(?:role|aria-label|focusable)\s*=\s*"[^"]*"/gi, "");
+    const attrs = safeLabel
+      ? ` role="img" aria-label="${safeLabel}" focusable="false"`
+      : ` role="img" focusable="false"`;
+    openTag = openTag.slice(0, -1) + attrs + ">";
+
+    const rest = svgMarkup
+      .slice(match.index + match[0].length)
+      .replace(/^\s*<title>[\s\S]*?<\/title>/i, "");
+    const titleEl = safeLabel ? `<title>${safeLabel}</title>` : "";
+    return svgMarkup.slice(0, match.index) + openTag + titleEl + rest;
+  }
+
+  function setChartSemantics(svg, label, description) {
+    if (!svg) return;
+    const cleanLabel = String(label || "").trim();
+    svg.setAttribute("role", "img");
+    if (cleanLabel) {
+      svg.setAttribute("aria-label", cleanLabel);
+      let titleEl = svg.querySelector(":scope > title");
+      if (!titleEl) {
+        titleEl = document.createElementNS(SVG_NS, "title");
+        svg.insertBefore(titleEl, svg.firstChild);
+      }
+      titleEl.textContent = cleanLabel;
+    }
+    if (description) {
+      let descEl = svg.querySelector(":scope > desc");
+      if (!descEl) {
+        descEl = document.createElementNS(SVG_NS, "desc");
+        const firstAfterTitle = svg.querySelector(":scope > title")?.nextSibling || svg.firstChild;
+        svg.insertBefore(descEl, firstAfterTitle);
+      }
+      descEl.textContent = String(description);
+    }
+  }
+
+  function bindAccessibleChart(svg, marks, options = {}) {
+    const items = Array.from(marks || []);
+    if (!svg || !items.length) return;
+
+    const cols = Number.isInteger(options.cols) && options.cols > 0 ? options.cols : 0;
+    const getLabel = typeof options.getLabel === "function" ? options.getLabel : null;
+    const onActivate = typeof options.onActivate === "function" ? options.onActivate : null;
+    const onDeactivate = typeof options.onDeactivate === "function" ? options.onDeactivate : null;
+    const onMouseMove = typeof options.onMouseMove === "function" ? options.onMouseMove : null;
+    const onEscape = typeof options.onEscape === "function" ? options.onEscape : null;
+
+    let activeIndex = 0;
+
+    function setActive(nextIdx, shouldFocus = false) {
+      const clamped = Math.max(0, Math.min(items.length - 1, nextIdx));
+      if (clamped !== activeIndex) {
+        items[activeIndex].setAttribute("tabindex", "-1");
+        items[activeIndex].classList.remove("is-focused");
+        activeIndex = clamped;
+      }
+      items[activeIndex].setAttribute("tabindex", "0");
+      if (shouldFocus) {
+        items[activeIndex].focus();
+      }
+    }
+
+    items.forEach((mark, idx) => {
+      mark.classList.add("chart-mark");
+      mark.setAttribute("role", "img");
+      mark.setAttribute("tabindex", idx === 0 ? "0" : "-1");
+      if (getLabel) {
+        const lbl = getLabel(mark, idx);
+        if (lbl) mark.setAttribute("aria-label", lbl);
+      }
+
+      mark.addEventListener("focus", (evt) => {
+        setActive(idx, false);
+        items.forEach((el, i) => el.classList.toggle("is-focused", i === idx));
+        if (onActivate) onActivate(mark, idx, evt);
+      });
+
+      mark.addEventListener("blur", (evt) => {
+        mark.classList.remove("is-focused");
+        if (onDeactivate) onDeactivate(mark, idx, evt);
+      });
+
+      mark.addEventListener("mouseenter", (evt) => {
+        if (onActivate) onActivate(mark, idx, evt);
+      });
+
+      if (onMouseMove) {
+        mark.addEventListener("mousemove", (evt) => {
+          onMouseMove(mark, idx, evt);
+        });
+      }
+
+      mark.addEventListener("mouseleave", (evt) => {
+        if (onDeactivate) onDeactivate(mark, idx, evt);
+      });
+
+      mark.addEventListener("keydown", (evt) => {
+        let next = null;
+        if (evt.key === "ArrowRight") {
+          next = idx + 1 < items.length ? idx + 1 : idx;
+        } else if (evt.key === "ArrowLeft") {
+          next = idx - 1 >= 0 ? idx - 1 : idx;
+        } else if (evt.key === "ArrowDown") {
+          next = cols ? (idx + cols < items.length ? idx + cols : idx) : (idx + 1 < items.length ? idx + 1 : idx);
+        } else if (evt.key === "ArrowUp") {
+          next = cols ? (idx - cols >= 0 ? idx - cols : idx) : (idx - 1 >= 0 ? idx - 1 : idx);
+        } else if (evt.key === "Home") {
+          next = 0;
+        } else if (evt.key === "End") {
+          next = items.length - 1;
+        } else if (evt.key === "Escape") {
+          if (onEscape) {
+            evt.preventDefault();
+            onEscape(mark, idx, evt);
+          }
+          return;
+        }
+
+        if (next !== null) {
+          evt.preventDefault();
+          setActive(next, true);
+        }
+      });
+    });
   }
 
   // Theme-aware colour ramp for heatmaps: interpolates --heat-lo → --heat-hi.
@@ -182,6 +374,10 @@
       controlEl.textContent = t(entry.idleKey);
     } else {
       controlEl.innerHTML = entry.originalHtml;
+      controlEl.querySelectorAll("[data-i18n]").forEach((child) => {
+        const key = child.getAttribute("data-i18n");
+        if (key) child.textContent = t(key);
+      });
     }
   }
 
@@ -261,10 +457,164 @@
   const historyRunner = createLatestRunner("history");
 
   // ---------------------------------------------------------------------------
-  // Navigation & Engine Switcher
+  // Navigation, Engine Switcher & Workbench Persistence
   // ---------------------------------------------------------------------------
 
-  function activateTab(tabBtnId) {
+  function utf8ByteLength(str) {
+    if (typeof TextEncoder !== "undefined") {
+      return new TextEncoder().encode(str).length;
+    }
+    return str.length * 2;
+  }
+
+  function updateSessionStatusIndicator() {
+    const wrap = $("session-save-status");
+    const textEl = $("session-save-text");
+    if (!wrap || !textEl) return;
+    wrap.classList.toggle("unavailable", !state.storageAvailable);
+    textEl.textContent = state.storageAvailable ? t("session.saved") : t("session.unavailable");
+  }
+
+  function readWorkbenchState() {
+    try {
+      const raw = localStorage.getItem(STATE_STORAGE_KEY);
+      state.storageAvailable = true;
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === "object" ? parsed : null;
+    } catch (_) {
+      state.storageAvailable = false;
+      return null;
+    }
+  }
+
+  function saveWorkbenchState() {
+    const activeBtn = document.querySelector(".nav-item.active");
+    const fields = {};
+    PERSISTED_VALUE_IDS.forEach((id) => {
+      const el = $(id);
+      if (el) fields[id] = el.value;
+    });
+    const checks = {};
+    PERSISTED_CHECK_IDS.forEach((id) => {
+      const el = $(id);
+      if (el) checks[id] = Boolean(el.checked);
+    });
+    const textareas = {};
+    let textareaBytes = 0;
+    PERSISTED_TEXTAREA_IDS.forEach((id) => {
+      const el = $(id);
+      if (!el) return;
+      const val = el.value || "";
+      const bytes = utf8ByteLength(val);
+      if (textareaBytes + bytes <= MAX_TEXTAREA_BYTES) {
+        textareas[id] = val;
+        textareaBytes += bytes;
+      }
+    });
+    const payload = {
+      activeTab: activeBtn ? activeBtn.id : "tab-btn-encode",
+      engine: state.engine,
+      fields,
+      checks,
+      textareas,
+    };
+    try {
+      localStorage.setItem(STATE_STORAGE_KEY, JSON.stringify(payload));
+      state.storageAvailable = true;
+    } catch (_) {
+      state.storageAvailable = false;
+    }
+    updateSessionStatusIndicator();
+  }
+
+  function scheduleSaveWorkbenchState() {
+    clearTimeout(state.saveTimer);
+    state.saveTimer = setTimeout(saveWorkbenchState, 250);
+  }
+
+  function syncScaffoldParamBounds() {
+    const isKfold = $("scaf-mode").value === "kfold";
+    if (isKfold) {
+      $("scaf-param").min = "2";
+      $("scaf-param").max = "20";
+      $("scaf-param").step = "1";
+    } else {
+      $("scaf-param").min = "0.1";
+      $("scaf-param").max = "0.8";
+      $("scaf-param").step = "0.05";
+    }
+  }
+
+  function restoreWorkbenchState() {
+    const saved = readWorkbenchState();
+    updateSessionStatusIndicator();
+    if (!saved) return;
+
+    if (saved.engine === "windows" || saved.engine === "wsl2") {
+      setEngine(saved.engine, { persist: false });
+    }
+    if (saved.fields && typeof saved.fields === "object") {
+      PERSISTED_VALUE_IDS.forEach((id) => {
+        const el = $(id);
+        if (!el || !Object.prototype.hasOwnProperty.call(saved.fields, id)) return;
+        const val = saved.fields[id];
+        if (typeof val !== "string") return;
+        if (id === "pred-model-select") {
+          state.savedPredModel = val;
+          return;
+        }
+        if (el.tagName === "SELECT") {
+          if (Array.from(el.options).some((opt) => opt.value === val)) {
+            el.value = val;
+          }
+        } else {
+          el.value = val;
+        }
+      });
+      syncScaffoldParamBounds();
+    }
+    if (saved.checks && typeof saved.checks === "object") {
+      PERSISTED_CHECK_IDS.forEach((id) => {
+        const el = $(id);
+        if (el && typeof saved.checks[id] === "boolean") {
+          el.checked = saved.checks[id];
+        }
+      });
+    }
+    if (saved.textareas && typeof saved.textareas === "object") {
+      PERSISTED_TEXTAREA_IDS.forEach((id) => {
+        const el = $(id);
+        if (el && typeof saved.textareas[id] === "string") {
+          el.value = saved.textareas[id];
+        }
+      });
+    }
+    const hash = location.hash || "";
+    const isTheoryDeepLink = hash === "#theory" || hash.startsWith("#th-");
+    if (!isTheoryDeepLink && typeof saved.activeTab === "string" && $(saved.activeTab)) {
+      activateTab(saved.activeTab, { persist: false });
+    }
+  }
+
+  function wirePersistenceListeners() {
+    PERSISTED_VALUE_IDS.forEach((id) => {
+      const el = $(id);
+      if (!el) return;
+      const evt = el.tagName === "SELECT" ? "change" : "input";
+      el.addEventListener(evt, scheduleSaveWorkbenchState);
+    });
+    PERSISTED_CHECK_IDS.forEach((id) => {
+      const el = $(id);
+      if (el) el.addEventListener("change", saveWorkbenchState);
+    });
+    PERSISTED_TEXTAREA_IDS.forEach((id) => {
+      const el = $(id);
+      if (el) el.addEventListener("input", scheduleSaveWorkbenchState);
+    });
+  }
+
+  function activateTab(tabBtnId, opts = {}) {
     const btn = $(tabBtnId);
     if (!btn) return;
     document.querySelectorAll(".nav-item").forEach((b) => {
@@ -275,17 +625,23 @@
     btn.classList.add("active");
     btn.setAttribute("aria-selected", "true");
     $(btn.getAttribute("aria-controls")).classList.add("active");
+    if (opts.persist !== false) {
+      saveWorkbenchState();
+    }
   }
 
   document.querySelectorAll(".nav-item").forEach((btn) => {
     btn.addEventListener("click", () => activateTab(btn.id));
   });
 
-  function setEngine(eng) {
+  function setEngine(eng, opts = {}) {
     state.engine = eng;
     $("eng-btn-windows").classList.toggle("active", eng === "windows");
     $("eng-btn-wsl2").classList.toggle("active", eng === "wsl2");
     $("enc-chunk").value = eng === "wsl2" ? "200" : "500";
+    if (opts.persist !== false) {
+      saveWorkbenchState();
+    }
   }
 
   function engineLabel(engine) {
@@ -427,9 +783,11 @@
           `<option value="${escapeHtml(m.name)}">${escapeHtml(m.name)} (${escapeHtml(m.task_type)} · ${escapeHtml(engineLabel(m.engine))})</option>`
       )
       .join("");
-    if (models.some((m) => m.name === prev)) {
-      sel.value = prev;
+    const targetModel = prev || state.savedPredModel;
+    if (targetModel && models.some((m) => m.name === targetModel)) {
+      sel.value = targetModel;
     }
+    state.savedPredModel = null;
   }
 
   $("btn-unload-vram").addEventListener("click", () =>
@@ -553,7 +911,11 @@
     $("inspect-grid").innerHTML = res.items
       .map((item) => {
         const badgeCls = item.eligible ? "badge-ok" : "badge-err";
-        const svgHtml = item.svg || `<span class="muted-text">${escapeHtml(t("common.cannot_draw"))}</span>`;
+        const svgHtml = renderMoleculeSvg(
+          item.svg,
+          t("a11y.mol_structure", { name: item.name }),
+          t("common.cannot_draw")
+        );
         const meta =
           item.mw !== null
             ? t("encode.inspect_meta", { mw: item.mw, atoms: item.atoms_with_h })
@@ -613,64 +975,141 @@
     state.inspectTimer = setTimeout(runInspect, 450);
   });
 
+  function attachSmilesFileImport({
+    fileInputId,
+    mapperId,
+    infoId,
+    smilesColId,
+    nameColId,
+    textareaId,
+    infoKey,
+    alwaysShowMapper = false,
+    onApplied = null,
+  }) {
+    const fileInput = $(fileInputId);
+    const mapper = $(mapperId);
+    const infoEl = $(infoId);
+    const smilesSel = $(smilesColId);
+    const nameSel = $(nameColId);
+    const textarea = $(textareaId);
+    if (!fileInput || !mapper || !smilesSel || !nameSel || !textarea) {
+      return { reset() {} };
+    }
+
+    const ctx = { data: null, fileName: "", appliedCount: 0 };
+
+    function renderInfo() {
+      if (!ctx.data || !infoEl) return;
+      if (infoKey === "encode.csv_loaded") {
+        infoEl.textContent = t("encode.csv_loaded", { name: ctx.fileName, rows: ctx.data.row_count });
+      } else {
+        infoEl.textContent = t(infoKey, { name: ctx.fileName, n: ctx.appliedCount });
+      }
+      const autoOpt = nameSel.querySelector('option[value=""]');
+      if (autoOpt) autoOpt.textContent = t("encode.auto_number");
+    }
+
+    function applyColumns(notify = false) {
+      if (!ctx.data) return;
+      const sCol = smilesSel.value;
+      const nCol = nameSel.value;
+      const lines = ctx.data.rows
+        .map((r, i) => {
+          const smi = String(r[sCol] ?? "").trim();
+          if (!smi) return null;
+          const nm = nCol && r[nCol] ? String(r[nCol]).trim() : `Mol_${i + 1}`;
+          return `${nm},${smi}`;
+        })
+        .filter(Boolean);
+      ctx.appliedCount = lines.length;
+      textarea.value = lines.join("\n");
+      renderInfo();
+      if (typeof onApplied === "function") onApplied(lines.length, ctx.data);
+      saveWorkbenchState();
+      if (notify) {
+        showToast(t("encode.toast_imported", { n: lines.length }));
+      }
+    }
+
+    fileInput.addEventListener("change", (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const labelEl = document.querySelector(`label[for="${fileInputId}"]`);
+      return runPendingAction(
+        labelEl,
+        async () => {
+          const fd = new FormData();
+          fd.append("file", file);
+          try {
+            const data = await apiJson("/api/parse-csv", { method: "POST", body: fd });
+            ctx.data = data;
+            ctx.fileName = file.name;
+            smilesSel.innerHTML = data.columns
+              .map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`)
+              .join("");
+            smilesSel.value = data.smiles_col;
+            const nameOpts = [`<option value="">${escapeHtml(t("encode.auto_number"))}</option>`].concat(
+              data.columns.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`)
+            );
+            nameSel.innerHTML = nameOpts.join("");
+            const guessName = data.columns.find((c) => /name|id|compound|mol/i.test(c) && c !== data.smiles_col) || "";
+            nameSel.value = guessName;
+            if (alwaysShowMapper || data.columns.length > 1) {
+              mapper.classList.remove("hidden");
+            } else {
+              mapper.classList.add("hidden");
+            }
+            applyColumns(true);
+          } catch (err) {
+            showToast(err.message, "error");
+          } finally {
+            e.target.value = "";
+          }
+        },
+        { busyKey: "pending.importing", inputEl: e.target }
+      );
+    });
+
+    smilesSel.addEventListener("change", () => applyColumns(false));
+    nameSel.addEventListener("change", () => applyColumns(false));
+
+    state.smilesImporters.push({ rerender: renderInfo });
+
+    return {
+      reset() {
+        ctx.data = null;
+        ctx.fileName = "";
+        ctx.appliedCount = 0;
+        mapper.classList.add("hidden");
+        if (infoEl) infoEl.textContent = "";
+      },
+    };
+  }
+
+  const encodeImporter = attachSmilesFileImport({
+    fileInputId: "encode-file-input",
+    mapperId: "encode-csv-mapper",
+    infoId: "encode-csv-info",
+    smilesColId: "encode-csv-smiles-col",
+    nameColId: "encode-csv-name-col",
+    textareaId: "encode-smiles-input",
+    infoKey: "encode.csv_loaded",
+    alwaysShowMapper: true,
+    onApplied: (_count, data) => {
+      state.encodeCsvData = data;
+      runInspect();
+    },
+  });
+
   $("btn-load-encode-preset").addEventListener("click", () => {
     if (!state.presets) return;
     const key = $("encode-preset-select").value;
     const preset = state.presets.encode_presets[key];
     if (!preset) return;
     $("encode-smiles-input").value = preset.items.map((x) => `${x.name},${x.smiles}`).join("\n");
-    $("encode-csv-mapper").classList.add("hidden");
+    encodeImporter.reset();
     runInspect();
-  });
-
-  $("encode-file-input").addEventListener("change", (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const labelEl = document.querySelector('label[for="encode-file-input"]');
-    return runPendingAction(
-      labelEl,
-      async () => {
-        const fd = new FormData();
-        fd.append("file", file);
-        try {
-          const data = await apiJson("/api/parse-csv", { method: "POST", body: fd });
-          state.encodeCsvData = data;
-          state.lastEncodeCsvInfo = { fileName: file.name, rowCount: data.row_count };
-          $("encode-csv-info").textContent = t("encode.csv_loaded", { name: file.name, rows: data.row_count });
-          $("encode-csv-smiles-col").innerHTML = data.columns.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
-          $("encode-csv-smiles-col").value = data.smiles_col;
-          const nameOpts = [`<option value="">${escapeHtml(t("encode.auto_number"))}</option>`].concat(
-            data.columns.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`)
-          );
-          $("encode-csv-name-col").innerHTML = nameOpts.join("");
-          const guessName = data.columns.find((c) => /name|id|compound|mol/i.test(c) && c !== data.smiles_col) || "";
-          $("encode-csv-name-col").value = guessName;
-          $("encode-csv-mapper").classList.remove("hidden");
-        } catch (err) {
-          showToast(err.message, "error");
-        } finally {
-          e.target.value = "";
-        }
-      },
-      { busyKey: "pending.importing", inputEl: e.target }
-    );
-  });
-
-  $("btn-apply-encode-csv").addEventListener("click", () => {
-    if (!state.encodeCsvData) return;
-    const sCol = $("encode-csv-smiles-col").value;
-    const nCol = $("encode-csv-name-col").value;
-    const lines = state.encodeCsvData.rows
-      .map((r, i) => {
-        const smi = (r[sCol] || "").trim();
-        if (!smi) return null;
-        const nm = nCol && r[nCol] ? String(r[nCol]).trim() : `Mol_${i + 1}`;
-        return `${nm},${smi}`;
-      })
-      .filter(Boolean);
-    $("encode-smiles-input").value = lines.join("\n");
-    runInspect();
-    showToast(t("encode.toast_imported", { n: lines.length }));
+    saveWorkbenchState();
   });
 
   $("btn-run-encode").addEventListener("click", async () => {
@@ -792,12 +1231,20 @@
     }
 
     wrap.innerHTML = `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${rects}${labels}</svg>`;
-    wrap.querySelectorAll("rect").forEach((rect) => {
-      rect.addEventListener("mouseenter", () => {
+    const svg = wrap.querySelector("svg");
+    setChartSemantics(svg, t("encode.heatmap_aria"));
+    bindAccessibleChart(svg, svg.querySelectorAll("rect"), {
+      cols: n,
+      getLabel: (rect) => {
+        const i = Number(rect.dataset.i);
+        const j = Number(rect.dataset.j);
+        return `${names[i]} vs ${names[j]} : cos = ${rect.dataset.v}`;
+      },
+      onActivate: (rect) => {
         const i = Number(rect.dataset.i);
         const j = Number(rect.dataset.j);
         $("cos-hover-info").textContent = `${names[i]} vs ${names[j]} : cos = ${rect.dataset.v}`;
-      });
+      },
     });
   }
 
@@ -854,10 +1301,13 @@
         ${circles}
       </svg>`;
 
-    wrap.querySelectorAll("circle").forEach((c) => {
-      c.addEventListener("mouseenter", () => {
+    const svg = wrap.querySelector("svg");
+    setChartSemantics(svg, t("encode.pca_aria"));
+    bindAccessibleChart(svg, svg.querySelectorAll("circle"), {
+      getLabel: (c) => `${c.dataset.name} (L2=${c.dataset.norm})`,
+      onActivate: (c) => {
         $("pca-hover-info").textContent = `${c.dataset.name} (L2=${c.dataset.norm})`;
-      });
+      },
     });
   }
 
@@ -865,9 +1315,94 @@
   // Tab 2: Train & Predict
   // ---------------------------------------------------------------------------
 
+  function renderTrainDatasetStatus() {
+    const statusEl = $("train-dataset-status");
+    const info = state.lastTrainDatasetInfo;
+    if (!statusEl || !info) return;
+    statusEl.classList.remove("status-warn");
+    if (info.mode === "esol") {
+      statusEl.textContent = t("train.esol_loaded", { n: info.count });
+    } else if (info.mode === "csv_loaded") {
+      statusEl.textContent = t("train.csv_loaded", { name: info.fileName, rows: info.rowCount });
+    } else if (info.mode === "ready") {
+      if (info.skipped > 0) {
+        statusEl.textContent = t("train.data_ready_skipped", {
+          n: info.count,
+          skipped: info.skipped,
+          sCol: info.sCol,
+          tCol: info.tCol,
+        });
+        statusEl.classList.add("status-warn");
+      } else {
+        statusEl.textContent = t("train.data_ready", { n: info.count, sCol: info.sCol, tCol: info.tCol });
+      }
+    }
+  }
+
+  function rebuildTrainDataset({ autoDetectTask = false, notify = false } = {}) {
+    if (!state.trainCsvData) return;
+    const sCol = $("train-smiles-col").value;
+    const tCol = $("train-target-col").value;
+    const autodetectEl = $("tr-task-autodetect");
+    let autoSwitched = false;
+
+    if (autoDetectTask) {
+      let hasNonNumeric = false;
+      for (let i = 0; i < state.trainCsvData.rows.length; i++) {
+        const r = state.trainCsvData.rows[i];
+        const smi = String(r[sCol] ?? "").trim();
+        const rawY = String(r[tCol] ?? "").trim();
+        if (!smi || rawY === "") continue;
+        if (!Number.isFinite(Number(rawY))) {
+          hasNonNumeric = true;
+          break;
+        }
+      }
+      if (hasNonNumeric) {
+        $("tr-task-type").value = "classification";
+        if (autodetectEl) autodetectEl.classList.remove("hidden");
+        autoSwitched = true;
+        showToast(t("train.toast_autodetect_clf", { col: tCol }));
+      } else if (autodetectEl) {
+        autodetectEl.classList.add("hidden");
+      }
+    }
+
+    const smiles = [];
+    const y = [];
+    let skipped = 0;
+    const isReg = $("tr-task-type").value === "regression";
+    state.trainCsvData.rows.forEach((r) => {
+      const smi = String(r[sCol] ?? "").trim();
+      const rawY = String(r[tCol] ?? "").trim();
+      if (!smi || rawY === "") return;
+      if (isReg) {
+        const num = Number(rawY);
+        if (!Number.isFinite(num)) {
+          skipped += 1;
+          return;
+        }
+        smiles.push(smi);
+        y.push(num);
+      } else {
+        smiles.push(smi);
+        y.push(rawY);
+      }
+    });
+
+    state.trainDataset = { smiles, y, names: smiles.map((_, i) => `Row_${i + 1}`) };
+    state.lastTrainDatasetInfo = { mode: "ready", count: smiles.length, skipped, sCol, tCol };
+    renderTrainDatasetStatus();
+    saveWorkbenchState();
+    if (notify && !autoSwitched) {
+      showToast(t("train.data_ready_toast", { n: smiles.length }));
+    }
+  }
+
   $("btn-load-esol-demo").addEventListener("click", () => {
     if (!state.presets) return;
     const rows = state.presets.train_demo_esol;
+    state.trainCsvData = null;
     state.trainDataset = {
       smiles: rows.map((r) => r.smiles),
       y: rows.map((r) => r.logS),
@@ -877,8 +1412,11 @@
     $("tr-model-name").value = "esol_solubility_model";
     $("tr-cv").value = "5";
     $("train-csv-mapper").classList.add("hidden");
+    const autodetectEl = $("tr-task-autodetect");
+    if (autodetectEl) autodetectEl.classList.add("hidden");
     state.lastTrainDatasetInfo = { mode: "esol", count: rows.length };
-    $("train-dataset-status").textContent = t("train.esol_loaded", { n: rows.length });
+    renderTrainDatasetStatus();
+    saveWorkbenchState();
     showToast(t("train.esol_toast"));
   });
 
@@ -901,8 +1439,7 @@
             $("train-target-col").value = data.target_candidates[0];
           }
           $("train-csv-mapper").classList.remove("hidden");
-          state.lastTrainDatasetInfo = { mode: "csv_loaded", fileName: file.name, rowCount: data.row_count };
-          $("train-dataset-status").textContent = t("train.csv_loaded", { name: file.name, rows: data.row_count });
+          rebuildTrainDataset({ autoDetectTask: true, notify: true });
         } catch (err) {
           showToast(err.message, "error");
         } finally {
@@ -913,31 +1450,13 @@
     );
   });
 
-  $("btn-apply-train-csv").addEventListener("click", () => {
-    if (!state.trainCsvData) return;
-    const sCol = $("train-smiles-col").value;
-    const tCol = $("train-target-col").value;
-    const smiles = [];
-    const y = [];
-    const isReg = $("tr-task-type").value === "regression";
-    state.trainCsvData.rows.forEach((r) => {
-      const smi = (r[sCol] || "").trim();
-      const rawY = (r[tCol] || "").trim();
-      if (!smi || rawY === "") return;
-      if (isReg) {
-        const num = Number(rawY);
-        if (!Number.isFinite(num)) return;
-        smiles.push(smi);
-        y.push(num);
-      } else {
-        smiles.push(smi);
-        y.push(rawY);
-      }
-    });
-    state.trainDataset = { smiles, y, names: smiles.map((_, i) => `Row_${i + 1}`) };
-    state.lastTrainDatasetInfo = { mode: "ready", count: smiles.length, sCol, tCol };
-    $("train-dataset-status").textContent = t("train.data_ready", { n: smiles.length, sCol, tCol });
-    showToast(t("train.data_ready_toast", { n: smiles.length }));
+  $("train-smiles-col").addEventListener("change", () => rebuildTrainDataset({ autoDetectTask: false, notify: false }));
+  $("train-target-col").addEventListener("change", () => rebuildTrainDataset({ autoDetectTask: true, notify: false }));
+  $("tr-task-type").addEventListener("change", () => {
+    const autodetectEl = $("tr-task-autodetect");
+    if (autodetectEl) autodetectEl.classList.add("hidden");
+    rebuildTrainDataset({ autoDetectTask: false, notify: false });
+    saveWorkbenchState();
   });
 
   $("btn-run-train").addEventListener("click", async () => {
@@ -1036,11 +1555,17 @@
       const mx = (v) => pad + ((v - lo) / span) * (w - pad * 2);
       const my = (v) => h - pad - ((v - lo) / span) * (h - pad * 2);
 
+      const parityInfo = $("parity-hover-info");
+      if (parityInfo) {
+        parityInfo.classList.remove("hidden");
+        parityInfo.textContent = t("train.parity_hover");
+      }
+
       const dots = pts
-        .map(
-          (p) =>
-            `<circle cx="${mx(p.actual).toFixed(1)}" cy="${my(p.predicted).toFixed(1)}" r="4.5" class="chart-dot soft"><title>${escapeHtml(t("train.parity_tip", { actual: p.actual.toFixed(2), pred: p.predicted.toFixed(2) }))}</title></circle>`
-        )
+        .map((p) => {
+          const tipText = t("train.parity_tip", { actual: p.actual.toFixed(2), pred: p.predicted.toFixed(2) });
+          return `<circle cx="${mx(p.actual).toFixed(1)}" cy="${my(p.predicted).toFixed(1)}" r="4.5" class="chart-dot soft" data-tip="${escapeHtml(tipText)}"><title>${escapeHtml(tipText)}</title></circle>`;
+        })
         .join("");
 
       wrap.innerHTML = `
@@ -1051,7 +1576,18 @@
           <text x="14" y="${h / 2}" text-anchor="middle" transform="rotate(-90 14 ${h / 2})" font-size="11" class="chart-label">${escapeHtml(t("train.parity_y"))}</text>
           ${dots}
         </svg>`;
+
+      const svg = wrap.querySelector("svg");
+      setChartSemantics(svg, t("train.parity_aria"));
+      bindAccessibleChart(svg, svg.querySelectorAll("circle"), {
+        getLabel: (c) => c.dataset.tip,
+        onActivate: (c) => {
+          if (parityInfo) parityInfo.textContent = c.dataset.tip;
+        },
+      });
     } else {
+      const parityInfo = $("parity-hover-info");
+      if (parityInfo) parityInfo.classList.add("hidden");
       wrap.innerHTML = `<div class="muted-text">${escapeHtml(t("train.clf_done"))}</div>`;
     }
   }
@@ -1116,9 +1652,31 @@
     }
   });
 
+  attachSmilesFileImport({
+    fileInputId: "pred-file-input",
+    mapperId: "pred-csv-mapper",
+    infoId: "pred-file-status",
+    smilesColId: "pred-csv-smiles-col",
+    nameColId: "pred-csv-name-col",
+    textareaId: "pred-smiles-input",
+    infoKey: "predict.file_loaded",
+    alwaysShowMapper: false,
+  });
+
   // ---------------------------------------------------------------------------
   // Tab 3: Scaffold Split
   // ---------------------------------------------------------------------------
+
+  const scaffoldImporter = attachSmilesFileImport({
+    fileInputId: "scaffold-file-input",
+    mapperId: "scaffold-csv-mapper",
+    infoId: "scaffold-file-status",
+    smilesColId: "scaffold-csv-smiles-col",
+    nameColId: "scaffold-csv-name-col",
+    textareaId: "scaffold-smiles-input",
+    infoKey: "scaffold.file_loaded",
+    alwaysShowMapper: false,
+  });
 
   function updateScaffoldParamLabel() {
     const isKfold = $("scaf-mode").value === "kfold";
@@ -1128,17 +1686,9 @@
   $("scaf-mode").addEventListener("change", () => {
     const isKfold = $("scaf-mode").value === "kfold";
     updateScaffoldParamLabel();
-    if (isKfold) {
-      $("scaf-param").min = "2";
-      $("scaf-param").max = "20";
-      $("scaf-param").step = "1";
-      $("scaf-param").value = "4";
-    } else {
-      $("scaf-param").min = "0.1";
-      $("scaf-param").max = "0.8";
-      $("scaf-param").step = "0.05";
-      $("scaf-param").value = "0.25";
-    }
+    syncScaffoldParamBounds();
+    $("scaf-param").value = isKfold ? "4" : "0.25";
+    saveWorkbenchState();
   });
 
   $("btn-load-scaffold-preset").addEventListener("click", () => {
@@ -1146,6 +1696,8 @@
     $("scaffold-smiles-input").value = state.presets.scaffold_preset
       .map((x) => `${x.name},${x.smiles}`)
       .join("\n");
+    scaffoldImporter.reset();
+    saveWorkbenchState();
     showToast(t("scaffold.preset_toast"));
   });
 
@@ -1161,7 +1713,7 @@
       .map(
         (s) => `
         <div class="mol-card">
-          <div class="mol-svg-box">${s.svg || `<span class="muted-text">${escapeHtml(t("scaffold.acyclic"))}</span>`}</div>
+          <div class="mol-svg-box">${renderMoleculeSvg(s.svg, t("a11y.scaffold_structure", { name: tx(s.label) }), t("scaffold.acyclic"))}</div>
           <div class="mol-title" title="${escapeHtml(tx(s.label))}">${escapeHtml(tx(s.label))}</div>
           <div class="mol-meta">${escapeHtml(t("scaffold.mol_count", { cnt: s.count }))}</div>
         </div>`
@@ -1448,7 +2000,11 @@
     $("egmof-linker-grid").innerHTML = linkers
       .map((item) => {
         const insp = item.inspection || {};
-        const svgHtml = insp.svg || `<span class="muted-text">${escapeHtml(t("common.cannot_draw"))}</span>`;
+        const svgHtml = renderMoleculeSvg(
+          insp.svg,
+          t("a11y.mol_structure", { name: item.linker_id }),
+          t("common.cannot_draw")
+        );
         const srcBadge = item.is_novel
           ? `<span class="badge badge-info">${escapeHtml(t("egmof.badge_novel"))}</span>`
           : `<span class="badge badge-running">${escapeHtml(t("egmof.badge_known"))}</span>`;
@@ -1831,7 +2387,7 @@
     updateLibraryMeta("cluster");
   }
 
-  async function loadLibraries(selectedStem) {
+  async function loadLibraries(selectedStem, { loadMolecules = true } = {}) {
     let outcome;
     try {
       outcome = await librariesRunner.run(({ signal }) => apiJson("/api/libraries", { signal }));
@@ -1843,7 +2399,9 @@
     if (outcome.stale) return;
     state.libraries = outcome.result.libraries || [];
     renderLibraryDropdowns(selectedStem);
-    await loadLibraryMolecules();
+    if (loadMolecules) {
+      await loadLibraryMolecules();
+    }
   }
 
   function updateLibraryMeta(prefix) {
@@ -1854,10 +2412,45 @@
       : "";
   }
 
+  function updateMoleculePager(data) {
+    const summaryEl = $("search-mol-summary");
+    const prevBtn = $("search-mol-prev");
+    const nextBtn = $("search-mol-next");
+    if (!summaryEl || !prevBtn || !nextBtn) return;
+    if (!data) {
+      summaryEl.textContent = "";
+      prevBtn.disabled = true;
+      nextBtn.disabled = true;
+      return;
+    }
+    const total = Number(data.total ?? data.molecules.length);
+    const filtered = Number(data.filtered_total ?? data.molecules.length);
+    const offset = Number(data.offset ?? 0);
+    const count = data.molecules.length;
+    if (count === 0) {
+      summaryEl.textContent = total > 0 ? t("search.mol_summary_empty", { total }) : "";
+    } else {
+      const start = offset + 1;
+      const end = offset + count;
+      const isFiltered = Boolean(state.molQuery) || filtered !== total;
+      summaryEl.textContent = isFiltered
+        ? t("search.mol_summary_filtered", { start, end, filtered, total })
+        : t("search.mol_summary", { start, end, total });
+    }
+    prevBtn.disabled = offset <= 0;
+    nextBtn.disabled = !data.has_more;
+  }
+
   function renderLibraryMolecules(data) {
     state.lastLibraryMolecules = data;
     const sel = $("search-query-index");
-    const prev = sel.value;
+    const prev = sel.value || (state.selectedQueryIndex !== null ? String(state.selectedQueryIndex) : "");
+    if (!data.molecules.length) {
+      sel.innerHTML = `<option value="" disabled selected>${escapeHtml(t("search.mol_no_match"))}</option>`;
+      sel.value = "";
+      updateMoleculePager(data);
+      return;
+    }
     sel.innerHTML = data.molecules
       .map(
         (m) =>
@@ -1866,27 +2459,54 @@
       .join("");
     if (prev && data.molecules.some((m) => String(m.index) === prev && m.ok)) {
       sel.value = prev;
+      state.selectedQueryIndex = Number(prev);
+    } else {
+      const firstOk = data.molecules.find((m) => m.ok);
+      if (firstOk) {
+        sel.value = String(firstOk.index);
+        state.selectedQueryIndex = firstOk.index;
+      } else {
+        sel.value = "";
+      }
     }
+    updateMoleculePager(data);
   }
 
-  async function loadLibraryMolecules() {
+  async function loadLibraryMolecules({ resetOffset = false } = {}) {
+    if (resetOffset) state.molOffset = 0;
     const stem = $("search-library").value;
     const sel = $("search-query-index");
     if (!stem) {
       libraryMoleculesRunner.abort();
       state.lastLibraryMolecules = null;
       sel.innerHTML = "";
+      updateMoleculePager(null);
       return;
+    }
+    const params = new URLSearchParams({
+      offset: String(state.molOffset),
+      limit: String(state.molLimit),
+    });
+    if (state.molQuery) {
+      params.set("q", state.molQuery);
     }
     try {
       const outcome = await libraryMoleculesRunner.run(({ signal }) =>
-        apiJson(`/api/libraries/${encodeURIComponent(stem)}/molecules`, { signal })
+        apiJson(`/api/libraries/${encodeURIComponent(stem)}/molecules?${params.toString()}`, { signal })
       );
-      if (outcome.stale) return;
-      renderLibraryMolecules(outcome.result);
+      if (outcome.stale || stem !== $("search-library").value) return;
+      const data = outcome.result;
+      if (data.molecules.length === 0 && data.offset > 0 && data.filtered_total > 0) {
+        state.molOffset = 0;
+        await loadLibraryMolecules();
+        return;
+      }
+      state.molOffset = Number(data.offset ?? state.molOffset);
+      renderLibraryMolecules(data);
     } catch (err) {
       if (isAbortError(err)) return;
       sel.innerHTML = `<option value="">${escapeHtml(err.message)}</option>`;
+      updateMoleculePager(null);
     }
   }
 
@@ -1914,6 +2534,35 @@
   $("search-mode-new").addEventListener("click", () => setSearchMode("new"));
   $("search-library").addEventListener("change", () => {
     updateLibraryMeta("search");
+    clearTimeout(state.molFilterTimer);
+    state.molQuery = "";
+    state.molOffset = 0;
+    state.selectedQueryIndex = null;
+    const filterEl = $("search-query-filter");
+    if (filterEl) filterEl.value = "";
+    loadLibraryMolecules({ resetOffset: true });
+  });
+  $("search-query-index").addEventListener("change", () => {
+    const raw = $("search-query-index").value;
+    state.selectedQueryIndex = raw === "" ? null : Number(raw);
+  });
+  $("search-query-filter").addEventListener("input", (e) => {
+    const nextQuery = e.target.value.trim();
+    clearTimeout(state.molFilterTimer);
+    state.molFilterTimer = setTimeout(() => {
+      state.molQuery = nextQuery;
+      state.molOffset = 0;
+      loadLibraryMolecules({ resetOffset: true });
+    }, 200);
+  });
+  $("search-mol-prev").addEventListener("click", () => {
+    if (state.molOffset <= 0) return;
+    state.molOffset = Math.max(0, state.molOffset - state.molLimit);
+    loadLibraryMolecules();
+  });
+  $("search-mol-next").addEventListener("click", () => {
+    if (!state.lastLibraryMolecules || !state.lastLibraryMolecules.has_more) return;
+    state.molOffset = state.molOffset + state.molLimit;
     loadLibraryMolecules();
   });
   $("cluster-library").addEventListener("change", () => updateLibraryMeta("cluster"));
@@ -1927,9 +2576,11 @@
 
   function hitCard(h, opts = {}) {
     const pct = Math.max(0, Math.min(1, Number(h.score))) * 100;
-    const plate = h.svg
-      ? h.svg
-      : `<span class="muted-text">${escapeHtml(h.smiles ? t("search.not_rendered") : t("search.no_struct"))}</span>`;
+    const plate = renderMoleculeSvg(
+      h.svg,
+      t("a11y.mol_structure", { name: h.name }),
+      h.smiles ? t("search.not_rendered") : t("search.no_struct")
+    );
     const bar = opts.hideScore
       ? `<div class="muted-text" style="font-size:12px;">${opts.extra || ""}</div>`
       : `<div class="sim-bar"><div class="track"><div class="fill" style="width:${pct.toFixed(1)}%"></div></div><span class="val">${fmtScore(h.score)}</span></div>`;
@@ -1947,7 +2598,7 @@
     state.lastSearchResult = res;
     $("search-results").classList.remove("hidden");
     $("search-query-strip").innerHTML = `
-      <div class="paper-plate">${res.query_svg || ""}</div>
+      <div class="paper-plate">${renderMoleculeSvg(res.query_svg, t("a11y.mol_structure", { name: res.query_label }), "")}</div>
       <div>
         <div class="eyebrow">${escapeHtml(res.query_is_new ? t("search.query_new_tag") : t("search.query_lib_tag"))}</div>
         <div class="q-title">${escapeHtml(res.query_label)}</div>
@@ -1986,7 +2637,12 @@
       }
       payload.query_smiles = smi;
     } else {
-      payload.query_index = Number($("search-query-index").value);
+      const rawIdx = $("search-query-index").value;
+      if (rawIdx === "" || !Number.isFinite(Number(rawIdx))) {
+        showToast(t("search.toast_no_mol"), "error");
+        return;
+      }
+      payload.query_index = Number(rawIdx);
     }
     if (payload.min_score < 0) payload.min_score = -1;
 
@@ -2038,24 +2694,66 @@
 
   const tip = document.createElement("div");
   tip.className = "chart-tip hidden";
+  tip.setAttribute("role", "tooltip");
   document.body.appendChild(tip);
 
-  function showTip(evt, htmlText) {
+  let tipHideTimer = null;
+
+  function cancelHideTip() {
+    if (tipHideTimer) {
+      clearTimeout(tipHideTimer);
+      tipHideTimer = null;
+    }
+  }
+
+  function showTip(anchorOrEvt, htmlText) {
+    cancelHideTip();
     tip.innerHTML = htmlText;
     tip.classList.remove("hidden");
     const pad = 14;
     const rect = tip.getBoundingClientRect();
-    let x = evt.clientX + pad;
-    let y = evt.clientY + pad;
-    if (x + rect.width > window.innerWidth - 8) x = evt.clientX - rect.width - pad;
-    if (y + rect.height > window.innerHeight - 8) y = evt.clientY - rect.height - pad;
+    let baseX;
+    let baseY;
+    if (anchorOrEvt && typeof anchorOrEvt.clientX === "number" && typeof anchorOrEvt.clientY === "number") {
+      baseX = anchorOrEvt.clientX;
+      baseY = anchorOrEvt.clientY;
+    } else if (anchorOrEvt && typeof anchorOrEvt.getBoundingClientRect === "function") {
+      const targetRect = anchorOrEvt.getBoundingClientRect();
+      baseX = targetRect.left + targetRect.width / 2;
+      baseY = targetRect.top + targetRect.height / 2;
+    } else {
+      baseX = pad;
+      baseY = pad;
+    }
+    let x = baseX + pad;
+    let y = baseY + pad;
+    if (x + rect.width > window.innerWidth - 8) x = baseX - rect.width - pad;
+    if (y + rect.height > window.innerHeight - 8) y = baseY - rect.height - pad;
+    x = Math.max(8, x);
+    y = Math.max(8, y);
     tip.style.left = `${x}px`;
     tip.style.top = `${y}px`;
   }
 
-  function hideTip() {
-    tip.classList.add("hidden");
+  function hideTip(immediate = false) {
+    cancelHideTip();
+    if (immediate) {
+      tip.classList.add("hidden");
+      return;
+    }
+    tipHideTimer = setTimeout(() => {
+      tip.classList.add("hidden");
+      tipHideTimer = null;
+    }, 120);
   }
+
+  tip.addEventListener("mouseenter", cancelHideTip);
+  tip.addEventListener("mouseleave", () => hideTip(false));
+  document.addEventListener("keydown", (evt) => {
+    if (evt.key === "Escape" && !tip.classList.contains("hidden")) {
+      hideTip(true);
+    }
+  });
 
   function clusterName(id) {
     return id < CAT_SLOTS
@@ -2092,7 +2790,7 @@
       .join("");
 
     wrap.innerHTML = `
-      <svg class="scatter-svg" width="100%" viewBox="0 0 ${w} ${h}" role="img" aria-label="${escapeHtml(t("cluster.scatter_aria"))}">
+      <svg class="scatter-svg" width="100%" viewBox="0 0 ${w} ${h}">
         <rect x="${pad}" y="${pad / 2}" width="${w - pad * 2}" height="${h - pad * 1.5}" rx="10" class="chart-frame"></rect>
         <text x="${w / 2}" y="${h - 8}" text-anchor="middle" font-size="11" class="chart-label">PC1 (${r0}%)</text>
         <text x="12" y="${h / 2}" text-anchor="middle" transform="rotate(-90 12 ${h / 2})" font-size="11" class="chart-label">PC2 (${r1}%)</text>
@@ -2100,14 +2798,22 @@
       </svg>`;
 
     const svg = wrap.querySelector("svg");
-    svg.querySelectorAll("circle").forEach((c) => {
-      // Hit target larger than the mark.
-      c.addEventListener("mousemove", (e) => {
+    setChartSemantics(svg, t("cluster.scatter_aria"));
+    const activateClusterMark = (c, evt) => {
+      const p = pts[Number(c.dataset.i)];
+      const anchor = evt && typeof evt.clientX === "number" ? evt : c;
+      showTip(anchor, `<b>${escapeHtml(p.name)}</b><br><small>${escapeHtml(clusterName(p.c))}</small>`);
+      $("cluster-hover-info").textContent = `${p.name} · ${clusterName(p.c)}`;
+    };
+    bindAccessibleChart(svg, svg.querySelectorAll("circle"), {
+      getLabel: (c) => {
         const p = pts[Number(c.dataset.i)];
-        showTip(e, `<b>${escapeHtml(p.name)}</b><br><small>${escapeHtml(clusterName(p.c))}</small>`);
-        $("cluster-hover-info").textContent = `${p.name} · ${clusterName(p.c)}`;
-      });
-      c.addEventListener("mouseleave", hideTip);
+        return `${p.name} · ${clusterName(p.c)}`;
+      },
+      onActivate: (c, _idx, evt) => activateClusterMark(c, evt),
+      onMouseMove: (c, _idx, evt) => activateClusterMark(c, evt),
+      onDeactivate: () => hideTip(false),
+      onEscape: () => hideTip(true),
     });
 
     // Legend: one entry per non-empty cluster, in cluster-id order (colour follows the entity).
@@ -2160,7 +2866,7 @@
         const rep = c.representative;
         return `
           <div class="cluster-row" data-c="${c.id}">
-            <div class="paper-plate">${rep?.svg || ""}</div>
+            <div class="paper-plate">${renderMoleculeSvg(rep?.svg, t("a11y.mol_structure", { name: rep?.name || clusterName(c.id) }), "")}</div>
             <div style="min-width:0;">
               <div class="c-head"><span class="swatch" style="background:${catVar(c.id)}"></span>${escapeHtml(clusterName(c.id))}<span class="muted-text" style="font-weight:400;">${escapeHtml(t("cluster.row_size", { size: c.size, pct: (c.share * 100).toFixed(1) }))}</span></div>
               <div class="c-sub" title="${escapeHtml(rep?.smiles || "")}">${escapeHtml(t("cluster.row_rep", { name: rep?.name || "-", sim: fmtScore(c.mean_similarity) }))}</div>
@@ -2442,7 +3148,7 @@
 
   // Lazy-load data the first time (and every time) a new tab is opened.
   $("tab-btn-search").addEventListener("click", () => loadLibraries());
-  $("tab-btn-cluster").addEventListener("click", () => loadLibraries());
+  $("tab-btn-cluster").addEventListener("click", () => loadLibraries(undefined, { loadMolecules: false }));
   $("tab-btn-history").addEventListener("click", () => {
     refreshQueue();
     loadHistory();
@@ -2471,7 +3177,135 @@
     }
   }
 
+  // ---------------------------------------------------------------------------
+  // Keyboard Shortcuts & Help Popover
+  // ---------------------------------------------------------------------------
+
+  const WORKFLOW_TAB_IDS = [
+    "tab-btn-encode",
+    "tab-btn-search",
+    "tab-btn-cluster",
+    "tab-btn-train",
+    "tab-btn-scaffold",
+  ];
+
+  function setShortcutPopoverOpen(open) {
+    const pop = $("shortcut-popover");
+    const btn = $("btn-shortcuts-help");
+    if (!pop || !btn) return;
+    pop.classList.toggle("hidden", !open);
+    btn.setAttribute("aria-expanded", open ? "true" : "false");
+  }
+
+  function isTextInputTarget(el) {
+    if (!el) return false;
+    const tag = el.tagName;
+    return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || Boolean(el.isContentEditable);
+  }
+
+  function getActivePrimaryRunButton() {
+    const panel = document.querySelector(".tab-panel.active");
+    if (!panel) return null;
+    switch (panel.id) {
+      case "panel-encode":
+        return $("btn-run-encode");
+      case "panel-search":
+        return $("btn-run-search");
+      case "panel-cluster":
+        return $("btn-run-cluster");
+      case "panel-train": {
+        const predCard = $("card-predict");
+        if (predCard && document.activeElement && predCard.contains(document.activeElement)) {
+          return $("btn-run-predict");
+        }
+        return $("btn-run-train");
+      }
+      case "panel-scaffold":
+        return $("btn-run-scaffold");
+      case "panel-egmof":
+        return $("btn-run-egmof-gen");
+      default:
+        return null;
+    }
+  }
+
+  $("btn-shortcuts-help")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const pop = $("shortcut-popover");
+    if (!pop) return;
+    setShortcutPopoverOpen(pop.classList.contains("hidden"));
+  });
+
+  $("btn-close-shortcuts")?.addEventListener("click", () => {
+    setShortcutPopoverOpen(false);
+    $("btn-shortcuts-help")?.focus();
+  });
+
+  document.addEventListener("click", (e) => {
+    const pop = $("shortcut-popover");
+    const btn = $("btn-shortcuts-help");
+    if (!pop || pop.classList.contains("hidden")) return;
+    if (!pop.contains(e.target) && (!btn || !btn.contains(e.target))) {
+      setShortcutPopoverOpen(false);
+    }
+  });
+
+  document.addEventListener("keydown", (e) => {
+    // Ctrl+Enter / Cmd+Enter triggers the active panel's primary run action (even inside inputs)
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key === "Enter") {
+      const targetBtn = getActivePrimaryRunButton();
+      if (targetBtn && !targetBtn.disabled) {
+        e.preventDefault();
+        targetBtn.click();
+      }
+      return;
+    }
+
+    // Escape closes the shortcut popover if open
+    if (e.key === "Escape") {
+      const pop = $("shortcut-popover");
+      if (pop && !pop.classList.contains("hidden")) {
+        e.preventDefault();
+        setShortcutPopoverOpen(false);
+        $("btn-shortcuts-help")?.focus();
+      }
+      return;
+    }
+
+    // Ignore remaining shortcuts while focused inside form controls
+    if (isTextInputTarget(e.target)) return;
+
+    // Alt+1 through Alt+5 switches workflow tabs
+    if (e.altKey && !e.ctrlKey && !e.metaKey) {
+      let idx = -1;
+      if (/^[1-5]$/.test(e.key)) {
+        idx = Number(e.key) - 1;
+      } else if (/^Digit[1-5]$/.test(e.code)) {
+        idx = Number(e.code.slice(5)) - 1;
+      }
+      if (idx >= 0 && idx < WORKFLOW_TAB_IDS.length) {
+        e.preventDefault();
+        const tabId = WORKFLOW_TAB_IDS[idx];
+        activateTab(tabId);
+        if (tabId === "tab-btn-search" || tabId === "tab-btn-cluster") {
+          loadLibraries();
+        }
+        return;
+      }
+    }
+
+    // ? toggles the shortcut help popover
+    if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key === "?") {
+      const pop = $("shortcut-popover");
+      if (pop) {
+        e.preventDefault();
+        setShortcutPopoverOpen(pop.classList.contains("hidden"));
+      }
+    }
+  });
+
   function rerenderOnLangChange() {
+    updateSessionStatusIndicator();
     if (state.lastSystem && state.lastSystemOk) {
       renderSystemTelemetry(state.lastSystem);
       renderSystemTab(state.lastSystem);
@@ -2479,14 +3313,7 @@
     } else if (state.lastSystemOk === false) {
       $("pill-vram").textContent = t("gpu.disconnected");
     }
-    if (state.lastEncodeCsvInfo) {
-      $("encode-csv-info").textContent = t("encode.csv_loaded", {
-        name: state.lastEncodeCsvInfo.fileName,
-        rows: state.lastEncodeCsvInfo.rowCount,
-      });
-      const autoOpt = $("encode-csv-name-col")?.querySelector('option[value=""]');
-      if (autoOpt) autoOpt.textContent = t("encode.auto_number");
-    }
+    state.smilesImporters.forEach((imp) => imp.rerender());
     if (state.lastInspect) {
       renderInspectResult(state.lastInspect);
     } else {
@@ -2497,14 +3324,7 @@
       renderEncodeResults(state.lastEncodeResult);
     }
     if (state.lastTrainDatasetInfo) {
-      const info = state.lastTrainDatasetInfo;
-      if (info.mode === "esol") {
-        $("train-dataset-status").textContent = t("train.esol_loaded", { n: info.count });
-      } else if (info.mode === "csv_loaded") {
-        $("train-dataset-status").textContent = t("train.csv_loaded", { name: info.fileName, rows: info.rowCount });
-      } else if (info.mode === "ready") {
-        $("train-dataset-status").textContent = t("train.data_ready", { n: info.count, sCol: info.sCol, tCol: info.tCol });
-      }
+      renderTrainDatasetStatus();
     }
     if (state.lastTrainResult) renderTrainResults(state.lastTrainResult);
     if (state.lastPredictResult) renderPredictResults(state.lastPredictResult);
@@ -2539,6 +3359,8 @@
   // ---------------------------------------------------------------------------
 
   async function init() {
+    restoreWorkbenchState();
+    wirePersistenceListeners();
     try {
       state.presets = await apiJson("/api/presets");
     } catch {
@@ -2546,6 +3368,9 @@
     }
     updateScaffoldParamLabel();
     updateSearchMinScoreVal();
+    if ($("encode-smiles-input")?.value.trim()) {
+      runInspect();
+    }
     await refreshSystem(false);
     await refreshEgmofStatus({ silent: true });
     state.systemTimer = setInterval(() => refreshSystem(false, { background: true }), 5000);
