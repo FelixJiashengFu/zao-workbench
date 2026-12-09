@@ -164,17 +164,23 @@ body {
     linear-gradient(180deg, var(--sky-1) 0%, var(--sky-0) 70%);
 }
 
-/* Two drifting star layers, generated from radial dots (no images). */
+/* Two static star layers for dark mode, generated from radial dots (no images). */
 .sky::before,
 .sky::after {
+  display: none;
+}
+
+:root[data-theme="dark"] .sky::before,
+:root[data-theme="dark"] .sky::after {
   content: "";
+  display: block;
   position: absolute;
-  inset: -50%;
+  inset: 0;
   background-repeat: repeat;
   opacity: 0.9;
 }
 
-.sky::before {
+:root[data-theme="dark"] .sky::before {
   background-image:
     radial-gradient(1px 1px at 20px 30px, var(--star), transparent 60%),
     radial-gradient(1px 1px at 140px 80px, var(--star), transparent 60%),
@@ -183,10 +189,9 @@ body {
     radial-gradient(1px 1px at 90px 260px, var(--star), transparent 60%),
     radial-gradient(1.2px 1.2px at 400px 300px, var(--star), transparent 60%);
   background-size: 420px 340px;
-  animation: drift 240s linear infinite;
 }
 
-.sky::after {
+:root[data-theme="dark"] .sky::after {
   background-image:
     radial-gradient(1px 1px at 60px 120px, var(--star), transparent 60%),
     radial-gradient(1.6px 1.6px at 210px 20px, var(--star), transparent 60%),
@@ -194,12 +199,6 @@ body {
     radial-gradient(1px 1px at 520px 140px, var(--star), transparent 60%);
   background-size: 600px 420px;
   opacity: 0.55;
-  animation: drift 420s linear infinite reverse;
-}
-
-@keyframes drift {
-  from { transform: translate3d(0, 0, 0); }
-  to { transform: translate3d(-420px, -340px, 0); }
 }
 
 .app-shell {
@@ -505,16 +504,20 @@ html[data-lang="en"] .lang-toggle [data-opt="en"] {
   position: absolute;
   top: 0;
   bottom: 0;
+  left: 0;
   width: 34%;
   border-radius: 3px;
   background: var(--accent-grad);
   box-shadow: 0 0 12px var(--accent);
+}
+
+.queue-progress.active::after {
   animation: indeterminate 1.8s cubic-bezier(0.45, 0, 0.25, 1) infinite;
 }
 
 @keyframes indeterminate {
-  from { left: -34%; }
-  to { left: 100%; }
+  from { transform: translateX(-100%); }
+  to { transform: translateX(295%); }
 }
 
 /* -------------------------------------------------------------------------
@@ -1621,9 +1624,7 @@ input[type="range"].slider::-moz-range-thumb {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sky::before,
-  .sky::after,
-  .queue-progress::after,
+  .queue-progress.active::after,
   .queue-pill.busy .q-dot {
     animation: none;
   }
@@ -1636,7 +1637,184 @@ input[type="range"].slider::-moz-range-thumb {
 
 @media print {
   .sky,
-  .queue-progress {
+  .queue-progress,
+  .shortcut-popover {
     display: none;
   }
 }
+
+/* -------------------------------------------------------------------------
+   Shortcuts, kbd hints, auto-detect badge & session status
+   ------------------------------------------------------------------------- */
+.topbar {
+  position: relative;
+}
+
+.shortcut-help-btn {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.shortcut-help-btn[aria-expanded="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.shortcut-popover {
+  position: absolute;
+  top: calc(100% - 2px);
+  right: 18px;
+  z-index: 60;
+  width: min(330px, calc(100vw - 36px));
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: var(--glass-strong);
+  box-shadow: inset 0 1px 0 var(--glass-edge), var(--glass-shadow-lg);
+}
+
+.shortcut-popover-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--glass-border);
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.shortcut-close-btn {
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.shortcut-close-btn:hover {
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+}
+
+.shortcut-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.shortcut-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.shortcut-keys {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.shortcut-keys kbd {
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+.kbd-hint {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  margin-left: 2px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.18);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  line-height: 1.4;
+  color: inherit;
+}
+
+.field-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.csv-mapper-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.task-autodetect-hint {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--success-soft);
+  color: var(--success);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.status-warn {
+  color: var(--warn);
+  font-weight: 500;
+}
+
+.session-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.session-status svg {
+  color: var(--success);
+  flex-shrink: 0;
+}
+
+.session-status.unavailable svg {
+  color: var(--warn);
+}
+
+.shortcut-help-btn:focus-visible,
+.shortcut-close-btn:focus-visible,
+.file-label:focus-within {
+  outline: none;
+  box-shadow: var(--ring);
+}
+
