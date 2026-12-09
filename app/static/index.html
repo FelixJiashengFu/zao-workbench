@@ -185,6 +185,23 @@
             <label for="encode-smiles-input" class="field-label" data-i18n-html="encode.smiles_label_html">SMILES 列表（每行一个，支持 <code>名称,SMILES</code> 或 <code>SMILES 名称</code>）</label>
             <textarea id="encode-smiles-input" class="code-textarea" rows="6" placeholder="例如：&#10;Aspirin,CC(=O)Oc1ccccc1C(=O)O&#10;Caffeine,Cn1cnc2c1c(=O)n(C)c(=O)n2C" data-i18n-placeholder="encode.smiles_placeholder"></textarea>
 
+            <div id="encode-rec-card" class="rec-card hidden" role="region" aria-live="polite">
+              <div class="rec-header">
+                <div class="rec-title-wrap">
+                  <svg class="rec-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/>
+                    <path d="M19 16l.9 2.1L22 19l-2.1.9L19 22l-.9-2.1L16 19l2.1-.9L19 16z"/>
+                  </svg>
+                  <span class="rec-title" id="encode-rec-title" data-i18n="rec.title">智能推荐</span>
+                </div>
+                <div class="rec-actions">
+                  <button type="button" class="btn btn-primary btn-sm" id="btn-apply-encode-rec" data-i18n="rec.apply">应用推荐</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btn-dismiss-encode-rec" data-i18n="rec.dismiss">忽略</button>
+                </div>
+              </div>
+              <ul class="rec-bullets" id="encode-rec-bullets"></ul>
+            </div>
+
             <div class="param-grid">
               <div class="param-field">
                 <label for="enc-conformers" data-i18n="encode.param_conformers">构象数 (num_conformers)</label>
@@ -309,6 +326,23 @@
                 <button type="button" class="btn btn-primary btn-sm" id="btn-apply-train-csv" data-i18n="train.confirm_cols">确认列</button>
               </div>
 
+              <div id="train-rec-card" class="rec-card hidden" role="region" aria-live="polite">
+                <div class="rec-header">
+                  <div class="rec-title-wrap">
+                    <svg class="rec-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/>
+                      <path d="M19 16l.9 2.1L22 19l-2.1.9L19 22l-.9-2.1L16 19l2.1-.9L19 16z"/>
+                    </svg>
+                    <span class="rec-title" id="train-rec-title" data-i18n="rec.title">智能推荐</span>
+                  </div>
+                  <div class="rec-actions">
+                    <button type="button" class="btn btn-primary btn-sm" id="btn-apply-train-rec" data-i18n="rec.apply">应用推荐</button>
+                    <button type="button" class="btn btn-secondary btn-sm" id="btn-dismiss-train-rec" data-i18n="rec.dismiss">忽略</button>
+                  </div>
+                </div>
+                <ul class="rec-bullets" id="train-rec-bullets"></ul>
+              </div>
+
               <div class="param-grid param-grid-2">
                 <div class="param-field">
                   <label for="tr-model-name" data-i18n="train.model_name">模型保存名称</label>
@@ -319,6 +353,17 @@
                   <select id="tr-task-type" class="input-select">
                     <option value="regression" data-i18n="train.task_reg">回归 (ZAORegressor)</option>
                     <option value="classification" data-i18n="train.task_clf">分类 (ZAOClassifier)</option>
+                  </select>
+                </div>
+                <div class="param-field span-2">
+                  <label for="tr-scoring" data-i18n="train.scoring">评估指标 (scoring)</label>
+                  <select id="tr-scoring" class="input-select">
+                    <option value="auto" data-i18n="train.scoring_auto">自动默认 (Auto)</option>
+                    <option value="roc_auc" data-i18n="train.scoring_roc_auc">ROC-AUC (roc_auc)</option>
+                    <option value="average_precision" data-i18n="train.scoring_pr_auc">Average Precision · PR-AUC (average_precision)</option>
+                    <option value="f1_macro" data-i18n="train.scoring_f1_macro">F1 Macro (f1_macro)</option>
+                    <option value="r2" data-i18n="train.scoring_r2">R² (r2)</option>
+                    <option value="neg_root_mean_squared_error" data-i18n="train.scoring_rmse">RMSE (neg_root_mean_squared_error)</option>
                   </select>
                 </div>
                 <div class="param-field">
@@ -783,6 +828,23 @@
           </div>
 
           <div class="card">
+            <div id="cluster-rec-card" class="rec-card hidden" role="region" aria-live="polite">
+              <div class="rec-header">
+                <div class="rec-title-wrap">
+                  <svg class="rec-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/>
+                    <path d="M19 16l.9 2.1L22 19l-2.1.9L19 22l-.9-2.1L16 19l2.1-.9L19 16z"/>
+                  </svg>
+                  <span class="rec-title" id="cluster-rec-title" data-i18n="rec.title">智能推荐</span>
+                </div>
+                <div class="rec-actions">
+                  <button type="button" class="btn btn-primary btn-sm" id="btn-apply-cluster-rec" data-i18n="rec.apply">应用推荐</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btn-dismiss-cluster-rec" data-i18n="rec.dismiss">忽略</button>
+                </div>
+              </div>
+              <ul class="rec-bullets" id="cluster-rec-bullets"></ul>
+            </div>
+
             <div class="control-grid">
               <div class="control-stack span-2">
                 <label for="cluster-library" data-i18n="search.lib_label">表征库</label>
