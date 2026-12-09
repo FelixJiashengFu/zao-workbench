@@ -1913,9 +1913,12 @@ def get_queue():
 @app.get("/api/history")
 def get_history(limit: int = 50, kind: str | None = None, status: str | None = None):
     limit = max(1, min(int(limit), 300))
+    records, summary = job_history.list_records_with_stats(
+        JOBS_DIR, limit=limit, kind=kind, status=status
+    )
     return {
-        "records": job_history.list_records(JOBS_DIR, limit=limit, kind=kind, status=status),
-        "stats": job_history.stats(JOBS_DIR),
+        "records": records,
+        "stats": summary,
     }
 
 
