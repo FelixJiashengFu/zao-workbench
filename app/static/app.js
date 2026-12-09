@@ -36,6 +36,7 @@
     lastClusterStatus: null,
     lastClusterResult: null,
     lastQueue: null,
+    lastQueueNowKey: "idle",
     lastHistory: null,
     storageAvailable: true,
     savedPredModel: null,
@@ -85,6 +86,90 @@
   const t = (key, vars) => (window.ZAO_I18N ? window.ZAO_I18N.t(key, vars) : key);
   const tx = (str) => (window.ZAO_I18N ? window.ZAO_I18N.translateBackendText(str) : str);
 
+  const announceFrames = new WeakMap();
+  const savedAriaLive = new WeakMap();
+  let muteRestoreFrame = null;
+  let muteActiveCount = 0;
+
+  function scheduleFrame(cb) {
+    if (typeof requestAnimationFrame === "function") {
+      return requestAnimationFrame(cb);
+    }
+    return setTimeout(cb, 0);
+  }
+
+  function cancelFrame(id) {
+    if (typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(id);
+    } else {
+      clearTimeout(id);
+    }
+  }
+
+  function announceTo(el, msg) {
+    if (!el) return;
+    const text = msg == null ? "" : String(msg).trim();
+    if (!text) return;
+    const prevFrame = announceFrames.get(el);
+    if (prevFrame) cancelFrame(prevFrame);
+    el.textContent = "";
+    const id = scheduleFrame(() => {
+      announceFrames.delete(el);
+      el.textContent = text;
+    });
+    announceFrames.set(el, id);
+  }
+
+  function collectInlineLiveRegions() {
+    return Array.from(
+      document.querySelectorAll('[aria-live]:not(#a11y-status-announcer):not(#a11y-alert-announcer)')
+    );
+  }
+
+  function muteDuring(fn) {
+    const regions = collectInlineLiveRegions();
+    regions.forEach((el) => {
+      if (!savedAriaLive.has(el)) {
+        savedAriaLive.set(el, el.getAttribute("aria-live"));
+      }
+      el.setAttribute("aria-live", "off");
+    });
+    if (muteRestoreFrame) {
+      cancelFrame(muteRestoreFrame);
+      muteRestoreFrame = null;
+    }
+    muteActiveCount += 1;
+    try {
+      return fn();
+    } finally {
+      muteActiveCount -= 1;
+      if (muteActiveCount === 0) {
+        muteRestoreFrame = scheduleFrame(() => {
+          muteRestoreFrame = null;
+          collectInlineLiveRegions().forEach((el) => {
+            if (savedAriaLive.has(el)) {
+              const orig = savedAriaLive.get(el);
+              if (orig !== null) el.setAttribute("aria-live", orig);
+              else el.removeAttribute("aria-live");
+              savedAriaLive.delete(el);
+            }
+          });
+        });
+      }
+    }
+  }
+
+  const ZAO_ANNOUNCE = {
+    status(msg) {
+      announceTo($("a11y-status-announcer"), msg);
+    },
+    alert(msg) {
+      announceTo($("a11y-alert-announcer"), msg);
+    },
+    muteDuring,
+  };
+  window.ZAO_ANNOUNCE = ZAO_ANNOUNCE;
+
   function showToast(msg, type = "success") {
     const el = $("global-toast");
     el.textContent = msg;
@@ -92,6 +177,11 @@
     el.classList.remove("hidden");
     clearTimeout(el._hideTimer);
     el._hideTimer = setTimeout(() => el.classList.add("hidden"), 5000);
+    if (type === "error") {
+      ZAO_ANNOUNCE.alert(msg);
+    } else {
+      ZAO_ANNOUNCE.status(msg);
+    }
   }
 
   function escapeHtml(s) {
@@ -531,8 +621,13 @@
       renderSystemTab(data);
       renderModelsDropdown(data.models || []);
     } catch (err) {
+      const wasDisconnected = state.lastSystemOk === false;
       state.lastSystemOk = false;
-      $("pill-vram").textContent = t("gpu.disconnected");
+      const msg = t("gpu.disconnected");
+      $("pill-vram").textContent = msg;
+      if (!wasDisconnected) {
+        ZAO_ANNOUNCE.alert(msg);
+      }
     }
   }
 
@@ -1504,6 +1599,7 @@
         }),
       });
       renderScaffoldResults(res);
+      showToast(t("scaffold.toast_done", { total: res.total_molecules, unique: res.unique_scaffolds }));
       refreshSystem();
     } catch (err) {
       showToast(err.message, "error");
@@ -2352,6 +2448,7 @@
           $("search-status-badge").className = "badge badge-ok";
           $("search-status-badge").textContent = t("common.complete");
           renderSearchResults(res);
+          showToast(t("search.toast_done", { returned: res.returned }));
           refreshQueue();
         },
         (msg) => {
@@ -2611,6 +2708,7 @@
           $("cluster-status-badge").className = "badge badge-ok";
           $("cluster-status-badge").textContent = t("common.complete");
           renderClusterResults(res);
+          showToast(t("cluster.toast_done", { k: res.clusters.length, picked: res.n_picked }));
         },
         (msg) => {
           btn.disabled = false;
@@ -2652,7 +2750,7 @@
     return m < 60 ? `${m}m ${s}s` : `${Math.floor(m / 60)}h ${m % 60}m`;
   }
 
-  function renderQueue(snap) {
+  function renderQueue(snap, options = {}) {
     state.lastQueue = snap;
     const busy = Boolean(snap.running);
     const waiting = snap.queued.length;
@@ -2668,12 +2766,25 @@
     $("queue-meta").textContent = busy ? t("history.queue_busy", { waiting }) : t("history.idle");
     const now = $("queue-now");
     now.classList.toggle("busy", busy);
-    now.innerHTML = busy
-      ? `<span class="eyebrow">${escapeHtml(t("history.now_running"))} · ${escapeHtml(kindLabel(snap.running.kind))}</span>
-         <span class="qn-title">${escapeHtml(tx(snap.running.label))}</span>
-         <span class="qn-time">${fmtDuration(snap.running.running_sec)}</span>
-         <span class="muted-text">${escapeHtml(t("history.job_id", { id: snap.running.job_id }))}</span>`
-      : `<span class="eyebrow">${escapeHtml(t("history.now_running"))}</span><span class="qn-title">${escapeHtml(t("history.idle"))}</span><span class="muted-text">${escapeHtml(t("history.now_idle_hint"))}</span>`;
+    const nextNowKey = busy ? `job:${snap.running.job_id}` : "idle";
+    const statusEl = $("queue-now-status");
+    const timeEl = $("queue-now-time");
+    const metaEl = $("queue-now-meta");
+    if (statusEl && (nextNowKey !== state.lastQueueNowKey || options.forceStatusUpdate)) {
+      state.lastQueueNowKey = nextNowKey;
+      statusEl.innerHTML = busy
+        ? `<span class="eyebrow">${escapeHtml(t("history.now_running"))} · ${escapeHtml(kindLabel(snap.running.kind))}</span>
+           <span class="qn-title">${escapeHtml(tx(snap.running.label))}</span>`
+        : `<span class="eyebrow">${escapeHtml(t("history.now_running"))}</span>
+           <span class="qn-title">${escapeHtml(t("history.idle"))}</span>`;
+    }
+    if (timeEl) {
+      timeEl.textContent = busy ? fmtDuration(snap.running.running_sec) : "";
+      timeEl.classList.toggle("hidden", !busy);
+    }
+    if (metaEl) {
+      metaEl.textContent = busy ? t("history.job_id", { id: snap.running.job_id }) : t("history.now_idle_hint");
+    }
     $("queue-list").innerHTML = waiting
       ? snap.queued
           .map(
@@ -2969,45 +3080,47 @@
   });
 
   function rerenderOnLangChange() {
-    updateSessionStatusIndicator();
-    if (state.lastSystem && state.lastSystemOk) {
-      renderSystemTelemetry(state.lastSystem);
-      renderSystemTab(state.lastSystem);
-      renderModelsDropdown(state.lastSystem.models || []);
-    } else if (state.lastSystemOk === false) {
-      $("pill-vram").textContent = t("gpu.disconnected");
-    }
-    state.smilesImporters.forEach((imp) => imp.rerender());
-    if (state.lastInspect) {
-      renderInspectResult(state.lastInspect);
-    } else {
-      $("inspect-summary").textContent = t("encode.inspect_waiting");
-      $("inspect-grid").innerHTML = `<div class="empty-state">${escapeHtml(t("encode.inspect_empty"))}</div>`;
-    }
-    if (state.lastEncodeResult) {
-      renderEncodeResults(state.lastEncodeResult);
-    }
-    if (state.lastTrainDatasetInfo) {
-      renderTrainDatasetStatus();
-    }
-    if (state.lastTrainResult) renderTrainResults(state.lastTrainResult);
-    if (state.lastPredictResult) renderPredictResults(state.lastPredictResult);
-    updateScaffoldParamLabel();
-    if (state.lastScaffoldResult) renderScaffoldResults(state.lastScaffoldResult);
-    if (state.egmofStatus) renderEgmofStatus(state.egmofStatus);
-    if (state.egmofExtracted) {
-      renderEgmofExtraction(state.egmofExtracted, state.lastEgmofMetrics, state.egmofMofCsvName);
-    } else if (state.egmofMofs.length) {
-      renderEgmofMofs(state.egmofMofs, state.lastEgmofMetrics, state.egmofMofCsvName);
-    }
-    if (state.libraries) renderLibraryDropdowns();
-    if (state.lastLibraryMolecules) renderLibraryMolecules(state.lastLibraryMolecules);
-    updateSearchMinScoreVal();
-    if (state.lastSearchResult) renderSearchResults(state.lastSearchResult);
-    if (state.lastClusterResult) renderClusterResults(state.lastClusterResult);
-    if (state.lastQueue) renderQueue(state.lastQueue);
-    if (state.lastHistory) renderHistoryData(state.lastHistory);
-    refreshStatusBadgesOnLangChange();
+    muteDuring(() => {
+      updateSessionStatusIndicator();
+      if (state.lastSystem && state.lastSystemOk) {
+        renderSystemTelemetry(state.lastSystem);
+        renderSystemTab(state.lastSystem);
+        renderModelsDropdown(state.lastSystem.models || []);
+      } else if (state.lastSystemOk === false) {
+        $("pill-vram").textContent = t("gpu.disconnected");
+      }
+      state.smilesImporters.forEach((imp) => imp.rerender());
+      if (state.lastInspect) {
+        renderInspectResult(state.lastInspect);
+      } else {
+        $("inspect-summary").textContent = t("encode.inspect_waiting");
+        $("inspect-grid").innerHTML = `<div class="empty-state">${escapeHtml(t("encode.inspect_empty"))}</div>`;
+      }
+      if (state.lastEncodeResult) {
+        renderEncodeResults(state.lastEncodeResult);
+      }
+      if (state.lastTrainDatasetInfo) {
+        renderTrainDatasetStatus();
+      }
+      if (state.lastTrainResult) renderTrainResults(state.lastTrainResult);
+      if (state.lastPredictResult) renderPredictResults(state.lastPredictResult);
+      updateScaffoldParamLabel();
+      if (state.lastScaffoldResult) renderScaffoldResults(state.lastScaffoldResult);
+      if (state.egmofStatus) renderEgmofStatus(state.egmofStatus);
+      if (state.egmofExtracted) {
+        renderEgmofExtraction(state.egmofExtracted, state.lastEgmofMetrics, state.egmofMofCsvName);
+      } else if (state.egmofMofs.length) {
+        renderEgmofMofs(state.egmofMofs, state.lastEgmofMetrics, state.egmofMofCsvName);
+      }
+      if (state.libraries) renderLibraryDropdowns();
+      if (state.lastLibraryMolecules) renderLibraryMolecules(state.lastLibraryMolecules);
+      updateSearchMinScoreVal();
+      if (state.lastSearchResult) renderSearchResults(state.lastSearchResult);
+      if (state.lastClusterResult) renderClusterResults(state.lastClusterResult);
+      if (state.lastQueue) renderQueue(state.lastQueue, { forceStatusUpdate: true });
+      if (state.lastHistory) renderHistoryData(state.lastHistory);
+      refreshStatusBadgesOnLangChange();
+    });
   }
 
   window.addEventListener("zao-lang-change", rerenderOnLangChange);

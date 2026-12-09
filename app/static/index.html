@@ -178,7 +178,9 @@
       <!-- Main Panels -->
       <main class="main-content">
         <!-- Global Banner -->
-        <div id="global-toast" class="toast hidden" role="status" aria-live="polite"></div>
+        <div id="global-toast" class="toast hidden"></div>
+        <div id="a11y-status-announcer" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+        <div id="a11y-alert-announcer" class="sr-only" role="alert" aria-live="assertive" aria-atomic="true"></div>
 
         <!-- TAB 1: Encode & Explore -->
         <section id="panel-encode" class="tab-panel active" role="tabpanel" aria-labelledby="tab-btn-encode">
@@ -254,7 +256,7 @@
           <div class="card">
             <div class="card-header-row">
               <h3 data-i18n="encode.preview_title">分子结构实时校验预览</h3>
-              <span class="muted-text" id="inspect-summary" data-i18n="encode.inspect_waiting">等待输入 SMILES…</span>
+              <span class="muted-text" id="inspect-summary" role="status" aria-live="polite" data-i18n="encode.inspect_waiting">等待输入 SMILES…</span>
             </div>
             <div id="inspect-grid" class="mol-grid">
               <div class="empty-state" data-i18n="encode.inspect_empty">在上方输入 SMILES 或点击「载入示例」，将自动渲染 2D 结构并校验分子量 (100~1000 Da)、原子数 (≤100) 与 MMFF94 力场兼容性。</div>
@@ -265,7 +267,7 @@
           <div id="encode-progress-card" class="card hidden">
             <div class="card-header-row">
               <h3 data-i18n="encode.log_title">编码执行日志</h3>
-              <span class="badge badge-running" id="encode-status-badge">运行中</span>
+              <span class="badge badge-running" id="encode-status-badge" role="status" aria-live="polite">运行中</span>
             </div>
             <pre id="encode-log-box" class="log-box"></pre>
           </div>
@@ -399,7 +401,7 @@
               <div id="train-progress-wrap" class="hidden" style="margin-top: 12px;">
                 <div class="card-header-row">
                   <span class="field-label" data-i18n="train.log_label">训练日志</span>
-                  <span class="badge badge-running" id="train-status-badge">训练中</span>
+                  <span class="badge badge-running" id="train-status-badge" role="status" aria-live="polite">训练中</span>
                 </div>
                 <pre id="train-log-box" class="log-box"></pre>
               </div>
@@ -668,7 +670,7 @@
             <div id="egmof-gen-progress-wrap" class="hidden" style="margin-top: 12px;">
               <div class="card-header-row">
                 <span class="field-label" data-i18n="egmof.gen_log_title">egmof-rs 执行日志</span>
-                <span class="badge badge-running" id="egmof-gen-status-badge">运行中</span>
+                <span class="badge badge-running" id="egmof-gen-status-badge" role="status" aria-live="polite">运行中</span>
               </div>
               <pre id="egmof-gen-log-box" class="log-box"></pre>
             </div>
@@ -853,7 +855,7 @@
           <div id="search-progress-card" class="card hidden">
             <div class="card-header-row">
               <h3 data-i18n="search.log_title">检索日志</h3>
-              <span class="badge badge-running" id="search-status-badge">运行中</span>
+              <span class="badge badge-running" id="search-status-badge" role="status" aria-live="polite">运行中</span>
             </div>
             <pre id="search-log-box" class="log-box"></pre>
           </div>
@@ -863,7 +865,7 @@
               <div class="card-header-row">
                 <h3 data-i18n="search.hits_title">查询与命中</h3>
                 <div class="control-row">
-                  <span class="muted-text" id="search-result-meta"></span>
+                  <span class="muted-text" id="search-result-meta" role="status" aria-live="polite"></span>
                   <a id="dl-search-csv" class="btn btn-secondary btn-sm hidden" download data-i18n="common.download_csv">下载 .csv</a>
                 </div>
               </div>
@@ -916,7 +918,7 @@
           <div id="cluster-progress-card" class="card hidden">
             <div class="card-header-row">
               <h3 data-i18n="cluster.log_title">聚类日志</h3>
-              <span class="badge badge-running" id="cluster-status-badge">运行中</span>
+              <span class="badge badge-running" id="cluster-status-badge" role="status" aria-live="polite">运行中</span>
             </div>
             <pre id="cluster-log-box" class="log-box"></pre>
           </div>
@@ -978,9 +980,12 @@
             </div>
             <div class="queue-board">
               <div class="queue-now" id="queue-now">
-                <span class="eyebrow" data-i18n="history.now_running">Now running</span>
-                <span class="qn-title" data-i18n="history.idle">空闲</span>
-                <span class="muted-text" data-i18n="history.now_idle_hint">提交编码、训练、预测或 EGMOF 任务后会在这里显示</span>
+                <div class="qn-status" id="queue-now-status" role="status" aria-live="polite" aria-atomic="true">
+                  <span class="eyebrow" data-i18n="history.now_running">Now running</span>
+                  <span class="qn-title" data-i18n="history.idle">空闲</span>
+                </div>
+                <span class="qn-time hidden" id="queue-now-time"></span>
+                <span class="muted-text" id="queue-now-meta" data-i18n="history.now_idle_hint">提交编码、训练、预测或 EGMOF 任务后会在这里显示</span>
               </div>
               <div class="queue-list" id="queue-list">
                 <div class="empty-state" data-i18n="history.queue_empty">没有排队中的任务</div>
@@ -1019,7 +1024,7 @@
             </div>
             <div class="theory-search-box">
               <input id="theory-search" type="search" class="input-text" placeholder="搜索：玻尔兹曼 / 余弦 / DDIM / 骨架…" data-i18n-placeholder="theory.search_ph" aria-label="搜索原理章节" data-i18n-aria-label="theory.search_aria" />
-              <span class="muted-text" id="theory-match-count"></span>
+              <span class="muted-text" id="theory-match-count" role="status" aria-live="polite"></span>
             </div>
           </div>
 
