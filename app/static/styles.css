@@ -550,6 +550,13 @@ code {
   margin-top: 12px;
 }
 
+fieldset.checkbox-row {
+  border: 0;
+  margin: 12px 0 0;
+  padding: 0;
+  min-inline-size: 0;
+}
+
 .check-item {
   display: inline-flex;
   align-items: center;

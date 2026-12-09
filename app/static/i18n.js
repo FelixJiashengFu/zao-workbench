@@ -216,6 +216,7 @@
       "train.cv": "骨架折数 (cv)",
       "train.jobs": "CPU 并发 (n_jobs)",
       "train.batch": "ZAO 批大小 (batch_size)",
+      "train.features_legend": "特征选项",
       "train.use_zao": "启用 ZAO 4D 表征",
       "train.search_blocks": "自动优选特征块",
       "train.use_mordred": "启用 Mordred 1,613 维描述符（较慢且吃内存）",
@@ -341,6 +342,7 @@
       "egmof.cancel_cif": "取消组装",
       "egmof.dl_cif_zip": "下载 .cif ZIP",
       "egmof.select_all_title": "全选/取消全选",
+      "egmof.select_mof_aria": "选择 MOF {name}",
       "egmof.col_seq": "MOF 序列",
       "egmof.col_topo": "拓扑",
       "egmof.col_metals": "金属 / 直接边",
@@ -705,6 +707,7 @@
       "train.cv": "Scaffold Folds (cv)",
       "train.jobs": "CPU Workers (n_jobs)",
       "train.batch": "ZAO Batch Size (batch_size)",
+      "train.features_legend": "Feature Options",
       "train.use_zao": "Use ZAO 4D Embeddings",
       "train.search_blocks": "Auto-Select Feature Blocks",
       "train.use_mordred": "Enable Mordred 1,613-D Descriptors (slower, high RAM)",
@@ -830,6 +833,7 @@
       "egmof.cancel_cif": "Cancel Build",
       "egmof.dl_cif_zip": "Download .cif ZIP",
       "egmof.select_all_title": "Select / deselect all",
+      "egmof.select_mof_aria": "Select MOF {name}",
       "egmof.col_seq": "MOF Sequence",
       "egmof.col_topo": "Topology",
       "egmof.col_metals": "Metal / Direct Edges",
@@ -1136,7 +1140,6 @@
     const btn = document.getElementById("btn-lang-toggle");
     if (!btn) return;
     btn.setAttribute("aria-pressed", currentLang === "en" ? "true" : "false");
-    btn.setAttribute("aria-label", t("lang.aria"));
     btn.title = currentLang === "en" ? t("lang.to_zh") : t("lang.to_en");
   }
 

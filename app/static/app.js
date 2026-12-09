@@ -53,6 +53,18 @@
       .replace(/"/g, "&quot;");
   }
 
+  function syncToggleGroupPressed(container, selector, isPressedFn) {
+    if (!container) return;
+    container.querySelectorAll(selector).forEach((el) => {
+      el.setAttribute("aria-pressed", isPressedFn(el) ? "true" : "false");
+    });
+  }
+
+  function setRangeValueText(input, text) {
+    if (!input) return;
+    input.setAttribute("aria-valuetext", text);
+  }
+
   // Theme-aware colour ramp for heatmaps: interpolates --heat-lo → --heat-hi.
   function hexToRgb(hex) {
     const h = String(hex).trim().replace("#", "");
@@ -130,6 +142,7 @@
     state.engine = eng;
     $("eng-btn-windows").classList.toggle("active", eng === "windows");
     $("eng-btn-wsl2").classList.toggle("active", eng === "wsl2");
+    syncToggleGroupPressed(document.querySelector(".engine-switch"), ".engine-btn", (btn) => btn.dataset.engine === eng);
     $("enc-chunk").value = eng === "wsl2" ? "200" : "500";
   }
 
@@ -1107,7 +1120,7 @@
         const wmseTxt = m.wmse === null || m.wmse === undefined ? "-" : Number(m.wmse).toFixed(4);
         const predTxt = m.pred_value === null || m.pred_value === undefined ? "-" : Number(m.pred_value).toFixed(2);
         return `<tr>
-          <td><input type="checkbox" class="egmof-mof-check" data-filename="${escapeHtml(m.filename)}" checked /></td>
+          <td><input type="checkbox" class="egmof-mof-check" data-filename="${escapeHtml(m.filename)}" aria-label="${escapeHtml(t("egmof.select_mof_aria", { name: m.filename }))}" checked /></td>
           <td>${m.index + 1}</td>
           <td class="mono-cell" title="${escapeHtml(m.filename)}">${escapeHtml(m.filename)}</td>
           <td><code>${escapeHtml(m.topology || "-")}</code></td>
@@ -1573,14 +1586,18 @@
     state.searchMode = mode;
     $("search-mode-lib").classList.toggle("active", mode === "library");
     $("search-mode-new").classList.toggle("active", mode === "new");
+    syncToggleGroupPressed($("search-mode-lib").closest(".segmented"), "button", (btn) => btn.dataset.mode === mode);
     $("search-query-lib-wrap").classList.toggle("hidden", mode !== "library");
     $("search-query-new-wrap").classList.toggle("hidden", mode !== "new");
     $("search-exclude-self").closest(".switch-row").classList.toggle("hidden", mode !== "library");
   }
 
   function updateSearchMinScoreVal() {
-    const v = Number($("search-min-score").value);
-    $("search-min-score-val").textContent = v < 0 ? t("search.min_score_any") : `≥ ${v.toFixed(2)}`;
+    const input = $("search-min-score");
+    const v = Number(input.value);
+    const text = v < 0 ? t("search.min_score_any") : `≥ ${v.toFixed(2)}`;
+    $("search-min-score-val").textContent = text;
+    setRangeValueText(input, text);
   }
 
   $("search-mode-lib").addEventListener("click", () => setSearchMode("library"));
@@ -1785,19 +1802,22 @@
     const named = ids.filter((id) => id < CAT_SLOTS);
     const otherIds = ids.filter((id) => id >= CAT_SLOTS);
     let legend = named
-      .map((id) => `<button type="button" data-c="${id}"><span class="swatch" style="background:${catVar(id)}"></span>${escapeHtml(t("cluster.name", { num: id + 1 }))} <small class="muted-text">${sizes[id]}</small></button>`)
+      .map((id) => `<button type="button" data-c="${id}" aria-pressed="false"><span class="swatch" style="background:${catVar(id)}"></span>${escapeHtml(t("cluster.name", { num: id + 1 }))} <small class="muted-text">${sizes[id]}</small></button>`)
       .join("");
     if (otherIds.length) {
       const n = otherIds.reduce((s, id) => s + sizes[id], 0);
-      legend += `<button type="button" data-c="other"><span class="swatch" style="background:var(--cat-other)"></span>${escapeHtml(t("cluster.legend_other", { count: otherIds.length }))} <small class="muted-text">${n}</small></button>`;
+      legend += `<button type="button" data-c="other" aria-pressed="false"><span class="swatch" style="background:var(--cat-other)"></span>${escapeHtml(t("cluster.legend_other", { count: otherIds.length }))} <small class="muted-text">${n}</small></button>`;
     }
-    $("cluster-legend").innerHTML = legend;
+    const legendEl = $("cluster-legend");
+    legendEl.innerHTML = legend;
     let focused = null;
-    $("cluster-legend").querySelectorAll("button").forEach((b) => {
+    syncToggleGroupPressed(legendEl, "button", () => false);
+    legendEl.querySelectorAll("button").forEach((b) => {
       b.addEventListener("click", () => {
         const key = b.dataset.c;
         focused = focused === key ? null : key;
-        $("cluster-legend").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x.dataset.c === focused));
+        legendEl.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x.dataset.c === focused));
+        syncToggleGroupPressed(legendEl, "button", (x) => x.dataset.c === focused);
         svg.classList.toggle("focus", focused !== null);
         svg.querySelectorAll("circle").forEach((c) => {
           const cid = Number(c.dataset.c);
@@ -2030,12 +2050,16 @@
         .filter((k) => st.by_kind[k])
         .map((k) => [k, kindLabel(k), st.by_kind[k]])
     );
-    $("history-kind-chips").innerHTML = kinds
-      .map(([k, label, n]) => `<button type="button" class="chip ${state.historyKind === k ? "active" : ""}" data-kind="${k}">${escapeHtml(label)}<small>${n}</small></button>`)
+    const chipsEl = $("history-kind-chips");
+    chipsEl.innerHTML = kinds
+      .map(([k, label, n]) => `<button type="button" class="chip ${state.historyKind === k ? "active" : ""}" data-kind="${k}" aria-pressed="${state.historyKind === k ? "true" : "false"}">${escapeHtml(label)}<small>${n}</small></button>`)
       .join("");
-    $("history-kind-chips").querySelectorAll(".chip").forEach((b) =>
+    syncToggleGroupPressed(chipsEl, ".chip", (b) => b.dataset.kind === state.historyKind);
+    chipsEl.querySelectorAll(".chip").forEach((b) =>
       b.addEventListener("click", () => {
         state.historyKind = b.dataset.kind;
+        chipsEl.querySelectorAll(".chip").forEach((x) => x.classList.toggle("active", x.dataset.kind === state.historyKind));
+        syncToggleGroupPressed(chipsEl, ".chip", (x) => x.dataset.kind === state.historyKind);
         loadHistory();
       })
     );
