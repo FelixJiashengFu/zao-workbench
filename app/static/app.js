@@ -7,6 +7,20 @@
     trainDataset: null, // { smiles, y, names }
     inspectTimer: null,
     systemTimer: null,
+    queueTimer: null,
+    shuttingDown: false,
+    activeTab: "tab-btn-encode",
+    librariesLoaded: false,
+    librariesLoadedAt: 0,
+    librariesStale: false,
+    lastOutputsSig: null,
+    domSigs: {
+      systemCards: null,
+      systemModels: null,
+      systemOutputs: null,
+      modelsDropdown: null,
+      queuePanel: null,
+    },
     egmofStatus: null,
     egmofMofs: [],
     egmofExtracted: null,
@@ -109,6 +123,56 @@
   // Navigation & Engine Switcher
   // ---------------------------------------------------------------------------
 
+  const SYSTEM_POLL_MS = 5000;
+  const QUEUE_POLL_BUSY_MS = 2000;
+  const QUEUE_POLL_IDLE_MS = 10000;
+  const LIBRARIES_TTL_MS = 30000;
+
+  function clearDomSignatures() {
+    state.domSigs.systemCards = null;
+    state.domSigs.systemModels = null;
+    state.domSigs.systemOutputs = null;
+    state.domSigs.modelsDropdown = null;
+    state.domSigs.queuePanel = null;
+  }
+
+  function stopPolling() {
+    if (state.systemTimer !== null) {
+      clearInterval(state.systemTimer);
+      state.systemTimer = null;
+    }
+    if (state.queueTimer !== null) {
+      clearTimeout(state.queueTimer);
+      state.queueTimer = null;
+    }
+  }
+
+  function scheduleQueuePoll(isBusy) {
+    if (state.queueTimer !== null) {
+      clearTimeout(state.queueTimer);
+      state.queueTimer = null;
+    }
+    if (document.hidden || state.shuttingDown) return;
+    const delay = isBusy ? QUEUE_POLL_BUSY_MS : QUEUE_POLL_IDLE_MS;
+    state.queueTimer = setTimeout(() => {
+      state.queueTimer = null;
+      if (!document.hidden && !state.shuttingDown) {
+        refreshQueue();
+      }
+    }, delay);
+  }
+
+  function startPolling() {
+    if (document.hidden || state.shuttingDown) return;
+    if (state.systemTimer === null) {
+      state.systemTimer = setInterval(() => {
+        if (!document.hidden && !state.shuttingDown) {
+          refreshSystem(false);
+        }
+      }, SYSTEM_POLL_MS);
+    }
+  }
+
   function activateTab(tabBtnId) {
     const btn = $(tabBtnId);
     if (!btn) return;
@@ -119,7 +183,15 @@
     document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
     btn.classList.add("active");
     btn.setAttribute("aria-selected", "true");
-    $(btn.getAttribute("aria-controls")).classList.add("active");
+    const panelId = btn.getAttribute("aria-controls");
+    $(panelId).classList.add("active");
+    state.activeTab = tabBtnId;
+
+    if (panelId === "panel-system" && state.lastSystem && state.lastSystemOk) {
+      renderSystemTab(state.lastSystem);
+    } else if (panelId === "panel-history" && state.lastQueue) {
+      renderQueue(state.lastQueue);
+    }
   }
 
   document.querySelectorAll(".nav-item").forEach((btn) => {
@@ -176,6 +248,12 @@
         setEngine("windows");
       }
 
+      const outputsSig = JSON.stringify(data.outputs || []);
+      if (state.lastOutputsSig !== null && outputsSig !== state.lastOutputsSig) {
+        state.librariesStale = true;
+      }
+      state.lastOutputsSig = outputsSig;
+
       renderSystemTab(data);
       renderModelsDropdown(data.models || []);
     } catch (err) {
@@ -185,20 +263,31 @@
   }
 
   function renderSystemTab(data) {
-    let gpuStr = t("system.gpu_none");
-    if (data.gpu?.apple_mps === true) {
-      gpuStr = t("gpu.mps");
-    } else if (data.gpu?.available) {
-      gpuStr = `${data.gpu.name} · ${data.gpu.vram_used_mib}/${data.gpu.vram_total_mib} MiB · ${t("system.driver")} ${data.gpu.driver}`;
-    }
-    const wslStr = data.wsl2?.available
-      ? t("system.wsl_ok", { nv: data.wsl2.nvmolkit, zao: data.wsl2.zao })
-      : t("system.wsl_no", { err: data.wsl2?.error ? tx(data.wsl2.error) : t("system.wsl_not_found") });
-    const egStr = data.egmof?.binary_found
-      ? t("system.egmof_ok", { models: data.egmof.models_ready ? t("system.egmof_models_ok") : t("system.egmof_models_no") })
-      : t("system.egmof_no");
+    const panel = $("panel-system");
+    if (!panel || !panel.classList.contains("active")) return;
 
-    $("system-cards-body").innerHTML = `
+    const cardsSig = JSON.stringify({
+      gpu: data.gpu,
+      ram: data.ram,
+      windows: data.windows,
+      wsl2: data.wsl2,
+      egmof: data.egmof,
+    });
+    if (cardsSig !== state.domSigs.systemCards) {
+      let gpuStr = t("system.gpu_none");
+      if (data.gpu?.apple_mps === true) {
+        gpuStr = t("gpu.mps");
+      } else if (data.gpu?.available) {
+        gpuStr = `${data.gpu.name} · ${data.gpu.vram_used_mib}/${data.gpu.vram_total_mib} MiB · ${t("system.driver")} ${data.gpu.driver}`;
+      }
+      const wslStr = data.wsl2?.available
+        ? t("system.wsl_ok", { nv: data.wsl2.nvmolkit, zao: data.wsl2.zao })
+        : t("system.wsl_no", { err: data.wsl2?.error ? tx(data.wsl2.error) : t("system.wsl_not_found") });
+      const egStr = data.egmof?.binary_found
+        ? t("system.egmof_ok", { models: data.egmof.models_ready ? t("system.egmof_models_ok") : t("system.egmof_models_no") })
+        : t("system.egmof_no");
+
+      $("system-cards-body").innerHTML = `
       <div class="sys-kv"><span>${escapeHtml(t("system.kv_gpu"))}</span><span>${escapeHtml(gpuStr)}</span></div>
       <div class="sys-kv"><span>${escapeHtml(t("system.kv_ram"))}</span><span>${escapeHtml(t("system.ram_val", { avail: data.ram.avail_gb, total: data.ram.total_gb, pct: data.ram.used_percent }))}</span></div>
       <div class="sys-kv"><span>${escapeHtml(t("system.kv_local"))}</span><span>${escapeHtml(t("system.local_val", { torch: data.windows.torch, cuda: data.windows.cuda_available, loaded: data.windows.model_loaded ? t("system.yes") : t("system.no") }))}</span></div>
@@ -206,45 +295,58 @@
       <div class="sys-kv"><span>${escapeHtml(t("system.kv_egmof"))}</span><span>${escapeHtml(egStr)}</span></div>
       <div class="sys-kv"><span>${escapeHtml(t("system.kv_hf"))}</span><span>${escapeHtml(data.windows.weights_cached ? t("system.hf_cached") : t("system.hf_uncached"))}</span></div>
     `;
+      state.domSigs.systemCards = cardsSig;
+    }
 
     const models = data.models || [];
-    $("sys-models-tbody").innerHTML = models.length
-      ? models
-          .map((m) => {
-            const metricTxt = Object.entries(m.metrics || {})
-              .map(([k, v]) => `${k}=${v}`)
-              .join(", ") || "-";
-            return `<tr>
+    const modelsSig = JSON.stringify(models);
+    if (modelsSig !== state.domSigs.systemModels) {
+      $("sys-models-tbody").innerHTML = models.length
+        ? models
+            .map((m) => {
+              const metricTxt = Object.entries(m.metrics || {})
+                .map(([k, v]) => `${k}=${v}`)
+                .join(", ") || "-";
+              return `<tr>
               <td><strong>${escapeHtml(m.name)}</strong></td>
               <td>${escapeHtml(m.task_type)}</td>
               <td><code>${escapeHtml(engineLabel(m.engine))}</code></td>
               <td class="mono-cell">${escapeHtml(metricTxt)}</td>
               <td><a class="btn btn-secondary btn-sm" href="/api/download/models/${encodeURIComponent(m.filename)}" download>${escapeHtml(t("common.download"))}</a></td>
             </tr>`;
-          })
-          .join("")
-      : `<tr><td colspan="5" class="muted-text">${escapeHtml(t("system.no_models"))}</td></tr>`;
+            })
+            .join("")
+        : `<tr><td colspan="5" class="muted-text">${escapeHtml(t("system.no_models"))}</td></tr>`;
+      state.domSigs.systemModels = modelsSig;
+    }
 
     const outputs = data.outputs || [];
-    $("sys-outputs-tbody").innerHTML = outputs.length
-      ? outputs
-          .map(
-            (f) => `<tr>
+    const outputsSig = JSON.stringify(outputs);
+    if (outputsSig !== state.domSigs.systemOutputs) {
+      $("sys-outputs-tbody").innerHTML = outputs.length
+        ? outputs
+            .map(
+              (f) => `<tr>
               <td class="mono-cell">${escapeHtml(f.name)}</td>
               <td>${f.size_kb} KB</td>
               <td>${escapeHtml(f.mtime)}</td>
               <td><a class="btn btn-secondary btn-sm" href="/api/download/outputs/${encodeURIComponent(f.name)}" download>${escapeHtml(t("common.download"))}</a></td>
             </tr>`
-          )
-          .join("")
-      : `<tr><td colspan="4" class="muted-text">${escapeHtml(t("system.no_outputs"))}</td></tr>`;
+            )
+            .join("")
+        : `<tr><td colspan="4" class="muted-text">${escapeHtml(t("system.no_outputs"))}</td></tr>`;
+      state.domSigs.systemOutputs = outputsSig;
+    }
   }
 
   function renderModelsDropdown(models) {
+    const sig = JSON.stringify(models.map((m) => [m.name, m.task_type, m.engine]));
+    if (sig === state.domSigs.modelsDropdown) return;
     const sel = $("pred-model-select");
     const prev = sel.value;
     if (!models.length) {
       sel.innerHTML = `<option value="">${escapeHtml(t("predict.no_models"))}</option>`;
+      state.domSigs.modelsDropdown = sig;
       return;
     }
     sel.innerHTML = models
@@ -256,6 +358,7 @@
     if (models.some((m) => m.name === prev)) {
       sel.value = prev;
     }
+    state.domSigs.modelsDropdown = sig;
   }
 
   $("btn-unload-vram").addEventListener("click", async () => {
@@ -272,8 +375,8 @@
     if (!confirm(t("confirm.shutdown"))) return;
     try {
       await apiJson("/api/shutdown", { method: "POST" });
-      clearInterval(state.systemTimer);
-      clearInterval(state.queueTimer);
+      state.shuttingDown = true;
+      stopPolling();
       document.body.innerHTML = `
         <div style="display:flex;align-items:center;justify-content:center;height:100vh;background:var(--bg-canvas,#f6f8fa);font-family:var(--font-sans,'Segoe UI',sans-serif);">
           <div style="background:var(--bg-surface,#fff);border:1px solid var(--border-default,#dde3ea);border-radius:12px;padding:28px 36px;text-align:center;max-width:420px;">
@@ -306,6 +409,7 @@
         }
         if (job.status === "done") {
           clearInterval(timer);
+          state.librariesStale = true;
           refreshSystem();
           onDone(job.result);
         } else if (job.status === "error") {
@@ -1520,8 +1624,17 @@
       return;
     }
     state.libraries = data.libraries || [];
+    state.librariesLoaded = true;
+    state.librariesLoadedAt = Date.now();
+    state.librariesStale = false;
     renderLibraryDropdowns(selectedStem);
     await loadLibraryMolecules();
+  }
+
+  function ensureLibrariesLoaded() {
+    if (!state.librariesLoaded || state.librariesStale || Date.now() - state.librariesLoadedAt > LIBRARIES_TTL_MS) {
+      loadLibraries();
+    }
   }
 
   function updateLibraryMeta(prefix) {
@@ -1945,6 +2058,12 @@
     badge.textContent = String(snap.total);
     badge.classList.toggle("hidden", snap.total === 0);
 
+    const historyPanel = $("panel-history");
+    if (!historyPanel || !historyPanel.classList.contains("active")) return;
+
+    const queueSig = JSON.stringify({ running: snap.running, queued: snap.queued });
+    if (queueSig === state.domSigs.queuePanel) return;
+
     $("queue-meta").textContent = busy ? t("history.queue_busy", { waiting }) : t("history.idle");
     const now = $("queue-now");
     now.classList.toggle("busy", busy);
@@ -1961,22 +2080,32 @@
           )
           .join("")
       : `<div class="empty-state">${escapeHtml(t("history.queue_empty"))}</div>`;
+    state.domSigs.queuePanel = queueSig;
   }
 
   async function refreshQueue() {
+    if (state.queueTimer !== null) {
+      clearTimeout(state.queueTimer);
+      state.queueTimer = null;
+    }
     let snap;
     try {
       snap = await apiJson("/api/queue");
     } catch {
+      scheduleQueuePoll(false);
       return;
     }
     renderQueue(snap);
 
-    // A job just left the queue → the history probably has a new row.
-    if (state.lastQueueTotal !== undefined && snap.total < state.lastQueueTotal && $("panel-history").classList.contains("active")) {
-      loadHistory();
+    // A job just left the queue → the history probably has a new row and outputs may have changed.
+    if (state.lastQueueTotal !== undefined && snap.total < state.lastQueueTotal) {
+      state.librariesStale = true;
+      if ($("panel-history").classList.contains("active")) {
+        loadHistory();
+      }
     }
     state.lastQueueTotal = snap.total;
+    scheduleQueuePoll(snap.total > 0);
   }
 
   function historyItem(rec) {
@@ -2090,9 +2219,9 @@
     loadHistory();
   });
 
-  // Lazy-load data the first time (and every time) a new tab is opened.
-  $("tab-btn-search").addEventListener("click", () => loadLibraries());
-  $("tab-btn-cluster").addEventListener("click", () => loadLibraries());
+  // Lazy-load libraries on Search/Cluster tab open only when unloaded or stale.
+  $("tab-btn-search").addEventListener("click", () => ensureLibrariesLoaded());
+  $("tab-btn-cluster").addEventListener("click", () => ensureLibrariesLoaded());
   $("tab-btn-history").addEventListener("click", () => {
     refreshQueue();
     loadHistory();
@@ -2122,6 +2251,7 @@
   }
 
   function rerenderOnLangChange() {
+    clearDomSignatures();
     if (state.lastSystem && state.lastSystemOk) {
       renderSystemTelemetry(state.lastSystem);
       renderSystemTab(state.lastSystem);
@@ -2183,11 +2313,26 @@
     if (state.lastEncodeResult) renderCosineHeatmap(state.lastEncodeResult.cosine);
   }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 
+  document.addEventListener("visibilitychange", () => {
+    if (state.shuttingDown) return;
+    if (document.hidden) {
+      stopPolling();
+    } else {
+      startPolling();
+      refreshSystem(false);
+      refreshQueue();
+    }
+  });
+
   // ---------------------------------------------------------------------------
   // Init
   // ---------------------------------------------------------------------------
 
   async function init() {
+    const activeNav = document.querySelector(".nav-item.active");
+    if (activeNav && activeNav.id) {
+      state.activeTab = activeNav.id;
+    }
     try {
       state.presets = await apiJson("/api/presets");
     } catch {
@@ -2197,9 +2342,10 @@
     updateSearchMinScoreVal();
     await refreshSystem(false);
     await refreshEgmofStatus();
-    state.systemTimer = setInterval(() => refreshSystem(false), 5000);
-    refreshQueue();
-    state.queueTimer = setInterval(refreshQueue, 2000);
+    if (!document.hidden && !state.shuttingDown) {
+      startPolling();
+      refreshQueue();
+    }
   }
 
   init();

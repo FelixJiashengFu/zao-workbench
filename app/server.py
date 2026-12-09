@@ -261,7 +261,65 @@ def get_ram_info() -> dict[str, float]:
         return {"total_gb": 0.0, "avail_gb": 0.0, "used_percent": 0.0}
 
 
-def get_gpu_info() -> dict[str, Any]:
+class _TTLCache:
+    """Thread-safe in-memory TTL cache for expensive system probes."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._entries: dict[Any, tuple[float, Any]] = {}
+
+    def get_or_set(self, key: Any, ttl_sec: float, loader, *, force: bool = False):
+        now = time.monotonic()
+        if not force:
+            with self._lock:
+                entry = self._entries.get(key)
+                if entry is not None and (now - entry[0]) < ttl_sec:
+                    return entry[1]
+        value = loader()
+        with self._lock:
+            self._entries[key] = (time.monotonic(), value)
+        return value
+
+    def invalidate(self, key: Any = None) -> None:
+        with self._lock:
+            if key is None:
+                self._entries.clear()
+            else:
+                self._entries.pop(key, None)
+
+    def invalidate_prefix(self, prefix: str) -> None:
+        with self._lock:
+            to_drop = [k for k in self._entries if isinstance(k, tuple) and k and k[0] == prefix]
+            for k in to_drop:
+                self._entries.pop(k, None)
+
+
+GPU_INFO_TTL_SEC = 5.0
+HF_WEIGHTS_TTL_SEC = 60.0
+EGMOF_ENV_TTL_SEC = 30.0
+
+_system_probe_cache = _TTLCache()
+_recent_files_cache_lock = threading.Lock()
+_recent_files_cache: dict[tuple[Path, int], tuple[tuple[Any, ...], list[dict[str, Any]]]] = {}
+_saved_models_cache_lock = threading.Lock()
+_saved_models_cache: dict[Path, tuple[tuple[Any, ...], list[dict[str, Any]]]] = {}
+_model_meta_cache: dict[Path, tuple[int, int, dict[str, Any]]] = {}
+
+
+def invalidate_egmof_environment_cache() -> None:
+    _system_probe_cache.invalidate_prefix("egmof_env")
+
+
+def invalidate_system_caches() -> None:
+    _system_probe_cache.invalidate(("gpu_info",))
+    _system_probe_cache.invalidate_prefix("hf_weights")
+    with _recent_files_cache_lock:
+        _recent_files_cache.clear()
+    with _saved_models_cache_lock:
+        _saved_models_cache.clear()
+
+
+def _probe_gpu_info() -> dict[str, Any]:
     creationflags = subprocess.CREATE_NO_WINDOW if IS_WINDOWS else 0
     try:
         out = subprocess.check_output(
@@ -291,6 +349,11 @@ def get_gpu_info() -> dict[str, Any]:
         if IS_MACOS and torch.backends.mps.is_available():
             return {"available": False, "apple_mps": True}
         return {"available": False}
+
+
+def get_gpu_info(force: bool = False) -> dict[str, Any]:
+    res = _system_probe_cache.get_or_set(("gpu_info",), GPU_INFO_TTL_SEC, _probe_gpu_info, force=force)
+    return dict(res)
 
 
 def check_wsl_status(force: bool = False) -> dict[str, Any]:
@@ -330,7 +393,7 @@ def check_wsl_status(force: bool = False) -> dict[str, Any]:
     return _wsl_status_cache
 
 
-def check_hf_weights_cached() -> bool:
+def check_hf_weights_cached(force: bool = False) -> bool:
     hub_env = os.environ.get("HF_HUB_CACHE", "").strip()
     home_env = os.environ.get("HF_HOME", "").strip()
     if hub_env:
@@ -340,9 +403,38 @@ def check_hf_weights_cached() -> bool:
     else:
         hub_root = Path.home() / ".cache" / "huggingface" / "hub"
     hub_dir = hub_root / "models--syntheticgestalt--zao"
-    if not hub_dir.exists():
-        return False
-    return any(p.name == "model.safetensors" for p in hub_dir.rglob("model.safetensors"))
+
+    def _probe() -> bool:
+        if not hub_dir.exists():
+            return False
+        return any(p.name == "model.safetensors" for p in hub_dir.rglob("model.safetensors"))
+
+    return bool(
+        _system_probe_cache.get_or_set(
+            ("hf_weights", str(hub_dir)),
+            HF_WEIGHTS_TTL_SEC,
+            _probe,
+            force=force,
+        )
+    )
+
+
+def get_egmof_environment(probe_binary: bool = False, force: bool = False) -> dict[str, Any]:
+    ws_resolved = WORKSPACE_DIR.resolve()
+    cfg_path = ws_resolved / "egmof_config.json"
+    try:
+        cfg_st = cfg_path.stat()
+        cfg_sig: tuple[int, int] | None = (cfg_st.st_mtime_ns, cfg_st.st_size)
+    except OSError:
+        cfg_sig = None
+    key = ("egmof_env", str(ws_resolved), bool(probe_binary), cfg_sig)
+    res = _system_probe_cache.get_or_set(
+        key,
+        EGMOF_ENV_TTL_SEC,
+        lambda: detect_egmof_environment(WORKSPACE_DIR, probe_binary=probe_binary),
+        force=force,
+    )
+    return dict(res)
 
 
 def unload_windows_model() -> bool:
@@ -480,41 +572,117 @@ def compute_cosine_matrix(valid_emb: np.ndarray) -> list[list[float]]:
 
 
 def list_recent_files(folder: Path, limit: int = 25) -> list[dict[str, Any]]:
-    items = []
-    for p in sorted(folder.iterdir(), key=lambda x: x.stat().st_mtime, reverse=True):
-        if p.is_file() and not p.name.startswith("._") and not p.name.endswith(".meta.json"):
-            st = p.stat()
-            items.append(
-                {
-                    "name": p.name,
-                    "size_kb": round(st.st_size / 1024, 1),
-                    "mtime": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(st.st_mtime)),
-                }
-            )
-            if len(items) >= limit:
-                break
+    resolved = folder.resolve()
+    try:
+        dir_mtime_ns = folder.stat().st_mtime_ns
+    except OSError:
+        return []
+    entries: list[tuple[str, os.stat_result]] = []
+    try:
+        for p in folder.iterdir():
+            if p.name.startswith("._") or p.name.endswith(".meta.json"):
+                continue
+            try:
+                if not p.is_file():
+                    continue
+                st = p.stat()
+            except OSError:
+                continue
+            entries.append((p.name, st))
+    except OSError:
+        return []
+
+    entries.sort(key=lambda item: item[1].st_mtime_ns, reverse=True)
+    top = entries[:limit]
+    sig = (dir_mtime_ns, tuple((name, st.st_mtime_ns, st.st_size) for name, st in top))
+    cache_key = (resolved, limit)
+    with _recent_files_cache_lock:
+        cached = _recent_files_cache.get(cache_key)
+        if cached is not None and cached[0] == sig:
+            return [dict(item) for item in cached[1]]
+
+    items = [
+        {
+            "name": name,
+            "size_kb": round(st.st_size / 1024, 1),
+            "mtime": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(st.st_mtime)),
+        }
+        for name, st in top
+    ]
+    with _recent_files_cache_lock:
+        _recent_files_cache[cache_key] = (sig, [dict(item) for item in items])
     return items
 
 
-def list_saved_models() -> list[dict[str, Any]]:
-    models = []
-    for p in sorted(
-        (m for m in MODELS_DIR.glob("*.joblib") if not m.name.startswith("._")),
-        key=lambda x: x.stat().st_mtime,
-        reverse=True,
-    ):
-        meta_path = p.with_suffix(".meta.json")
+def _read_model_meta_cached(meta_path: Path, meta_st: os.stat_result | None) -> dict[str, Any]:
+    if meta_st is None:
+        return {}
+    key = meta_path.resolve()
+    with _saved_models_cache_lock:
+        cached = _model_meta_cache.get(key)
+        if cached is not None and cached[0] == meta_st.st_mtime_ns and cached[1] == meta_st.st_size:
+            return cached[2]
+    try:
+        parsed = json.loads(meta_path.read_text(encoding="utf-8"))
+        meta = parsed if isinstance(parsed, dict) else {}
+    except Exception:
         meta = {}
-        if meta_path.exists():
-            try:
-                meta = json.loads(meta_path.read_text(encoding="utf-8"))
-            except Exception:
-                meta = {}
+    with _saved_models_cache_lock:
+        if len(_model_meta_cache) >= 512:
+            _model_meta_cache.clear()
+        _model_meta_cache[key] = (meta_st.st_mtime_ns, meta_st.st_size, meta)
+    return meta
+
+
+def list_saved_models() -> list[dict[str, Any]]:
+    resolved_dir = MODELS_DIR.resolve()
+    try:
+        dir_mtime_ns = MODELS_DIR.stat().st_mtime_ns
+    except OSError:
+        return []
+
+    raw_entries: list[tuple[Path, os.stat_result, Path, os.stat_result | None]] = []
+    for p in MODELS_DIR.glob("*.joblib"):
+        if p.name.startswith("._"):
+            continue
+        try:
+            st = p.stat()
+        except OSError:
+            continue
+        meta_path = p.with_suffix(".meta.json")
+        try:
+            meta_st: os.stat_result | None = meta_path.stat()
+        except OSError:
+            meta_st = None
+        raw_entries.append((p, st, meta_path, meta_st))
+
+    raw_entries.sort(key=lambda item: item[1].st_mtime_ns, reverse=True)
+    sig = (
+        dir_mtime_ns,
+        tuple(
+            (
+                p.name,
+                st.st_mtime_ns,
+                st.st_size,
+                meta_st.st_mtime_ns if meta_st else None,
+                meta_st.st_size if meta_st else None,
+            )
+            for p, st, _mp, meta_st in raw_entries
+        ),
+    )
+    with _saved_models_cache_lock:
+        cached = _saved_models_cache.get(resolved_dir)
+        if cached is not None and cached[0] == sig:
+            return [dict(item) for item in cached[1]]
+
+    models = []
+    for p, st, meta_path, meta_st in raw_entries:
+        meta = _read_model_meta_cached(meta_path, meta_st)
         models.append(
             {
                 "name": p.stem,
                 "filename": p.name,
-                "size_kb": round(p.stat().st_size / 1024, 1),
+                "size_kb": round(st.st_size / 1024, 1),
                 "engine": meta.get("engine", "windows"),
                 "task_type": meta.get("task_type", "regression"),
                 "n_samples": meta.get("n_samples"),
@@ -522,10 +690,12 @@ def list_saved_models() -> list[dict[str, Any]]:
                 "metrics": meta.get("metrics", {}),
                 "created_at": meta.get(
                     "created_at",
-                    time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(p.stat().st_mtime)),
+                    time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(st.st_mtime)),
                 ),
             }
         )
+    with _saved_models_cache_lock:
+        _saved_models_cache[resolved_dir] = (sig, [dict(item) for item in models])
     return models
 
 
@@ -615,6 +785,7 @@ def record_history(
         )
     except Exception:  # pragma: no cover - history must never break a job
         pass
+    invalidate_system_caches()
 
 
 def get_library(stem: str) -> dict[str, Any]:
@@ -960,7 +1131,7 @@ def system_status(refresh_wsl: bool = False):
             "weights_cached": check_hf_weights_cached(),
         },
         "wsl2": check_wsl_status(force=refresh_wsl),
-        "egmof": detect_egmof_environment(WORKSPACE_DIR, probe_binary=False),
+        "egmof": get_egmof_environment(probe_binary=False),
         "outputs": list_recent_files(OUTPUTS_DIR),
         "models": list_saved_models(),
     }
@@ -1913,9 +2084,10 @@ def get_queue():
 @app.get("/api/history")
 def get_history(limit: int = 50, kind: str | None = None, status: str | None = None):
     limit = max(1, min(int(limit), 300))
+    records, stats = job_history.list_records_with_stats(JOBS_DIR, limit=limit, kind=kind, status=status)
     return {
-        "records": job_history.list_records(JOBS_DIR, limit=limit, kind=kind, status=status),
-        "stats": job_history.stats(JOBS_DIR),
+        "records": records,
+        "stats": stats,
     }
 
 
@@ -1972,7 +2144,8 @@ def open_folder(req: OpenFolderRequest):
 @app.post("/api/unload")
 def unload_gpu():
     was_loaded = unload_windows_model()
-    return {"ok": True, "was_loaded": was_loaded, "gpu": get_gpu_info()}
+    _system_probe_cache.invalidate(("gpu_info",))
+    return {"ok": True, "was_loaded": was_loaded, "gpu": get_gpu_info(force=True)}
 
 
 @app.post("/api/shutdown")
@@ -1994,7 +2167,7 @@ def shutdown_server():
 
 @app.get("/api/egmof/status")
 def egmof_status():
-    return detect_egmof_environment(WORKSPACE_DIR, probe_binary=True)
+    return get_egmof_environment(probe_binary=True, force=True)
 
 
 @app.post("/api/egmof/config")
@@ -2004,7 +2177,8 @@ def egmof_update_config(req: EgmofConfigRequest):
     if errors:
         raise HTTPException(status_code=400, detail="；".join(f"{k}: {v}" for k, v in errors.items()))
     save_egmof_config(WORKSPACE_DIR, cfg)
-    return detect_egmof_environment(WORKSPACE_DIR, probe_binary=True)
+    invalidate_egmof_environment_cache()
+    return get_egmof_environment(probe_binary=True, force=True)
 
 
 @app.get("/api/egmof/demo")
@@ -2063,7 +2237,7 @@ def egmof_start_generate(req: EgmofGenerateRequest):
     if req.capping_mode not in CAPPING_MODES:
         raise HTTPException(status_code=400, detail=f"capping_mode 必须为 {', '.join(CAPPING_MODES)}")
 
-    env_info = detect_egmof_environment(WORKSPACE_DIR, probe_binary=False)
+    env_info = get_egmof_environment(probe_binary=False)
     if not env_info["binary_found"] or not env_info["binary_path"]:
         raise HTTPException(
             status_code=400,
@@ -2207,7 +2381,7 @@ def egmof_build_cif(req: EgmofBuildCifRequest):
     if any(len(name) > MAX_EGMOF_NAME_LEN for name in req.mof_names):
         raise HTTPException(status_code=400, detail=f"MOF 序列长度不能超过 {MAX_EGMOF_NAME_LEN} 个字符")
 
-    env_info = detect_egmof_environment(WORKSPACE_DIR, probe_binary=False)
+    env_info = get_egmof_environment(probe_binary=False)
     if not env_info["cif_builder_ready"]:
         raise HTTPException(
             status_code=400,
