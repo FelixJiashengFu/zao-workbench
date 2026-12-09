@@ -7,12 +7,18 @@
     trainDataset: null, // { smiles, y, names }
     inspectTimer: null,
     systemTimer: null,
+    queueTimer: null,
+    isShutdown: false,
     egmofStatus: null,
     egmofMofs: [],
     egmofExtracted: null,
     egmofMofCsvName: null,
     lastSystem: null,
     lastSystemOk: null,
+    lastSystemCardsKey: null,
+    lastSystemModelsKey: null,
+    lastSystemOutputsKey: null,
+    lastModelsDropdownKey: null,
     lastInspect: null,
     lastEncodeCsvInfo: null,
     lastEncodeStatus: null,
@@ -103,6 +109,7 @@
   const $ = (id) => document.getElementById(id);
   const t = (key, vars) => (window.ZAO_I18N ? window.ZAO_I18N.t(key, vars) : key);
   const tx = (str) => (window.ZAO_I18N ? window.ZAO_I18N.translateBackendText(str) : str);
+  const currentLang = () => (window.ZAO_I18N ? window.ZAO_I18N.getLang() : "zh");
 
   const announceFrames = new WeakMap();
   const savedAriaLive = new WeakMap();
@@ -606,9 +613,13 @@
     btn.classList.add("active");
     btn.setAttribute("aria-selected", "true");
     btn.setAttribute("tabindex", "0");
-    const panel = $(btn.getAttribute("aria-controls"));
+    const panelId = btn.getAttribute("aria-controls");
+    const panel = $(panelId);
     if (panel) {
       panel.classList.add("active");
+    }
+    if (panelId === "panel-system" && persist !== false) {
+      refreshSystem(false);
     }
     runTabLazyLoaders(tabBtnId);
     if (persist !== false) {
@@ -680,7 +691,9 @@
   // ---------------------------------------------------------------------------
 
   function renderSystemTelemetry(data) {
-    $("zao-version-pill").textContent = `v${data.windows.zao}`;
+    if (data.windows?.zao != null) {
+      $("zao-version-pill").textContent = `v${data.windows.zao}`;
+    }
 
     if (data.gpu?.apple_mps === true) {
       $("pill-vram").textContent = t("gpu.mps");
@@ -1025,6 +1038,37 @@
     $("cluster-rec-card").classList.add("hidden");
   });
 
+  async function refreshTelemetry() {
+    if (state.isShutdown || document.hidden) return;
+    if (!state.lastSystem) {
+      return refreshSystem(false);
+    }
+    try {
+      const data = await apiJson("/api/system/telemetry");
+      state.lastSystem = {
+        ...state.lastSystem,
+        gpu: data.gpu,
+        ram: data.ram,
+        windows: {
+          ...(state.lastSystem.windows || {}),
+          ...(data.windows || {}),
+        },
+      };
+      state.lastSystemOk = true;
+      renderSystemTelemetry(state.lastSystem);
+      if ($("panel-system")?.classList.contains("active")) {
+        renderSystemCards(state.lastSystem);
+      }
+    } catch (err) {
+      const wasDisconnected = state.lastSystemOk === false;
+      state.lastSystemOk = false;
+      const msg = t("gpu.disconnected");
+      $("pill-vram").textContent = msg;
+      if (!wasDisconnected) {
+        ZAO_ANNOUNCE.alert(msg);
+      }
+    }
+  }
   async function refreshSystem(refreshWsl = false) {
     try {
       const data = await apiJson(`/api/system?refresh_wsl=${refreshWsl ? "true" : "false"}`);
@@ -1055,7 +1099,18 @@
     }
   }
 
-  function renderSystemTab(data) {
+  function renderSystemCards(data, force = false) {
+    const cardsKey = JSON.stringify({
+      lang: currentLang(),
+      gpu: data.gpu,
+      ram: data.ram,
+      windows: data.windows,
+      wsl2: data.wsl2,
+      egmof: data.egmof,
+    });
+    if (!force && cardsKey === state.lastSystemCardsKey) return;
+    state.lastSystemCardsKey = cardsKey;
+
     let gpuStr = t("system.gpu_none");
     if (data.gpu?.apple_mps === true) {
       gpuStr = t("gpu.mps");
@@ -1077,41 +1132,61 @@
       <div class="sys-kv"><span>${escapeHtml(t("system.kv_egmof"))}</span><span>${escapeHtml(egStr)}</span></div>
       <div class="sys-kv"><span>${escapeHtml(t("system.kv_hf"))}</span><span>${escapeHtml(data.windows.weights_cached ? t("system.hf_cached") : t("system.hf_uncached"))}</span></div>
     `;
-
-    const models = data.models || [];
-    $("sys-models-tbody").innerHTML = models.length
-      ? models
-          .map((m) => {
-            const metricTxt = Object.entries(m.metrics || {})
-              .map(([k, v]) => `${k}=${v}`)
-              .join(", ") || "-";
-            return `<tr>
-              <td><strong>${escapeHtml(m.name)}</strong></td>
-              <td>${escapeHtml(m.task_type)}</td>
-              <td><code>${escapeHtml(engineLabel(m.engine))}</code></td>
-              <td class="mono-cell">${escapeHtml(metricTxt)}</td>
-              <td><a class="btn btn-secondary btn-sm" href="/api/download/models/${encodeURIComponent(m.filename)}" download>${escapeHtml(t("common.download"))}</a></td>
-            </tr>`;
-          })
-          .join("")
-      : `<tr><td colspan="5" class="muted-text">${escapeHtml(t("system.no_models"))}</td></tr>`;
-
-    const outputs = data.outputs || [];
-    $("sys-outputs-tbody").innerHTML = outputs.length
-      ? outputs
-          .map(
-            (f) => `<tr>
-              <td class="mono-cell">${escapeHtml(f.name)}</td>
-              <td>${f.size_kb} KB</td>
-              <td>${escapeHtml(f.mtime)}</td>
-              <td><a class="btn btn-secondary btn-sm" href="/api/download/outputs/${encodeURIComponent(f.name)}" download>${escapeHtml(t("common.download"))}</a></td>
-            </tr>`
-          )
-          .join("")
-      : `<tr><td colspan="4" class="muted-text">${escapeHtml(t("system.no_outputs"))}</td></tr>`;
   }
 
-  function renderModelsDropdown(models) {
+  function renderSystemTab(data, force = false) {
+    renderSystemCards(data, force);
+
+    const lang = currentLang();
+    const models = data.models || [];
+    const modelsKey = JSON.stringify({ lang, models });
+    if (force || modelsKey !== state.lastSystemModelsKey) {
+      state.lastSystemModelsKey = modelsKey;
+      $("sys-models-tbody").innerHTML = models.length
+        ? models
+            .map((m) => {
+              const metricTxt = Object.entries(m.metrics || {})
+                .map(([k, v]) => `${k}=${v}`)
+                .join(", ") || "-";
+              return `<tr>
+                <td><strong>${escapeHtml(m.name)}</strong></td>
+                <td>${escapeHtml(m.task_type)}</td>
+                <td><code>${escapeHtml(engineLabel(m.engine))}</code></td>
+                <td class="mono-cell">${escapeHtml(metricTxt)}</td>
+                <td><a class="btn btn-secondary btn-sm" href="/api/download/models/${encodeURIComponent(m.filename)}" download>${escapeHtml(t("common.download"))}</a></td>
+              </tr>`;
+            })
+            .join("")
+        : `<tr><td colspan="5" class="muted-text">${escapeHtml(t("system.no_models"))}</td></tr>`;
+    }
+
+    const outputs = data.outputs || [];
+    const outputsKey = JSON.stringify({ lang, outputs });
+    if (force || outputsKey !== state.lastSystemOutputsKey) {
+      state.lastSystemOutputsKey = outputsKey;
+      $("sys-outputs-tbody").innerHTML = outputs.length
+        ? outputs
+            .map(
+              (f) => `<tr>
+                <td class="mono-cell">${escapeHtml(f.name)}</td>
+                <td>${f.size_kb} KB</td>
+                <td>${escapeHtml(f.mtime)}</td>
+                <td><a class="btn btn-secondary btn-sm" href="/api/download/outputs/${encodeURIComponent(f.name)}" download>${escapeHtml(t("common.download"))}</a></td>
+              </tr>`
+            )
+            .join("")
+        : `<tr><td colspan="4" class="muted-text">${escapeHtml(t("system.no_outputs"))}</td></tr>`;
+    }
+  }
+
+  function renderModelsDropdown(models, force = false) {
+    const dropdownKey = JSON.stringify({
+      lang: currentLang(),
+      models: models.map((m) => ({ name: m.name, task_type: m.task_type, engine: m.engine })),
+    });
+    if (!force && dropdownKey === state.lastModelsDropdownKey) return;
+    state.lastModelsDropdownKey = dropdownKey;
+
     const sel = $("pred-model-select");
     const prev = sel.value;
     if (!models.length) {
@@ -1131,6 +1206,35 @@
     state.savedPredModel = null;
   }
 
+  function stopPolling() {
+    if (state.systemTimer) {
+      clearInterval(state.systemTimer);
+      state.systemTimer = null;
+    }
+    if (state.queueTimer) {
+      clearInterval(state.queueTimer);
+      state.queueTimer = null;
+    }
+  }
+
+  function startPolling() {
+    if (state.isShutdown || document.hidden) return;
+    stopPolling();
+    state.systemTimer = setInterval(refreshTelemetry, 5000);
+    state.queueTimer = setInterval(refreshQueue, 2000);
+  }
+
+  function handleVisibilityChange() {
+    if (state.isShutdown) return;
+    if (document.hidden) {
+      stopPolling();
+    } else {
+      refreshTelemetry();
+      refreshQueue();
+      startPolling();
+    }
+  }
+
   $("btn-unload-vram").addEventListener("click", async () => {
     try {
       const res = await apiJson("/api/unload", { method: "POST" });
@@ -1145,8 +1249,9 @@
     if (!confirm(t("confirm.shutdown"))) return;
     try {
       await apiJson("/api/shutdown", { method: "POST" });
-      clearInterval(state.systemTimer);
-      clearInterval(state.queueTimer);
+      state.isShutdown = true;
+      stopPolling();
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
       document.body.innerHTML = `
         <div style="display:flex;align-items:center;justify-content:center;height:100vh;background:var(--bg-canvas,#f6f8fa);font-family:var(--font-sans,'Segoe UI',sans-serif);">
           <div style="background:var(--bg-surface,#fff);border:1px solid var(--border-default,#dde3ea);border-radius:12px;padding:28px 36px;text-align:center;max-width:420px;">
@@ -3290,6 +3395,7 @@
   }
 
   async function refreshQueue() {
+    if (state.isShutdown || document.hidden) return;
     let snap;
     try {
       snap = await apiJson("/api/queue");
@@ -3576,8 +3682,8 @@
       updateSessionStatusIndicator();
       if (state.lastSystem && state.lastSystemOk) {
         renderSystemTelemetry(state.lastSystem);
-        renderSystemTab(state.lastSystem);
-        renderModelsDropdown(state.lastSystem.models || []);
+        renderSystemTab(state.lastSystem, true);
+        renderModelsDropdown(state.lastSystem.models || [], true);
       } else if (state.lastSystemOk === false) {
         $("pill-vram").textContent = t("gpu.disconnected");
       }
@@ -3644,9 +3750,11 @@
     }
     await refreshSystem(false);
     await refreshEgmofStatus();
-    state.systemTimer = setInterval(() => refreshSystem(false), 5000);
-    refreshQueue();
-    state.queueTimer = setInterval(refreshQueue, 2000);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    if (!document.hidden) {
+      refreshQueue();
+      startPolling();
+    }
   }
 
   init();
