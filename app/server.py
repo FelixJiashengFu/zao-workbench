@@ -16,7 +16,7 @@ import threading
 import time
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import joblib
 import numpy as np
@@ -775,10 +775,13 @@ class PredictRequest(BaseModel):
     names: list[str] | None = None
 
 
+VALID_SCAFFOLD_TYPES = ("generic", "murcko")
+
+
 class ScaffoldRequest(BaseModel):
     smiles: list[str]
     names: list[str] | None = None
-    scaffold_type: str = "generic"
+    scaffold_type: Literal["generic", "murcko"] = "generic"
     split_mode: str = "kfold"
     n_splits: int = Field(default=5, ge=2, le=20)
     test_size: float = Field(default=0.2, gt=0.05, lt=0.95)
@@ -1530,6 +1533,11 @@ def cancel_job(job_id: str):
 def split_scaffolds(req: ScaffoldRequest):
     if not req.smiles:
         raise HTTPException(status_code=400, detail="请至少输入一个 SMILES")
+    if req.scaffold_type not in VALID_SCAFFOLD_TYPES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"不支持的骨架类型：{req.scaffold_type}（仅支持 generic 或 murcko）",
+        )
     names = req.names or [f"Mol_{i + 1}" for i in range(len(req.smiles))]
     if len(names) != len(req.smiles):
         names = [f"Mol_{i + 1}" for i in range(len(req.smiles))]
@@ -1577,7 +1585,10 @@ def split_scaffolds(req: ScaffoldRequest):
         top_scaffolds.append({"scaffold": scaf, "label": label, "count": cnt, "svg": svg})
 
     ts = time.strftime("%Y%m%d_%H%M%S")
-    out_csv = OUTPUTS_DIR / f"scaffold_{req.scaffold_type}_{ts}.csv"
+    safe_scaffold = safe_filename(req.scaffold_type, "generic")
+    out_csv = OUTPUTS_DIR / f"scaffold_{safe_scaffold}_{ts}.csv"
+    if not out_csv.resolve().is_relative_to(OUTPUTS_DIR.resolve()):
+        raise HTTPException(status_code=400, detail="非法输出路径")
     with out_csv.open("w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
         writer.writerow(["name", "smiles", "scaffold", "split"])
