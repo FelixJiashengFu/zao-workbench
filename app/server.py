@@ -16,6 +16,7 @@ import subprocess
 import threading
 import time
 import uuid
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any, Literal
 
@@ -52,7 +53,7 @@ from .egmof_bridge import (
     save_egmof_config,
     validate_egmof_config,
 )
-from .jobqueue import FifoJobLock
+from .jobqueue import FifoJobLock, QueueFullError
 from .local_guard import LocalOnlyGuard
 from .model_io import load_verified_model, save_signed_model, signature_path_for
 
@@ -75,11 +76,30 @@ app = FastAPI(title="ZAO 分子工作台", version=zao_pkg.__version__)
 app.add_middleware(LocalOnlyGuard)
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
+def _env_positive_int(name: str, default: int) -> int:
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        val = int(raw)
+        return val if val >= 1 else default
+    except ValueError:
+        return default
+
+
+UPLOAD_CHUNK_BYTES = 1024 * 1024  # 1 MiB
+MAX_UPLOAD_BYTES = _env_positive_int("ZAO_MAX_UPLOAD_BYTES", 50 * 1024 * 1024)  # 50 MiB
+MAX_SMILES_PER_REQUEST = _env_positive_int("ZAO_MAX_SMILES_PER_REQUEST", 5000)
+MAX_QUEUE_SIZE = _env_positive_int("ZAO_MAX_QUEUE_SIZE", 32)
+MAX_RETAINED_JOBS = _env_positive_int("ZAO_MAX_RETAINED_JOBS", 50)
+_TERMINAL_JOB_STATUSES = frozenset({"done", "error", "cancelled"})
+
 # One heavy task at a time, handed out in submission order and introspectable
 # through GET /api/queue (see app/jobqueue.py).
-_job_lock = FifoJobLock()
-_job_state_lock = threading.Lock()
-_jobs: dict[str, dict[str, Any]] = {}
+_job_lock = FifoJobLock(max_queue_size=MAX_QUEUE_SIZE)
+_jobs: OrderedDict[str, dict[str, Any]] = OrderedDict()
+_jobs_lock = threading.Lock()
+_job_state_lock = _jobs_lock
 # Cache of loaded embedding libraries: stem -> (mtime, names, smiles, unit_matrix, valid_idx).
 _library_cache: dict[str, dict[str, Any]] = {}
 _library_cache_lock = threading.Lock()
@@ -477,20 +497,7 @@ def inspect_single_molecule(smi: str, name: str) -> dict[str, Any]:
 
 
 def compute_pca_2d(valid_emb: np.ndarray) -> tuple[list[list[float]], list[float]]:
-    n = valid_emb.shape[0]
-    if n == 0:
-        return [], [0.0, 0.0]
-    if n == 1:
-        return [[0.0, 0.0]], [1.0, 0.0]
-    centered = valid_emb - valid_emb.mean(axis=0, keepdims=True)
-    _, s, vt = np.linalg.svd(centered, full_matrices=False)
-    coords = centered @ vt[:2].T
-    if coords.shape[1] < 2:
-        coords = np.hstack([coords, np.zeros((n, 2 - coords.shape[1]), dtype=np.float32)])
-    var = s ** 2
-    total_var = float(var.sum()) if float(var.sum()) > 1e-12 else 1.0
-    ratio = [float(var[i] / total_var) if i < len(var) else 0.0 for i in range(2)]
-    return coords.tolist(), ratio
+    return sim.pca_2d(valid_emb)
 
 
 def compute_cosine_matrix(valid_emb: np.ndarray) -> list[list[float]]:
@@ -559,7 +566,10 @@ def list_saved_models() -> list[dict[str, Any]]:
 
 def append_job_log(job_id: str, msg: str) -> None:
     ts = time.strftime("%H:%M:%S")
-    _jobs[job_id]["logs"].append(f"[{ts}] {msg}")
+    with _jobs_lock:
+        job = _jobs.get(job_id)
+        if job is not None:
+            job["logs"].append(f"[{ts}] {msg}")
 
 
 def summarize_result(kind: str, result: dict[str, Any] | None) -> tuple[dict[str, Any], list[dict[str, str]]]:
@@ -783,14 +793,14 @@ def run_wsl_job(
 
 
 class InspectRequest(BaseModel):
-    smiles: list[str]
-    names: list[str] | None = None
+    smiles: list[str] = Field(max_length=MAX_SMILES_PER_REQUEST)
+    names: list[str] | None = Field(default=None, max_length=MAX_SMILES_PER_REQUEST)
 
 
 class EncodeRequest(BaseModel):
     engine: str = "windows"
-    smiles: list[str]
-    names: list[str] | None = None
+    smiles: list[str] = Field(max_length=MAX_SMILES_PER_REQUEST)
+    names: list[str] | None = Field(default=None, max_length=MAX_SMILES_PER_REQUEST)
     num_conformers: int = Field(default=10, ge=1, le=50)
     batch_size: int = Field(default=16, ge=1, le=128)
     chunk_size: int = Field(default=200, ge=10, le=5000)
@@ -800,8 +810,8 @@ class EncodeRequest(BaseModel):
 
 class TrainRequest(BaseModel):
     engine: str = "windows"
-    smiles: list[str]
-    y: list[Any]
+    smiles: list[str] = Field(max_length=MAX_SMILES_PER_REQUEST)
+    y: list[Any] = Field(max_length=MAX_SMILES_PER_REQUEST)
     task_type: str = "regression"
     model_name: str = "zao_model"
     n_trials: int = Field(default=10, ge=5, le=200)
@@ -818,16 +828,16 @@ class TrainRequest(BaseModel):
 
 class PredictRequest(BaseModel):
     model_name: str
-    smiles: list[str]
-    names: list[str] | None = None
+    smiles: list[str] = Field(max_length=MAX_SMILES_PER_REQUEST)
+    names: list[str] | None = Field(default=None, max_length=MAX_SMILES_PER_REQUEST)
 
 
 VALID_SCAFFOLD_TYPES = ("generic", "murcko")
 
 
 class ScaffoldRequest(BaseModel):
-    smiles: list[str]
-    names: list[str] | None = None
+    smiles: list[str] = Field(max_length=MAX_SMILES_PER_REQUEST)
+    names: list[str] | None = Field(default=None, max_length=MAX_SMILES_PER_REQUEST)
     scaffold_type: Literal["generic", "murcko"] = "generic"
     split_mode: str = "kfold"
     n_splits: int = Field(default=5, ge=2, le=20)
@@ -913,7 +923,93 @@ def _egmof_output_stamp(job_id: str | None = None) -> str:
     return f"{time.strftime('%Y%m%d_%H%M%S')}_{job_id or uuid.uuid4().hex[:6]}"
 
 
-def _new_cancellable_job(
+async def _read_upload_limited(
+    file: UploadFile,
+    max_bytes: int | None = None,
+    chunk_size: int = UPLOAD_CHUNK_BYTES,
+) -> bytes:
+    """Read an UploadFile in fixed chunks and abort with HTTP 413 as soon as max_bytes is exceeded."""
+    limit = MAX_UPLOAD_BYTES if max_bytes is None else max_bytes
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        read_size = min(chunk_size, limit - total + 1)
+        chunk = await file.read(read_size)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > limit:
+            if limit >= 1024 * 1024:
+                limit_label = f"{limit / (1024 * 1024):g} MB"
+            else:
+                limit_label = f"{limit} bytes"
+            raise HTTPException(
+                status_code=413,
+                detail=f"上传文件超过大小上限（{limit_label}）",
+            )
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+def _prune_finished_jobs_locked() -> None:
+    """Evict oldest finished jobs beyond MAX_RETAINED_JOBS; never evict queued/running jobs."""
+    finished_ids = [
+        jid for jid, rec in _jobs.items() if rec.get("status") in _TERMINAL_JOB_STATUSES
+    ]
+    excess = len(finished_ids) - MAX_RETAINED_JOBS
+    if excess > 0:
+        for old_id in finished_ids[:excess]:
+            _jobs.pop(old_id, None)
+            _cancel_events.pop(old_id, None)
+            _job_tickets.pop(old_id, None)
+            _job_meta.pop(old_id, None)
+
+
+def _create_job(kind: str) -> str:
+    job_id = uuid.uuid4().hex[:10]
+    with _jobs_lock:
+        _jobs[job_id] = {
+            "job_id": job_id,
+            "kind": kind,
+            "label": kind,
+            "status": "queued",
+            "logs": [],
+            "result": None,
+            "error": None,
+            "progress": {
+                "phase": "queued",
+                "current": 0,
+                "total": 0,
+                "percent": 0.0,
+            },
+        }
+    return job_id
+
+
+def _new_cancellable_job(kind: str) -> tuple[str, threading.Event]:
+    job_id = uuid.uuid4().hex[:10]
+    event = threading.Event()
+    with _jobs_lock:
+        _jobs[job_id] = {
+            "job_id": job_id,
+            "kind": kind,
+            "label": kind,
+            "status": "queued",
+            "logs": [],
+            "result": None,
+            "error": None,
+            "progress": {
+                "phase": "queued",
+                "current": 0,
+                "total": 0,
+                "percent": 0.0,
+            },
+        }
+        _cancel_events[job_id] = event
+    return job_id, event
+
+
+def _register_cancellable_job(
     kind: str,
     *,
     label: str = "",
@@ -921,11 +1017,31 @@ def _new_cancellable_job(
     params: dict[str, Any] | None = None,
     queue: bool = True,
 ) -> tuple[str, threading.Event, Any]:
+    """Register a cancellable job, enforcing queue / active job capacity with HTTP 429."""
     job_id = uuid.uuid4().hex[:10]
     display_label = label or kind
     event = threading.Event()
-    ticket = _job_lock.submit(job_id, kind, display_label) if queue else None
-    with _job_state_lock:
+    ticket = None
+    if queue:
+        try:
+            ticket = _job_lock.submit(job_id, kind, display_label)
+        except QueueFullError as exc:
+            raise HTTPException(
+                status_code=429,
+                detail=f"任务队列已满（上限 {_job_lock.max_queue_size}），请等待当前任务完成后重试",
+            ) from exc
+
+    limit = _job_lock.max_queue_size
+    with _jobs_lock:
+        if not queue and limit is not None:
+            active = sum(
+                1 for rec in _jobs.values() if rec.get("status") not in _TERMINAL_JOB_STATUSES
+            )
+            if active >= limit:
+                raise HTTPException(
+                    status_code=429,
+                    detail=f"任务队列已满（上限 {limit}），请等待当前任务完成后重试",
+                )
         _jobs[job_id] = {
             "job_id": job_id,
             "kind": kind,
@@ -950,6 +1066,21 @@ def _new_cancellable_job(
             "history_recorded": False,
         }
     return job_id, event, ticket
+
+
+def _remove_job(job_id: str) -> None:
+    with _jobs_lock:
+        _jobs.pop(job_id, None)
+        _cancel_events.pop(job_id, None)
+        _job_tickets.pop(job_id, None)
+        _job_meta.pop(job_id, None)
+
+
+def _set_job_running(job_id: str) -> None:
+    with _jobs_lock:
+        job = _jobs.get(job_id)
+        if job is not None:
+            job["status"] = "running"
 
 
 def _set_job_progress(
@@ -982,7 +1113,7 @@ def _check_cancelled(cancel_event: threading.Event, message: str = "任务已取
 
 
 def _begin_running_job(job_id: str, cancel_event: threading.Event, ticket: Any) -> bool:
-    with _job_state_lock:
+    with _jobs_lock:
         job = _jobs.get(job_id)
         if job is None:
             return False
@@ -991,14 +1122,38 @@ def _begin_running_job(job_id: str, cancel_event: threading.Event, ticket: Any) 
             _job_tickets.pop(job_id, None)
             return False
         job["status"] = "running"
-        if job["progress"].get("phase") == "queued":
-            job["progress"]["phase"] = "starting"
+        prog = job.get("progress")
+        if isinstance(prog, dict) and prog.get("phase") == "queued":
+            prog["phase"] = "starting"
         return True
 
 
+def _finish_job(
+    job_id: str,
+    status: str,
+    *,
+    result: Any = None,
+    error: str | None = None,
+) -> None:
+    with _jobs_lock:
+        job = _jobs.get(job_id)
+        if job is not None:
+            if result is not None:
+                job["result"] = result
+            if error is not None:
+                job["error"] = error
+            job["status"] = status
+            _jobs.move_to_end(job_id)
+        _cancel_events.pop(job_id, None)
+        _job_tickets.pop(job_id, None)
+        meta = _job_meta.get(job_id)
+        if meta is not None:
+            meta["history_recorded"] = True
+        _prune_finished_jobs_locked()
+
+
 def _mark_job_cancelled(job_id: str, reason: str = "任务已取消") -> None:
-    _jobs[job_id]["status"] = "cancelled"
-    _jobs[job_id]["error"] = reason
+    _finish_job(job_id, "cancelled", error=reason)
 
 
 def _finish_cancelled_job(
@@ -1008,10 +1163,11 @@ def _finish_cancelled_job(
     started_at: float | None = None,
 ) -> None:
     record_args: dict[str, Any] | None = None
-    with _job_state_lock:
+    with _jobs_lock:
         job = _jobs.get(job_id)
         if job is not None:
-            _mark_job_cancelled(job_id, reason)
+            job["status"] = "cancelled"
+            job["error"] = reason
             prog = job.get("progress") or {}
             _set_job_progress(
                 job_id,
@@ -1020,6 +1176,7 @@ def _finish_cancelled_job(
                 int(prog.get("total", 0)),
                 float(prog.get("percent", 0.0)),
             )
+            _jobs.move_to_end(job_id)
         _cancel_events.pop(job_id, None)
         _job_tickets.pop(job_id, None)
         meta = _job_meta.get(job_id)
@@ -1030,6 +1187,7 @@ def _finish_cancelled_job(
                 "engine": meta["engine"],
                 "params": meta["params"],
             }
+        _prune_finished_jobs_locked()
     if record_args is not None:
         record_history(
             job_id,
@@ -1043,7 +1201,7 @@ def _finish_cancelled_job(
 
 
 def _cleanup_job_handles(job_id: str) -> None:
-    with _job_state_lock:
+    with _jobs_lock:
         _cancel_events.pop(job_id, None)
         _job_tickets.pop(job_id, None)
         meta = _job_meta.get(job_id)
@@ -1051,17 +1209,62 @@ def _cleanup_job_handles(job_id: str) -> None:
             meta["history_recorded"] = True
 
 
+def _submit_or_429(job_id: str, kind: str, label: str) -> Any:
+    try:
+        return _job_lock.submit(job_id, kind, label)
+    except QueueFullError as exc:
+        _remove_job(job_id)
+        raise HTTPException(
+            status_code=429,
+            detail=f"任务队列已满（上限 {_job_lock.max_queue_size}），请等待当前任务完成后重试",
+        ) from exc
+
+
+def _create_background_job_or_429(kind: str) -> str:
+    """Register a non-GPU background job, rejecting with HTTP 429 if active jobs hit the queue cap."""
+    job_id = uuid.uuid4().hex[:10]
+    limit = _job_lock.max_queue_size
+    with _jobs_lock:
+        if limit is not None:
+            active = sum(
+                1 for rec in _jobs.values() if rec.get("status") not in _TERMINAL_JOB_STATUSES
+            )
+            if active >= limit:
+                raise HTTPException(
+                    status_code=429,
+                    detail=f"任务队列已满（上限 {limit}），请等待当前任务完成后重试",
+                )
+        _jobs[job_id] = {
+            "job_id": job_id,
+            "kind": kind,
+            "label": kind,
+            "status": "queued",
+            "logs": [],
+            "result": None,
+            "error": None,
+            "progress": {
+                "phase": "queued",
+                "current": 0,
+                "total": 0,
+                "percent": 0.0,
+            },
+        }
+    return job_id
+
+
 def _job_public_payload(job_id: str) -> dict[str, Any] | None:
-    job = _jobs.get(job_id)
-    if job is None:
-        return None
-    ticket = _job_tickets.get(job_id)
-    status = job["status"]
+    with _jobs_lock:
+        job = _jobs.get(job_id)
+        if job is None:
+            return None
+        ticket = _job_tickets.get(job_id)
+        status = job["status"]
+        cancellable = job_id in _cancel_events and status in ("queued", "running", "cancelling")
+        progress = dict(job.get("progress") or {"phase": status, "current": 0, "total": 0, "percent": 0.0})
+        snapshot = dict(job)
     queue_pos = _job_lock.position(ticket) if ticket is not None and status == "queued" else 0
-    cancellable = job_id in _cancel_events and status in ("queued", "running", "cancelling")
-    progress = dict(job.get("progress") or {"phase": status, "current": 0, "total": 0, "percent": 0.0})
     return {
-        **job,
+        **snapshot,
         "queue_position": queue_pos,
         "cancellable": cancellable,
         "progress": progress,
@@ -1174,7 +1377,7 @@ def inspect_molecules(req: InspectRequest):
 
 @app.post("/api/parse-csv")
 async def parse_csv(file: UploadFile = File(...)):
-    raw_bytes = await file.read()
+    raw_bytes = await _read_upload_limited(file)
     text = raw_bytes.decode("utf-8-sig", errors="replace").strip()
     if not text:
         raise HTTPException(status_code=400, detail="上传文件为空")
@@ -1242,7 +1445,7 @@ def start_encode(req: EncodeRequest):
         "n_jobs": req.n_jobs,
         "前缀": prefix,
     }
-    job_id, cancel_event, ticket = _new_cancellable_job(
+    job_id, cancel_event, ticket = _register_cancellable_job(
         "encode",
         label=f"编码 {len(req.smiles)} 个分子",
         engine=req.engine,
@@ -1371,9 +1574,7 @@ def start_encode(req: EncodeRequest):
                         f"编码完成：成功 {len(valid_indices)}/{total}，耗时 {elapsed:.2f}s，峰值显存 {peak_vram:.1f} MiB",
                     )
 
-                _jobs[job_id]["result"] = res
-                _jobs[job_id]["status"] = "done"
-                _cleanup_job_handles(job_id)
+                _finish_job(job_id, "done", result=res)
                 record_history(
                     job_id,
                     "encode",
@@ -1390,9 +1591,7 @@ def start_encode(req: EncodeRequest):
                 _finish_cancelled_job(job_id, str(exc), started_at=started)
             except Exception as exc:
                 append_job_log(job_id, f"任务失败：{exc}")
-                _jobs[job_id]["error"] = str(exc)
-                _jobs[job_id]["status"] = "error"
-                _cleanup_job_handles(job_id)
+                _finish_job(job_id, "error", error=str(exc))
                 record_history(
                     job_id,
                     "encode",
@@ -1439,7 +1638,7 @@ def start_train(req: TrainRequest):
         "n_trials": req.n_trials,
         "cv": req.cv,
     }
-    job_id, cancel_event, ticket = _new_cancellable_job(
+    job_id, cancel_event, ticket = _register_cancellable_job(
         "train",
         label=f"训练 {model_stem}",
         engine=req.engine,
@@ -1582,9 +1781,7 @@ def start_train(req: TrainRequest):
                 }
                 meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
                 _set_job_progress(job_id, "done", 4, 4, 100.0)
-                _jobs[job_id]["result"] = res
-                _jobs[job_id]["status"] = "done"
-                _cleanup_job_handles(job_id)
+                _finish_job(job_id, "done", result=res)
                 record_history(
                     job_id,
                     "train",
@@ -1602,9 +1799,7 @@ def start_train(req: TrainRequest):
                 _finish_cancelled_job(job_id, str(exc), started_at=started)
             except Exception as exc:
                 append_job_log(job_id, f"训练失败：{exc}")
-                _jobs[job_id]["error"] = str(exc)
-                _jobs[job_id]["status"] = "error"
-                _cleanup_job_handles(job_id)
+                _finish_job(job_id, "error", error=str(exc))
                 record_history(
                     job_id,
                     "train",
@@ -1644,7 +1839,7 @@ def start_predict(req: PredictRequest):
     out_csv = OUTPUTS_DIR / f"pred_{model_stem}_{ts}.csv"
 
     params = {"模型": model_stem, "分子数": len(req.smiles)}
-    job_id, cancel_event, ticket = _new_cancellable_job(
+    job_id, cancel_event, ticket = _register_cancellable_job(
         "predict",
         label=f"预测 {len(req.smiles)} 个分子",
         engine=engine,
@@ -1725,9 +1920,7 @@ def start_predict(req: PredictRequest):
                     _set_job_progress(job_id, "done", total, total, 100.0)
                     append_job_log(job_id, f"预测完成：耗时 {elapsed:.2f}s，已导出 {out_csv.name}")
 
-                _jobs[job_id]["result"] = res
-                _jobs[job_id]["status"] = "done"
-                _cleanup_job_handles(job_id)
+                _finish_job(job_id, "done", result=res)
                 record_history(
                     job_id,
                     "predict",
@@ -1743,9 +1936,7 @@ def start_predict(req: PredictRequest):
                 _finish_cancelled_job(job_id, str(exc), started_at=started)
             except Exception as exc:
                 append_job_log(job_id, f"预测失败：{exc}")
-                _jobs[job_id]["error"] = str(exc)
-                _jobs[job_id]["status"] = "error"
-                _cleanup_job_handles(job_id)
+                _finish_job(job_id, "error", error=str(exc))
                 record_history(
                     job_id,
                     "predict",
@@ -1770,13 +1961,13 @@ def get_job(job_id: str):
 
 @app.post("/api/jobs/{job_id}/cancel")
 def cancel_job(job_id: str):
-    job = _jobs.get(job_id)
-    if job is None:
-        raise HTTPException(status_code=404, detail="任务不存在")
     record_args: dict[str, Any] | None = None
-    with _job_state_lock:
+    with _jobs_lock:
+        job = _jobs.get(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="任务不存在")
         status = job["status"]
-        if status in ("done", "error", "cancelled"):
+        if status in _TERMINAL_JOB_STATUSES:
             return {"ok": True, "status": status}
         event = _cancel_events.get(job_id)
         if event is None:
@@ -1786,9 +1977,11 @@ def cancel_job(job_id: str):
             ticket = _job_tickets.pop(job_id, None)
             if ticket is not None:
                 _job_lock.drop(ticket)
-            append_job_log(job_id, "任务在排队时被取消")
-            _mark_job_cancelled(job_id, "任务在排队时被取消")
+            job["logs"].append(f"[{time.strftime('%H:%M:%S')}] 任务在排队时被取消")
+            job["status"] = "cancelled"
+            job["error"] = "任务在排队时被取消"
             _set_job_progress(job_id, "cancelled", 0, 0, 0.0)
+            _jobs.move_to_end(job_id)
             _cancel_events.pop(job_id, None)
             meta = _job_meta.get(job_id)
             if meta is not None and not meta["history_recorded"]:
@@ -1798,11 +1991,12 @@ def cancel_job(job_id: str):
                     "engine": meta["engine"],
                     "params": meta["params"],
                 }
-            final_status = job["status"]
+            _prune_finished_jobs_locked()
+            final_status = "cancelled"
         else:
             if status != "cancelling":
                 job["status"] = "cancelling"
-                append_job_log(job_id, "已请求取消，等待当前步骤安全停止…")
+                job["logs"].append(f"[{time.strftime('%H:%M:%S')}] 已请求取消，等待当前步骤安全停止…")
             final_status = job["status"]
     if record_args is not None:
         record_history(
@@ -2009,7 +2203,7 @@ def start_search(req: SearchRequest):
     }
     # Only a brand-new query molecule needs the shared model, so an in-library
     # lookup stays instant even while a long encode job holds the queue.
-    job_id, cancel_event, ticket = _new_cancellable_job(
+    job_id, cancel_event, ticket = _register_cancellable_job(
         "search",
         label="检索（需编码查询分子）" if needs_model else f"检索 {req.library}",
         engine="local",
@@ -2097,18 +2291,14 @@ def start_search(req: SearchRequest):
                     return
                 started = time.time()
                 res = run()
-            _jobs[job_id]["result"] = res
-            _jobs[job_id]["status"] = "done"
-            _cleanup_job_handles(job_id)
+            _finish_job(job_id, "done", result=res)
             record_history(job_id, "search", "done", params=params, result=res, started_at=started)
         except ProcessCancelled as exc:
             append_job_log(job_id, str(exc))
             _finish_cancelled_job(job_id, str(exc), started_at=started)
         except Exception as exc:
             append_job_log(job_id, f"检索失败：{exc}")
-            _jobs[job_id]["error"] = str(exc)
-            _jobs[job_id]["status"] = "error"
-            _cleanup_job_handles(job_id)
+            _finish_job(job_id, "error", error=str(exc))
             record_history(job_id, "search", "error", params=params, error=str(exc), started_at=started)
 
     threading.Thread(target=worker, daemon=True).start()
@@ -2128,7 +2318,7 @@ def start_cluster(req: ClusterRequest):
         )
 
     params = {"库": req.library, "k": req.k, "挑选": req.pick_count, "seed": req.seed}
-    job_id, cancel_event, _ = _new_cancellable_job(
+    job_id, cancel_event, _ = _register_cancellable_job(
         "cluster",
         label=f"聚类 {req.library} (k={req.k})",
         engine="local",
@@ -2251,18 +2441,14 @@ def start_cluster(req: ClusterRequest):
             sil_text = "不适用" if silhouette is None else f"{silhouette:.3f}"
             _set_job_progress(job_id, "done", 4, 4, 100.0)
             append_job_log(job_id, f"聚类完成：{len(clusters)} 个非空簇，轮廓系数 {sil_text}")
-            _jobs[job_id]["result"] = res
-            _jobs[job_id]["status"] = "done"
-            _cleanup_job_handles(job_id)
+            _finish_job(job_id, "done", result=res)
             record_history(job_id, "cluster", "done", params=params, result=res, started_at=started)
         except ProcessCancelled as exc:
             append_job_log(job_id, str(exc))
             _finish_cancelled_job(job_id, str(exc), started_at=started)
         except Exception as exc:
             append_job_log(job_id, f"聚类失败：{exc}")
-            _jobs[job_id]["error"] = str(exc)
-            _jobs[job_id]["status"] = "error"
-            _cleanup_job_handles(job_id)
+            _finish_job(job_id, "error", error=str(exc))
             record_history(job_id, "cluster", "error", params=params, error=str(exc), started_at=started)
 
     threading.Thread(target=worker, daemon=True).start()
@@ -2278,20 +2464,21 @@ def start_cluster(req: ClusterRequest):
 def get_queue():
     """Who holds the single task slot right now, and who is waiting behind them."""
     snapshot = _job_lock.snapshot()
-    for item in [snapshot["running"]] + snapshot["queued"]:
-        if item:
-            jid = item["job_id"]
-            job = _jobs.get(jid)
-            item["job_status"] = job["status"] if job else "unknown"
-            item["queue_position"] = item["position"]
-            item["cancellable"] = bool(
-                jid in _cancel_events and job and job["status"] in ("queued", "running", "cancelling")
-            )
-            item["progress"] = (
-                dict(job.get("progress") or {"phase": item["state"], "current": 0, "total": 0, "percent": 0.0})
-                if job
-                else {"phase": item["state"], "current": 0, "total": 0, "percent": 0.0}
-            )
+    with _jobs_lock:
+        for item in [snapshot["running"]] + snapshot["queued"]:
+            if item:
+                jid = item["job_id"]
+                job = _jobs.get(jid)
+                item["job_status"] = job["status"] if job else "unknown"
+                item["queue_position"] = item["position"]
+                item["cancellable"] = bool(
+                    jid in _cancel_events and job and job["status"] in ("queued", "running", "cancelling")
+                )
+                item["progress"] = (
+                    dict(job.get("progress") or {"phase": item["state"], "current": 0, "total": 0, "percent": 0.0})
+                    if job
+                    else {"phase": item["state"], "current": 0, "total": 0, "percent": 0.0}
+                )
     return snapshot
 
 
@@ -2402,7 +2589,7 @@ def egmof_demo():
 
 @app.post("/api/egmof/parse-mof-csv")
 async def egmof_parse_mof_csv(file: UploadFile = File(...)):
-    raw_bytes = await file.read()
+    raw_bytes = await _read_upload_limited(file)
     text = raw_bytes.decode("utf-8-sig", errors="replace").strip()
     if not text:
         raise HTTPException(status_code=400, detail="上传文件为空")
@@ -2465,7 +2652,7 @@ def egmof_start_generate(req: EgmofGenerateRequest):
         )
 
     params = {"target": req.target, "样本数": req.num_samples, "sampler": req.sampler}
-    job_id, cancel_event, ticket = _new_cancellable_job(
+    job_id, cancel_event, ticket = _register_cancellable_job(
         "egmof_generate",
         label=f"生成 {req.num_samples} 个 MOF",
         engine=req.device,
@@ -2537,17 +2724,19 @@ def egmof_start_generate(req: EgmofGenerateRequest):
                     job_id,
                     f"完成：有效 MOF {len(mofs)} 个，提取独特有机配体 {extracted['summary']['unique_linkers']} 个（通过 ZAO 校验 {extracted['summary']['zao_eligible_count']} 个）",
                 )
-                _jobs[job_id]["result"] = {
-                    "ok": True,
-                    "metrics": metrics,
-                    "mofs_count": len(mofs),
-                    "mof_csv_name": mof_csv.name if mof_csv.is_file() else None,
-                    "output_linkers_csv_name": linkers_csv_name,
-                    "raw_mofs": mofs,
-                    **extracted,
-                }
-                _jobs[job_id]["status"] = "done"
-                _cleanup_job_handles(job_id)
+                _finish_job(
+                    job_id,
+                    "done",
+                    result={
+                        "ok": True,
+                        "metrics": metrics,
+                        "mofs_count": len(mofs),
+                        "mof_csv_name": mof_csv.name if mof_csv.is_file() else None,
+                        "output_linkers_csv_name": linkers_csv_name,
+                        "raw_mofs": mofs,
+                        **extracted,
+                    },
+                )
                 record_history(
                     job_id,
                     "egmof_generate",
@@ -2569,9 +2758,7 @@ def egmof_start_generate(req: EgmofGenerateRequest):
                 _finish_cancelled_job(job_id, str(exc), started_at=started)
             except Exception as exc:
                 append_job_log(job_id, f"egmof-rs 任务失败：{exc}")
-                _jobs[job_id]["error"] = str(exc)
-                _jobs[job_id]["status"] = "error"
-                _cleanup_job_handles(job_id)
+                _finish_job(job_id, "error", error=str(exc))
                 record_history(
                     job_id,
                     "egmof_generate",
@@ -2603,7 +2790,7 @@ def egmof_build_cif(req: EgmofBuildCifRequest):
         )
 
     params = {"MOF 数": len(req.mof_names), "opt_engine": req.opt_engine}
-    job_id, cancel_event, ticket = _new_cancellable_job(
+    job_id, cancel_event, ticket = _register_cancellable_job(
         "egmof_cif",
         label=f"组装 {len(req.mof_names)} 个 CIF",
         engine=req.opt_engine,
@@ -2635,9 +2822,7 @@ def egmof_build_cif(req: EgmofBuildCifRequest):
                     job_id,
                     f"CIF 组装完成：成功 {res['success_count']}/{res['requested_count']}，打包为 {res['zip_filename']}",
                 )
-                _jobs[job_id]["result"] = res
-                _jobs[job_id]["status"] = "done"
-                _cleanup_job_handles(job_id)
+                _finish_job(job_id, "done", result=res)
                 record_history(
                     job_id,
                     "egmof_cif",
@@ -2656,9 +2841,7 @@ def egmof_build_cif(req: EgmofBuildCifRequest):
                 _finish_cancelled_job(job_id, str(exc), started_at=started)
             except Exception as exc:
                 append_job_log(job_id, f"CIF 组装失败：{exc}")
-                _jobs[job_id]["error"] = str(exc)
-                _jobs[job_id]["status"] = "error"
-                _cleanup_job_handles(job_id)
+                _finish_job(job_id, "error", error=str(exc))
                 record_history(
                     job_id,
                     "egmof_cif",

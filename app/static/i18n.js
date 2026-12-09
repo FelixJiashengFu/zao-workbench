@@ -54,6 +54,7 @@
       "toast.unloaded": "已卸载本机模型",
       "toast.no_model_loaded": "当前无驻留模型",
 
+      "nav.skip_to_main": "跳至主内容",
       "nav.aria": "工作台功能模块",
       "nav.group.workflow": "工作流 · Workflow",
       "nav.group.extensions": "拓展 · Extensions",
@@ -220,6 +221,7 @@
       "search.no_hits": "没有满足条件的命中，试试降低最低相似度。",
       "search.toast_no_lib": "请先选择一个表征库（需要先编码过一批分子）",
       "search.toast_no_smi": "请输入查询 SMILES",
+      "search.toast_done": "相似性检索完成，返回 {returned} 条命中结果",
 
       "cluster.eyebrow": "Chemical Space · Clustering",
       "cluster.title": "化学空间聚类与多样性挑选",
@@ -251,6 +253,7 @@
       "cluster.row_rep": "代表：{name} · 簇内平均余弦 {sim}",
       "cluster.pick_meta": "{n} 个 · 两两余弦距离最小 {min}，平均 {mean}",
       "cluster.toast_no_lib": "请先选择一个表征库",
+      "cluster.toast_done": "聚类完成：{k} 个簇，已挑选 {picked} 个代表性分子",
 
       "train.eyebrow": "Predict · Modeling",
       "train.title": "分子性质预测建模 (ZAORegressor / ZAOClassifier)",
@@ -340,6 +343,7 @@
       "scaffold.col_split": "划分归属",
       "scaffold.preset_toast": "已载入 12 个骨架对照分子",
       "scaffold.toast_no_smiles": "请先输入 SMILES 列表",
+      "scaffold.toast_done": "骨架划分完成：{total} 个分子，共 {unique} 种独特骨架",
       "scaffold.max_val": "{cnt} 个 ({pct}%)",
       "scaffold.acyclic": "无环结构",
       "scaffold.mol_count": "包含分子数: {cnt}",
@@ -612,6 +616,7 @@
       "toast.unloaded": "Local model unloaded",
       "toast.no_model_loaded": "No model currently loaded",
 
+      "nav.skip_to_main": "Skip to main content",
       "nav.aria": "Workbench modules",
       "nav.group.workflow": "Workflow",
       "nav.group.extensions": "Extensions",
@@ -778,6 +783,7 @@
       "search.no_hits": "No hits matched your filters. Try lowering the minimum similarity.",
       "search.toast_no_lib": "Select an embedding library first (encode a batch first)",
       "search.toast_no_smi": "Please enter a query SMILES",
+      "search.toast_done": "Similarity search complete: returned {returned} hits",
 
       "cluster.eyebrow": "Chemical Space · Clustering",
       "cluster.title": "Chemical Space Clustering & Diversity Picking",
@@ -809,6 +815,7 @@
       "cluster.row_rep": "Rep: {name} · Mean intra-cos {sim}",
       "cluster.pick_meta": "{n} picked · pairwise cosine dist min {min}, mean {mean}",
       "cluster.toast_no_lib": "Please select an embedding library first",
+      "cluster.toast_done": "Clustering complete: {k} clusters, {picked} diverse picks",
 
       "train.eyebrow": "Predict · Modeling",
       "train.title": "Property Modeling (ZAORegressor / ZAOClassifier)",
@@ -898,6 +905,7 @@
       "scaffold.col_split": "Split",
       "scaffold.preset_toast": "Loaded 12 scaffold comparison molecules",
       "scaffold.toast_no_smiles": "Please enter a SMILES list first",
+      "scaffold.toast_done": "Scaffold split complete: {total} molecules across {unique} unique scaffolds",
       "scaffold.max_val": "{cnt} ({pct}%)",
       "scaffold.acyclic": "Acyclic",
       "scaffold.mol_count": "Molecules: {cnt}",
@@ -1286,17 +1294,24 @@
       root.lang = next === "en" ? "en" : "zh-CN";
       root.setAttribute("data-lang", next);
       document.title = t("app.title");
-      applyDom(document);
-      updateToggleButton();
-      if (persist) {
-        try {
-          localStorage.setItem(KEY, next);
-        } catch (_) {
-          /* 隐私模式下忽略 */
+      const applyAndNotify = () => {
+        applyDom(document);
+        updateToggleButton();
+        if (persist) {
+          try {
+            localStorage.setItem(KEY, next);
+          } catch (_) {
+            /* 隐私模式下忽略 */
+          }
         }
-      }
-      if (typeof window !== "undefined" && typeof CustomEvent === "function") {
-        window.dispatchEvent(new CustomEvent("zao-lang-change", { detail: { lang: next } }));
+        if (typeof window !== "undefined" && typeof CustomEvent === "function") {
+          window.dispatchEvent(new CustomEvent("zao-lang-change", { detail: { lang: next } }));
+        }
+      };
+      if (typeof window !== "undefined" && window.ZAO_ANNOUNCE && typeof window.ZAO_ANNOUNCE.muteDuring === "function") {
+        window.ZAO_ANNOUNCE.muteDuring(applyAndNotify);
+      } else {
+        applyAndNotify();
       }
     }
     return next;

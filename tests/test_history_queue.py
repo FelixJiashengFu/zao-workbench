@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from app import history  # noqa: E402
-from app.jobqueue import FifoJobLock  # noqa: E402
+from app.jobqueue import FifoJobLock, QueueFullError  # noqa: E402
 
 
 class FifoJobLockTests(unittest.TestCase):
@@ -159,6 +159,41 @@ class FifoJobLockTests(unittest.TestCase):
             self.assertTrue(t.dropped)
             self.assertIsNone(t.started_at)
             self.assertEqual(lock.snapshot()["total"], 0)
+
+    def test_max_queue_size_enforced_and_reclaimed(self):
+        lock = FifoJobLock(max_queue_size=2)
+        self.assertEqual(lock.max_queue_size, 2)
+        t1 = lock.submit("j1", "encode")
+        t2 = lock.submit("j2", "encode")
+        with self.assertRaises(QueueFullError):
+            lock.submit("j3", "encode")
+        self.assertEqual(lock.snapshot()["total"], 2)
+
+        # Finishing the running ticket frees a slot.
+        with lock(t1):
+            pass
+        t3 = lock.submit("j3", "encode")
+        self.assertEqual(lock.snapshot()["total"], 2)
+
+        # Dropping a waiting ticket also frees a slot.
+        lock.drop(t2)
+        t4 = lock.submit("j4", "encode")
+        self.assertEqual(lock.snapshot()["total"], 2)
+        lock.drop(t3)
+        lock.drop(t4)
+        self.assertEqual(lock.snapshot()["total"], 0)
+
+    def test_max_queue_size_validation_and_unbounded(self):
+        with self.assertRaises(ValueError):
+            FifoJobLock(max_queue_size=0)
+        with self.assertRaises(ValueError):
+            FifoJobLock(max_queue_size=-5)
+
+        unbounded = FifoJobLock(max_queue_size=None)
+        tickets = [unbounded.submit(f"u{i}", "encode") for i in range(40)]
+        self.assertEqual(unbounded.snapshot()["total"], 40)
+        for t in tickets:
+            unbounded.drop(t)
 
 
 class HistoryTests(unittest.TestCase):

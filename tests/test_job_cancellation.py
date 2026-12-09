@@ -39,7 +39,7 @@ class StaticCancellationWiringTests(unittest.TestCase):
         ):
             m = re.search(rf"def {fn_name}\(.*?\n(?=@app\.|\Z)", src, flags=re.S)
             self.assertIsNotNone(m, f"missing endpoint {fn_name}")
-            self.assertIn("_new_cancellable_job(", m.group(0), f"{fn_name} must register via _new_cancellable_job")
+            self.assertIn("_register_cancellable_job(", m.group(0), f"{fn_name} must register via _register_cancellable_job")
 
     def test_html_panels_have_cancel_buttons_and_progress_bars(self):
         html = INDEX_HTML.read_text(encoding="utf-8")
@@ -180,9 +180,9 @@ class ServerJobCancellationTests(unittest.TestCase):
 
     def test_cancel_queued_job_drops_immediately_and_records_history(self):
         srv = self.server
-        j1, ev1, t1 = srv._new_cancellable_job("encode", label="Job 1", engine="windows", params={"分子数": 10})
-        j2, ev2, t2 = srv._new_cancellable_job("train", label="Job 2", engine="windows", params={"模型": "m1"})
-        j3, ev3, t3 = srv._new_cancellable_job("predict", label="Job 3", engine="windows", params={"分子数": 5})
+        j1, ev1, t1 = srv._register_cancellable_job("encode", label="Job 1", engine="windows", params={"分子数": 10})
+        j2, ev2, t2 = srv._register_cancellable_job("train", label="Job 2", engine="windows", params={"模型": "m1"})
+        j3, ev3, t3 = srv._register_cancellable_job("predict", label="Job 3", engine="windows", params={"分子数": 5})
 
         release_j1 = threading.Event()
         j1_running = threading.Event()
