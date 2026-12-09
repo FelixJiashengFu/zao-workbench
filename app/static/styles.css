@@ -42,9 +42,23 @@ button, input, select, textarea {
   font-size: inherit;
 }
 
-button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, a:focus-visible {
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+a:focus-visible,
+.viz-wrap svg rect:focus-visible,
+.viz-wrap svg circle:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+.viz-wrap svg .chart-mark:focus-visible,
+.viz-wrap svg .chart-mark.is-focused {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  stroke: var(--text-primary);
+  stroke-width: 2.5px;
 }
 
 .sr-only {
