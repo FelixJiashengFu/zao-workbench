@@ -18,7 +18,6 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-import joblib
 import numpy as np
 import torch
 import zao as zao_pkg
@@ -54,6 +53,7 @@ from .egmof_bridge import (
 )
 from .jobqueue import FifoJobLock
 from .local_guard import LocalOnlyGuard
+from .model_io import load_verified_model, save_signed_model
 
 WORKSPACE_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -482,7 +482,12 @@ def compute_cosine_matrix(valid_emb: np.ndarray) -> list[list[float]]:
 def list_recent_files(folder: Path, limit: int = 25) -> list[dict[str, Any]]:
     items = []
     for p in sorted(folder.iterdir(), key=lambda x: x.stat().st_mtime, reverse=True):
-        if p.is_file() and not p.name.startswith("._") and not p.name.endswith(".meta.json"):
+        if (
+            p.is_file()
+            and not p.name.startswith("._")
+            and not p.name.endswith(".meta.json")
+            and not p.name.endswith(".sig")
+        ):
             st = p.stat()
             items.append(
                 {
@@ -1290,7 +1295,7 @@ def start_train(req: TrainRequest):
                         torch.cuda.max_memory_allocated() / (1024 ** 2) if torch.cuda.is_available() else 0.0
                     )
 
-                    joblib.dump(est, model_path)
+                    save_signed_model(est, model_path)
                     cv_scores = {
                         name: round(float(learner.best_score_), 4)
                         for name, learner in zip(
@@ -1439,7 +1444,7 @@ def start_predict(req: PredictRequest):
                 else:
                     append_job_log(job_id, f"本机引擎开始预测，模型={model_stem}，分子数={len(req.smiles)}")
                     t0 = time.perf_counter()
-                    est = joblib.load(model_path)
+                    est = load_verified_model(model_path)
                     pred = est.predict(req.smiles)
                     elapsed = time.perf_counter() - t0
 
