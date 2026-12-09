@@ -23,6 +23,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+from .csv_safety import sanitize_csv_row, unsanitize_csv_cell
+
 # A library larger than this is rejected rather than silently truncated: the
 # cosine/k-means passes are O(n·d) per iteration and the browser would choke on
 # the response long before the server does.
@@ -196,8 +198,8 @@ def read_library_index(csv_path: Path) -> tuple[list[str], list[str]]:
         for row in reader:
             if not row:
                 continue
-            names.append(row[i_name] if len(row) > i_name else "")
-            smiles.append(row[i_smi] if len(row) > i_smi else "")
+            names.append(unsanitize_csv_cell(row[i_name]) if len(row) > i_name else "")
+            smiles.append(unsanitize_csv_cell(row[i_smi]) if len(row) > i_smi else "")
     return names, smiles
 
 
@@ -461,8 +463,8 @@ def round_or_none(value: Any, digits: int = 4) -> float | None:
 def write_rows_csv(path: Path, header: list[str], rows: list[list[Any]]) -> None:
     with path.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.writer(handle)
-        writer.writerow(header)
-        writer.writerows(rows)
+        writer.writerow(sanitize_csv_row(header))
+        writer.writerows(sanitize_csv_row(row) for row in rows)
 
 
 def dump_json(path: Path, payload: dict[str, Any]) -> None:

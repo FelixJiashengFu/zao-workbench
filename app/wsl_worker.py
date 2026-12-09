@@ -15,6 +15,11 @@ from sklearn.metrics import accuracy_score, f1_score, mean_absolute_error, r2_sc
 from zao import ZAOClassifier, ZAORegressor, ZAOTransformer
 from zao.predictors.estimator import default_features
 
+try:
+    from .csv_safety import sanitize_csv_row
+except ImportError:
+    from csv_safety import sanitize_csv_row
+
 
 def log_line(log_file: Path, msg: str) -> None:
     ts = time.strftime("%H:%M:%S")
@@ -89,7 +94,10 @@ def run_encode(req: dict, log_file: Path) -> dict:
         writer = csv.writer(f)
         writer.writerow(["name", "smiles"] + [f"zao{i}" for i in range(X.shape[1])])
         for nm, smi, row in zip(names, smiles, X, strict=True):
-            writer.writerow([nm, smi] + ["" if np.isnan(v) else f"{float(v):.9g}" for v in row])
+            writer.writerow(
+                sanitize_csv_row([nm, smi])
+                + ["" if np.isnan(v) else f"{float(v):.9g}" for v in row]
+            )
 
     valid_mask = ~np.isnan(X[:, 0])
     valid_indices = [int(i) for i in np.flatnonzero(valid_mask)]
@@ -287,7 +295,7 @@ def run_predict(req: dict, log_file: Path) -> dict:
             else:
                 val = str(p)
                 str_val = str(p)
-            writer.writerow([nm, smi, str_val])
+            writer.writerow(sanitize_csv_row([nm, smi, str_val]))
             rows.append({"index": i, "name": nm, "smiles": smi, "prediction": val})
 
     log_line(log_file, f"预测完成：耗时 {elapsed:.2f}s，结果已导出 {output_csv.name}")
