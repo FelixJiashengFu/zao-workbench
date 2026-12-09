@@ -1,0 +1,139 @@
+"""Regression guards for keyboard focus visibility and nested file-label markup."""
+
+from __future__ import annotations
+
+import re
+import unittest
+from html.parser import HTMLParser
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+STATIC = ROOT / "app" / "static"
+INDEX_HTML = STATIC / "index.html"
+STYLES_CSS = STATIC / "styles.css"
+GLASS_CSS = STATIC / "glass.css"
+
+
+class _FileLabelParser(HTMLParser):
+    """Collect <label class="... file-label"> blocks and their direct/nested children."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.labels: list[dict] = []
+        self._current: dict | None = None
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attr_map = dict(attrs)
+        if tag == "label" and "file-label" in (attr_map.get("class") or "").split():
+            self._current = {
+                "attrs": attr_map,
+                "spans": [],
+                "inputs": [],
+            }
+            return
+        if self._current is not None:
+            if tag == "span":
+                self._current["spans"].append(attr_map)
+            elif tag == "input":
+                self._current["inputs"].append(attr_map)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "label" and self._current is not None:
+            self.labels.append(self._current)
+            self._current = None
+
+
+class NestedFileLabelMarkupTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.html = INDEX_HTML.read_text(encoding="utf-8")
+        parser = _FileLabelParser()
+        parser.feed(self.html)
+        self.file_labels = parser.labels
+
+    def test_all_three_file_inputs_are_nested_in_file_labels(self) -> None:
+        expected = {
+            "encode-file-input": "encode.import_file",
+            "train-file-input": "train.import_csv",
+            "egmof-file-input": "egmof.import_csv",
+        }
+        self.assertEqual(len(self.file_labels), 3)
+        seen: dict[str, str] = {}
+        for label in self.file_labels:
+            label_attrs = label["attrs"]
+            self.assertNotIn(
+                "data-i18n",
+                label_attrs,
+                "data-i18n must live on a child <span> so i18n.applyDom() preserves the nested <input>",
+            )
+            self.assertEqual(len(label["inputs"]), 1, "each .file-label must wrap one <input type='file'>")
+            inp = label["inputs"][0]
+            self.assertEqual(inp.get("type"), "file")
+            self.assertIn("sr-only", (inp.get("class") or "").split())
+            self.assertEqual(label_attrs.get("for"), inp.get("id"))
+
+            i18n_spans = [s for s in label["spans"] if s.get("data-i18n")]
+            self.assertEqual(len(i18n_spans), 1, "each .file-label must contain one data-i18n <span>")
+            seen[inp["id"]] = i18n_spans[0]["data-i18n"]
+
+        self.assertEqual(seen, expected)
+
+
+class FocusTokenAndRuleTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.styles = STYLES_CSS.read_text(encoding="utf-8")
+        self.glass = GLASS_CSS.read_text(encoding="utf-8")
+
+    def test_no_outline_none_on_focused_form_inputs(self) -> None:
+        for name, css in (("styles.css", self.styles), ("glass.css", self.glass)):
+            match = re.search(
+                r"\.input-text:focus\s*,\s*\.input-select:focus\s*,\s*\.code-textarea:focus\s*\{([^}]*)\}",
+                css,
+                flags=re.S,
+            )
+            self.assertIsNotNone(match, f"{name}: missing focused input rule")
+            body = match.group(1)
+            self.assertNotRegex(body, r"\boutline\s*:\s*none\b", f"{name}: must not set outline: none on inputs")
+            self.assertIn("border-color:", body)
+            self.assertIn("var(--ring)", body)
+
+    def test_focus_color_tokens_defined(self) -> None:
+        self.assertIn("--focus-color:", self.styles)
+        self.assertIn("--focus-color: #c74733;", self.glass)
+        self.assertIn("--focus-color: #f0715c;", self.glass)
+
+    def test_shared_focus_visible_includes_summary_and_file_label_with_fallback(self) -> None:
+        for name, css in (("styles.css", self.styles), ("glass.css", self.glass)):
+            self.assertIn("summary:focus-visible", css, f"{name}: missing summary:focus-visible")
+            self.assertIn(
+                ".file-label:has(input:focus-visible)",
+                css,
+                f"{name}: missing .file-label:has(input:focus-visible)",
+            )
+            self.assertIn(
+                "@supports not selector(:has(*))",
+                css,
+                f"{name}: missing @supports not selector(:has(*)) fallback",
+            )
+            self.assertIn(".file-label:focus-within", css, f"{name}: missing .file-label:focus-within fallback")
+            self.assertIn("outline: 2px solid var(--focus-color);", css, f"{name}: missing 2px --focus-color outline")
+            self.assertIn("outline-offset: 2px;", css, f"{name}: missing 2px outline-offset")
+
+    def test_switch_focus_uses_outline_not_shadow_only(self) -> None:
+        match = re.search(
+            r"\.switch-row\s+input:focus-visible\s*\+\s*\.switch\s*\{([^}]*)\}",
+            self.glass,
+            flags=re.S,
+        )
+        self.assertIsNotNone(match, "glass.css: missing .switch-row focus-visible rule")
+        body = match.group(1)
+        self.assertIn("outline: 2px solid var(--focus-color);", body)
+        self.assertIn("outline-offset: 2px;", body)
+
+    def test_forced_colors_rules_present_in_both_stylesheets(self) -> None:
+        for name, css in (("styles.css", self.styles), ("glass.css", self.glass)):
+            self.assertIn("@media (forced-colors: active)", css, f"{name}: missing forced-colors media query")
+            self.assertIn("outline: 2px solid Highlight;", css, f"{name}: missing Highlight outline")
+
+
+if __name__ == "__main__":
+    unittest.main()

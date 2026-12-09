@@ -168,8 +168,10 @@
                 <button type="button" class="btn btn-secondary btn-sm" id="btn-load-encode-preset" data-i18n="encode.load_preset">载入示例</button>
               </div>
               <div class="toolbar-group">
-                <label for="encode-file-input" class="btn btn-secondary btn-sm file-label" data-i18n="encode.import_file">导入 .csv / .smi 文件</label>
-                <input type="file" id="encode-file-input" accept=".csv,.smi,.txt" class="sr-only" />
+                <label for="encode-file-input" class="btn btn-secondary btn-sm file-label">
+                  <span data-i18n="encode.import_file">导入 .csv / .smi 文件</span>
+                  <input type="file" id="encode-file-input" accept=".csv,.smi,.txt" class="sr-only" />
+                </label>
               </div>
             </div>
 
@@ -296,8 +298,10 @@
               </div>
 
               <div class="toolbar-row">
-                <label for="train-file-input" class="btn btn-secondary btn-sm file-label" data-i18n="train.import_csv">导入训练 CSV</label>
-                <input type="file" id="train-file-input" accept=".csv" class="sr-only" />
+                <label for="train-file-input" class="btn btn-secondary btn-sm file-label">
+                  <span data-i18n="train.import_csv">导入训练 CSV</span>
+                  <input type="file" id="train-file-input" accept=".csv" class="sr-only" />
+                </label>
                 <span class="muted-text" id="train-dataset-status" data-i18n="train.no_dataset">尚未载入数据集</span>
               </div>
 
@@ -520,8 +524,10 @@
               <h3 data-i18n-html="egmof.card1_html">1. 条件生成 MOF（<code>egmof-rs</code> 子进程）或导入候选列表</h3>
               <div class="toolbar-group">
                 <button type="button" class="btn btn-secondary btn-sm" id="btn-load-egmof-demo" data-i18n="egmof.load_demo">载入 H₂ 储氢示例 MOF (12 个)</button>
-                <label for="egmof-file-input" class="btn btn-secondary btn-sm file-label" data-i18n="egmof.import_csv">导入 egmof-rs CSV / 列表</label>
-                <input type="file" id="egmof-file-input" accept=".csv,.txt" class="sr-only" />
+                <label for="egmof-file-input" class="btn btn-secondary btn-sm file-label">
+                  <span data-i18n="egmof.import_csv">导入 egmof-rs CSV / 列表</span>
+                  <input type="file" id="egmof-file-input" accept=".csv,.txt" class="sr-only" />
+                </label>
               </div>
             </div>
 

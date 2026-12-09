@@ -41,6 +41,8 @@
   --accent-hover: #c74733;
   --accent-soft: rgba(221, 86, 65, 0.1);
   --accent-grad: linear-gradient(135deg, #f0806b 0%, #e2604b 55%, #d24d3a 100%);
+  --focus-color: #c74733;
+  --focus-halo: #ffffff;
   --amber: #c9811f;
   --amber-soft: rgba(201, 129, 31, 0.12);
 
@@ -109,6 +111,8 @@
   --accent-hover: #ff8a76;
   --accent-soft: rgba(240, 113, 92, 0.14);
   --accent-grad: linear-gradient(135deg, #f48a74 0%, #ec644d 55%, #dc523d 100%);
+  --focus-color: #f0715c;
+  --focus-halo: #0a1526;
   --amber: #e7a54b;
   --amber-soft: rgba(231, 165, 75, 0.14);
 
@@ -753,9 +757,16 @@ html[data-lang="en"] .lang-toggle [data-opt="en"] {
 .input-text:focus,
 .input-select:focus,
 .code-textarea:focus {
-  outline: none;
   border-color: var(--accent);
   box-shadow: var(--ring);
+}
+
+.input-text:focus-visible,
+.input-select:focus-visible,
+.code-textarea:focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--focus-halo), var(--ring);
 }
 
 .input-select option {
@@ -786,9 +797,26 @@ button:focus-visible,
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible,
-a:focus-visible {
-  outline: 2px solid var(--accent);
+a:focus-visible,
+summary:focus-visible,
+.file-label:has(input:focus-visible) {
+  outline: 2px solid var(--focus-color);
   outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--focus-halo);
+}
+
+@supports not selector(:has(*)) {
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  a:focus-visible,
+  summary:focus-visible,
+  .file-label:focus-within {
+    outline: 2px solid var(--focus-color);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 2px var(--focus-halo);
+  }
 }
 
 /* Segmented control, as in 页间's 背景 / 纸墨 / 清晰 tabs */
@@ -894,7 +922,9 @@ a:focus-visible {
 }
 
 .switch-row input:focus-visible + .switch {
-  box-shadow: var(--ring);
+  outline: 2px solid var(--focus-color);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--focus-halo), var(--ring);
 }
 
 /* Range slider */
@@ -1615,6 +1645,40 @@ input[type="range"].slider::-moz-range-thumb {
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   :root { --glass: rgba(255, 255, 255, 0.94); }
   :root[data-theme="dark"] { --glass: rgba(19, 33, 58, 0.96); }
+}
+
+@media (forced-colors: active) {
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  a:focus-visible,
+  summary:focus-visible,
+  .input-text:focus-visible,
+  .input-select:focus-visible,
+  .code-textarea:focus-visible,
+  .file-label:has(input:focus-visible),
+  .switch-row input:focus-visible + .switch {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+
+  @supports not selector(:has(*)) {
+    button:focus-visible,
+    input:focus-visible,
+    select:focus-visible,
+    textarea:focus-visible,
+    a:focus-visible,
+    summary:focus-visible,
+    .input-text:focus-visible,
+    .input-select:focus-visible,
+    .code-textarea:focus-visible,
+    .file-label:focus-within,
+    .switch-row input:focus-visible + .switch {
+      outline: 2px solid Highlight;
+      outline-offset: 2px;
+    }
+  }
 }
 
 @media print {
