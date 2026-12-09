@@ -50,7 +50,9 @@ select:focus-visible,
 textarea:focus-visible,
 a:focus-visible,
 summary:focus-visible,
-.file-label:has(input:focus-visible) {
+.file-label:has(input:focus-visible),
+.viz-wrap svg rect:focus-visible,
+.viz-wrap svg circle:focus-visible {
   outline: 2px solid var(--focus-color);
   outline-offset: 2px;
   box-shadow: 0 0 0 2px var(--focus-halo);
@@ -63,7 +65,9 @@ summary:focus-visible,
   textarea:focus-visible,
   a:focus-visible,
   summary:focus-visible,
-  .file-label:focus-within {
+  .file-label:focus-within,
+  .viz-wrap svg rect:focus-visible,
+  .viz-wrap svg circle:focus-visible {
     outline: 2px solid var(--focus-color);
     outline-offset: 2px;
     box-shadow: 0 0 0 2px var(--focus-halo);
@@ -72,6 +76,14 @@ summary:focus-visible,
 
 .file-label {
   position: relative;
+}
+
+.viz-wrap svg .chart-mark:focus-visible,
+.viz-wrap svg .chart-mark.is-focused {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  stroke: var(--text-primary);
+  stroke-width: 2.5px;
 }
 
 .sr-only {
@@ -1792,6 +1804,20 @@ math {
     min-width: 0;
     width: 100%;
   }
+}
+
+.mol-pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mol-pager-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 @media (prefers-reduced-motion: reduce) {

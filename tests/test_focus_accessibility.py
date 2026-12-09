@@ -50,13 +50,15 @@ class NestedFileLabelMarkupTests(unittest.TestCase):
         parser.feed(self.html)
         self.file_labels = parser.labels
 
-    def test_all_three_file_inputs_are_nested_in_file_labels(self) -> None:
+    def test_all_file_inputs_are_nested_in_file_labels(self) -> None:
         expected = {
             "encode-file-input": "encode.import_file",
             "train-file-input": "train.import_csv",
+            "pred-file-input": "predict.import_file",
+            "scaffold-file-input": "scaffold.import_file",
             "egmof-file-input": "egmof.import_csv",
         }
-        self.assertEqual(len(self.file_labels), 3)
+        self.assertEqual(len(self.file_labels), 5)
         seen: dict[str, str] = {}
         for label in self.file_labels:
             label_attrs = label["attrs"]
