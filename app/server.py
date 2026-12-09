@@ -667,6 +667,7 @@ def get_library(stem: str) -> dict[str, Any]:
         "names": names,
         "smiles": smiles,
         "valid_idx": valid_idx,
+        "valid_mask": mask,
         "unit": sim.normalize_rows(matrix[mask]),
         "dim": int(matrix.shape[1]),
     }
@@ -1658,19 +1659,70 @@ def list_libraries():
 
 
 @app.get("/api/libraries/{stem}/molecules")
-def library_molecules(stem: str):
-    """Names of every row in a library, flagging rows whose encoding failed."""
+def library_molecules(
+    stem: str,
+    q: str = "",
+    offset: int = 0,
+    limit: int = 200,
+    include_smiles: bool = False,
+):
+    """Paged, filterable rows in a library, flagging rows whose encoding failed."""
+    if offset < 0:
+        raise HTTPException(status_code=400, detail="offset 不能为负数")
+    if limit <= 0:
+        raise HTTPException(status_code=400, detail="limit 必须大于 0")
+    limit = min(limit, 1000)
+
     try:
         entry = get_library(stem)
     except sim.LibraryError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    ok = set(entry["valid_idx"])
+
+    names = entry["names"]
+    smiles = entry["smiles"]
+    total = len(names)
+    valid_mask = entry.get("valid_mask")
+    ok_set = None if valid_mask is not None else set(entry["valid_idx"])
+    q_norm = q.strip().lower()
+
+    molecules: list[dict[str, Any]] = []
+    if not q_norm:
+        filtered_total = total
+        end = min(offset + limit, total)
+        for i in range(offset, end):
+            item: dict[str, Any] = {
+                "index": i,
+                "name": names[i] or f"Mol_{i + 1}",
+                "ok": bool(valid_mask[i]) if valid_mask is not None else (i in ok_set),
+            }
+            if include_smiles:
+                item["smiles"] = smiles[i]
+            molecules.append(item)
+    else:
+        filtered_total = 0
+        window_end = offset + limit
+        for i, raw_name in enumerate(names):
+            display_name = raw_name or f"Mol_{i + 1}"
+            if q_norm in display_name.lower() or q_norm in f"#{i + 1}":
+                if offset <= filtered_total < window_end:
+                    item = {
+                        "index": i,
+                        "name": display_name,
+                        "ok": bool(valid_mask[i]) if valid_mask is not None else (i in ok_set),
+                    }
+                    if include_smiles:
+                        item["smiles"] = smiles[i]
+                    molecules.append(item)
+                filtered_total += 1
+
     return {
         "library": stem,
-        "molecules": [
-            {"index": i, "name": name or f"Mol_{i + 1}", "smiles": smi, "ok": i in ok}
-            for i, (name, smi) in enumerate(zip(entry["names"], entry["smiles"]))
-        ],
+        "molecules": molecules,
+        "total": total,
+        "filtered_total": filtered_total,
+        "offset": offset,
+        "limit": limit,
+        "has_more": offset + len(molecules) < filtered_total,
     }
 
 

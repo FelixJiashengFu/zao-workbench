@@ -806,7 +806,15 @@
             <div class="control-grid" style="margin-top: 14px;">
               <div class="control-stack span-2" id="search-query-lib-wrap">
                 <label for="search-query-index" data-i18n="search.query_mol">查询分子</label>
+                <input id="search-query-filter" type="search" class="input-text input-sm" placeholder="按名称或 #序号 筛选分子…" data-i18n-placeholder="search.mol_filter_ph" aria-label="筛选库内分子" data-i18n-aria-label="search.mol_filter_aria" spellcheck="false" />
                 <select id="search-query-index" class="input-select"></select>
+                <div class="mol-pager" id="search-mol-pager">
+                  <span class="lib-meta" id="search-mol-summary"></span>
+                  <div class="mol-pager-btns">
+                    <button type="button" class="btn btn-secondary btn-sm" id="search-mol-prev" data-i18n="search.mol_prev" disabled>上一页</button>
+                    <button type="button" class="btn btn-secondary btn-sm" id="search-mol-next" data-i18n="search.mol_next" disabled>下一页</button>
+                  </div>
+                </div>
               </div>
               <div class="control-stack span-2 hidden" id="search-query-new-wrap">
                 <label for="search-query-smiles" data-i18n="search.query_smiles">查询 SMILES（使用本机引擎编码，约数秒）</label>
