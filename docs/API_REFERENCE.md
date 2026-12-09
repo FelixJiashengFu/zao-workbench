@@ -29,7 +29,7 @@
 | `POST` | `/api/unload` | 卸载本机模型并清理显存 | `{ok, was_loaded, gpu}` |
 | `POST` | `/api/shutdown` | 关闭后端服务进程 | `{ok: true}` |
 | `GET` | `/api/libraries` | 列出 `outputs/` 中的表征库（`.npy` + 同名 `.csv`），含分子数、维度与是否可用 | `{libraries, usable_count, outputs_dir}` |
-| `GET` | `/api/libraries/{stem}/molecules` | 某个库的全部分子名称 / SMILES，标记编码失败的行 | `{library, molecules}` |
+| `GET` | `/api/libraries/{stem}/molecules` | 分页 / 筛选获取某个库的分子名称（`?q=&offset=0&limit=200&include_smiles=false`），标记编码失败的行 | `{library, molecules, total, filtered_total, offset, limit, has_more}` |
 | `POST` | `/api/search` | 余弦相似度检索（库内分子或新 SMILES 作查询） | `{job_id}` |
 | `POST` | `/api/cluster` | k-means++ 聚类 + MaxMin 多样性挑选 | `{job_id}` |
 | `GET` | `/api/queue` | 当前占用模型的任务与排队情况 | `{running, queued, total}` |
