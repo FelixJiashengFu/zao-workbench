@@ -15,11 +15,13 @@
       --muted-foreground: #556275;
       --primary: #0f766e;
       --primary-foreground: #ffffff;
-      --chart-1: #0284c7;
+      --chart-1: #0369a1;
       --chart-2: #0f766e;
       --chart-3: #7c3aed;
-      --chart-4: #d97706;
-      --chart-5: #059669;
+      --chart-4: #b45309;
+      --chart-5: #047857;
+      --focus-ring: #0f766e;
+      --focus-ring-offset: #ffffff;
     }
     html.dark {
       --background: #0b1120;
@@ -36,6 +38,8 @@
       --chart-3: #a78bfa;
       --chart-4: #fbbf24;
       --chart-5: #34d399;
+      --focus-ring: #5eead4;
+      --focus-ring-offset: #0b1120;
     }
     * { box-sizing: border-box; }
     body {
@@ -48,6 +52,17 @@
       line-height: 1.5;
     }
     .container { max-width: 1400px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
     .card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 12px 16px; }
     .header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
     .title-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
@@ -77,6 +92,12 @@
     }
     .seg button { border: none; background: transparent; color: var(--muted-foreground); }
     .seg button.active { background: var(--primary); color: var(--primary-foreground); }
+    button:focus-visible,
+    #scene3d:focus-visible {
+      outline: 2.5px solid var(--focus-ring);
+      outline-offset: 2px;
+      box-shadow: 0 0 0 4.5px var(--focus-ring-offset);
+    }
     .chk-pill {
       display: inline-flex;
       align-items: center;
@@ -88,10 +109,53 @@
       cursor: pointer;
       font-size: 12px;
     }
+    .chk-pill:focus-within {
+      outline: 2.5px solid var(--focus-ring);
+      outline-offset: 2px;
+      box-shadow: 0 0 0 4.5px var(--focus-ring-offset);
+    }
+    @supports selector(:has(*)) {
+      .chk-pill:focus-within {
+        outline: none;
+        box-shadow: none;
+      }
+      .chk-pill:has(input:focus-visible) {
+        outline: 2.5px solid var(--focus-ring);
+        outline-offset: 2px;
+        box-shadow: 0 0 0 4.5px var(--focus-ring-offset);
+      }
+    }
     .main-grid { display: grid; grid-template-columns: 1fr 310px; gap: 14px; }
     .canvas-card { padding: 8px; position: relative; }
     #scene3d { width: 100%; height: 590px; display: block; border-radius: 6px; cursor: grab; }
     #scene3d:active { cursor: grabbing; }
+    .cam-toolbar {
+      position: absolute;
+      right: 16px;
+      bottom: 16px;
+      display: inline-flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px;
+      padding: 4px;
+      border-radius: 7px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12);
+      z-index: 2;
+    }
+    .cam-toolbar button {
+      min-width: 28px;
+      height: 28px;
+      padding: 0 8px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      line-height: 1;
+      background: var(--background);
+      color: var(--foreground);
+    }
     .hover-pill {
       position: absolute;
       top: 14px;
@@ -122,7 +186,9 @@
       border-radius: 5px;
     }
     .jump-btn:hover { background: var(--secondary); }
+    .jump-btn .mono { font-size: 11px; color: var(--muted-foreground); }
     .jump-btn.active { background: var(--primary); color: var(--primary-foreground); }
+    .jump-btn.active .mono { color: inherit; }
     @media (max-width: 1020px) { .main-grid { grid-template-columns: 1fr; } }
   </style>
 </head>
@@ -137,27 +203,37 @@
         <p class="sub" data-i18n="sub">鼠标左键拖拽 360° 旋转 · 滚轮缩放 · 点击任意 3D 模块查看张量与参数详情</p>
       </div>
       <div class="controls">
-        <div class="seg" role="group" aria-label="Camera Presets">
-          <button type="button" class="cam-preset active" data-cam="iso" data-i18n="c_iso">等轴测全景</button>
-          <button type="button" class="cam-preset" data-cam="front" data-i18n="c_front">正视数据流</button>
-          <button type="button" class="cam-preset" data-cam="top" data-i18n="c_top">俯视拓扑</button>
-          <button type="button" class="cam-preset" data-cam="hero" data-i18n="c_hero">特写 6 层大底座</button>
+        <div class="seg" role="group" aria-label="相机预设视角" data-i18n-aria="aria_cam_presets">
+          <button type="button" class="cam-preset active" data-cam="iso" aria-pressed="true" data-i18n="c_iso">等轴测全景</button>
+          <button type="button" class="cam-preset" data-cam="front" aria-pressed="false" data-i18n="c_front">正视数据流</button>
+          <button type="button" class="cam-preset" data-cam="top" aria-pressed="false" data-i18n="c_top">俯视拓扑</button>
+          <button type="button" class="cam-preset" data-cam="hero" aria-pressed="false" data-i18n="c_hero">特写 6 层大底座</button>
         </div>
         <label class="chk-pill"><input id="chk-autorotate" type="checkbox" /><span data-i18n="chk_rot">自动旋转</span></label>
         <label class="chk-pill"><input id="chk-particles" type="checkbox" checked /><span data-i18n="chk_part">信号粒子流</span></label>
         <label class="chk-pill"><input id="chk-labels" type="checkbox" checked /><span data-i18n="chk_lbl">立体标注</span></label>
         <button type="button" id="toggle-theme">切换暗色</button>
-        <button type="button" id="toggle-lang">EN</button>
+        <button type="button" id="toggle-lang" aria-label="EN · 切换为英文" data-i18n-aria="aria_toggle_lang">EN</button>
       </div>
     </header>
 
     <div class="main-grid">
-      <div class="card canvas-card">
-        <canvas id="scene3d"></canvas>
-        <div id="hover-pill" class="hover-pill hidden"></div>
-      </div>
+      <main class="card canvas-card">
+        <div id="live-status" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+        <canvas id="scene3d" role="img" tabindex="0" aria-label="ZAO 4D 分子基础模型 3D 立体技术架构图，使用方向键旋转与俯仰，加减号缩放，0 或 R 重置视角"></canvas>
+        <div id="hover-pill" class="hover-pill hidden" aria-hidden="true"></div>
+        <div class="cam-toolbar" role="toolbar" aria-label="3D 视角控制工具栏" data-i18n-aria="aria_cam_toolbar">
+          <button type="button" id="cam-rot-left" aria-label="向左旋转视角" title="向左旋转视角" data-i18n-aria="aria_rot_left">⟲</button>
+          <button type="button" id="cam-rot-right" aria-label="向右旋转视角" title="向右旋转视角" data-i18n-aria="aria_rot_right">⟳</button>
+          <button type="button" id="cam-tilt-up" aria-label="向上俯仰视角" title="向上俯仰视角" data-i18n-aria="aria_tilt_up">↑</button>
+          <button type="button" id="cam-tilt-down" aria-label="向下俯仰视角" title="向下俯仰视角" data-i18n-aria="aria_tilt_down">↓</button>
+          <button type="button" id="cam-zoom-in" aria-label="放大 3D 视图" title="放大 3D 视图" data-i18n-aria="aria_zoom_in">+</button>
+          <button type="button" id="cam-zoom-out" aria-label="缩小 3D 视图" title="缩小 3D 视图" data-i18n-aria="aria_zoom_out">−</button>
+          <button type="button" id="cam-reset" aria-label="重置 3D 视角" title="重置 3D 视角" data-i18n-aria="aria_cam_reset" data-i18n="cam_reset_btn">重置</button>
+        </div>
+      </main>
 
-      <aside class="side">
+      <aside class="side" aria-label="模块详情与快速定位" data-i18n-aria="aria_side">
         <div class="card" style="display:flex;flex-direction:column;gap:10px">
           <div class="insp-head">
             <span id="d3-stage" class="pill">STAGE 2</span>
@@ -193,6 +269,21 @@
           chk_rot: "自动旋转", chk_part: "信号粒子流", chk_lbl: "立体标注",
           theme_dark: "切换暗色", theme_light: "切换亮色", lang_btn: "EN",
           quick_jump: "快速定位 3D 模块",
+          cam_reset_btn: "重置",
+          aria_cam_presets: "相机预设视角",
+          aria_toggle_lang: "EN · 切换为英文",
+          aria_side: "模块详情与快速定位",
+          aria_cam_toolbar: "3D 视角控制工具栏",
+          aria_rot_left: "向左旋转视角",
+          aria_rot_right: "向右旋转视角",
+          aria_tilt_up: "向上俯仰视角",
+          aria_tilt_down: "向下俯仰视角",
+          aria_zoom_in: "放大 3D 视图",
+          aria_zoom_out: "缩小 3D 视图",
+          aria_cam_reset: "重置 3D 视角",
+          canvas_aria_prefix: "ZAO 4D 分子基础模型 3D 立体技术架构图。当前选中：",
+          canvas_aria_hint: "。使用方向键旋转与俯仰，加减号缩放，0 或 R 重置视角。",
+          status_prefix: "已选中模块：",
         },
         en: {
           docTitle: "ZAO 4D Molecular Foundation Model · 3D Architecture",
@@ -203,6 +294,21 @@
           chk_rot: "Auto-Orbit", chk_part: "Signal Flow", chk_lbl: "3D Labels",
           theme_dark: "Dark Mode", theme_light: "Light Mode", lang_btn: "中文",
           quick_jump: "Quick Jump to 3D Module",
+          cam_reset_btn: "Reset",
+          aria_cam_presets: "Camera presets",
+          aria_toggle_lang: "中文 · Switch to Chinese",
+          aria_side: "Module details and quick jump",
+          aria_cam_toolbar: "3D camera controls",
+          aria_rot_left: "Rotate view left",
+          aria_rot_right: "Rotate view right",
+          aria_tilt_up: "Tilt view up",
+          aria_tilt_down: "Tilt view down",
+          aria_zoom_in: "Zoom in 3D view",
+          aria_zoom_out: "Zoom out 3D view",
+          aria_cam_reset: "Reset 3D view",
+          canvas_aria_prefix: "ZAO 4D Molecular Foundation Model 3D technical architecture canvas. Selected module: ",
+          canvas_aria_hint: ". Use arrow keys to orbit and tilt, plus or minus to zoom, and 0 or R to reset view.",
+          status_prefix: "Selected module: ",
         },
       };
 
@@ -302,20 +408,45 @@
         return {
           bg: get("--background", "#f6f8fa"), card: get("--card", "#ffffff"), border: get("--border", "#dde3ea"),
           fg: get("--foreground", "#111827"), muted: get("--muted-foreground", "#556275"), primary: get("--primary", "#0f766e"),
-          "--chart-1": get("--chart-1", "#0284c7"), "--chart-2": get("--chart-2", "#0f766e"), "--chart-3": get("--chart-3", "#7c3aed"),
-          "--chart-4": get("--chart-4", "#d97706"), "--chart-5": get("--chart-5", "#059669"), "--primary": get("--primary", "#0f766e"),
+          "--chart-1": get("--chart-1", "#0369a1"), "--chart-2": get("--chart-2", "#0f766e"), "--chart-3": get("--chart-3", "#7c3aed"),
+          "--chart-4": get("--chart-4", "#b45309"), "--chart-5": get("--chart-5", "#047857"), "--primary": get("--primary", "#0f766e"),
         };
       }
       let theme = getThemeColors();
+      const liveStatus = document.getElementById("live-status");
+
+      function updateCanvasAriaLabel(mod) {
+        const dict = UI_TEXT[currentLang];
+        const loc = mod[currentLang];
+        canvas.setAttribute("aria-label", `${dict.canvas_aria_prefix}${loc.title} (${mod.stage}, ${loc.params})${dict.canvas_aria_hint}`);
+      }
 
       function renderJumpList() {
         const jumpList = document.getElementById("module-jump-list");
-        jumpList.innerHTML = MODULES.map((m) => {
+        if (!jumpList.children.length) {
+          MODULES.forEach((m) => {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "jump-btn";
+            btn.dataset.id = m.id;
+            const nameSpan = document.createElement("span");
+            nameSpan.className = "jump-name";
+            const monoSpan = document.createElement("span");
+            monoSpan.className = "mono";
+            btn.appendChild(nameSpan);
+            btn.appendChild(monoSpan);
+            btn.addEventListener("click", () => selectModule(m.id, true));
+            jumpList.appendChild(btn);
+          });
+        }
+        jumpList.querySelectorAll(".jump-btn").forEach((btn, idx) => {
+          const m = MODULES[idx];
           const loc = m[currentLang];
-          return `<button type="button" class="jump-btn${m.id === selectedId ? " active" : ""}" data-id="${m.id}"><span>${loc.short}</span><span class="mono" style="font-size:11px;opacity:0.8">${loc.params.split(" ")[0]}</span></button>`;
-        }).join("");
-        jumpList.querySelectorAll(".jump-btn").forEach((b) => {
-          b.addEventListener("click", () => selectModule(b.dataset.id, true));
+          const isActive = m.id === selectedId;
+          btn.classList.toggle("active", isActive);
+          btn.setAttribute("aria-pressed", String(isActive));
+          btn.querySelector(".jump-name").textContent = loc.short;
+          btn.querySelector(".mono").textContent = loc.params.split(" ")[0];
         });
       }
 
@@ -330,6 +461,10 @@
         document.getElementById("d3-tensor").textContent = loc.tensor;
         document.getElementById("d3-desc").textContent = loc.desc;
         document.getElementById("d3-note").textContent = loc.note;
+        updateCanvasAriaLabel(mod);
+        if (liveStatus) {
+          liveStatus.textContent = `${UI_TEXT[currentLang].status_prefix}${loc.title} (${mod.stage}, ${loc.params})`;
+        }
         renderJumpList();
         if (focusCamera) {
           targetCam.targetX = mod.camFocus[0];
@@ -345,6 +480,13 @@
         document.querySelectorAll("[data-i18n]").forEach((el) => {
           const k = el.getAttribute("data-i18n");
           if (dict[k] !== undefined) el.textContent = dict[k];
+        });
+        document.querySelectorAll("[data-i18n-aria]").forEach((el) => {
+          const k = el.getAttribute("data-i18n-aria");
+          if (dict[k] !== undefined) {
+            el.setAttribute("aria-label", dict[k]);
+            if (el.hasAttribute("title")) el.setAttribute("title", dict[k]);
+          }
         });
         document.getElementById("toggle-lang").textContent = dict.lang_btn;
         const isDark = document.documentElement.classList.contains("dark");
@@ -405,13 +547,37 @@
         top: { yaw: 0.0, pitch: 1.28, dist: 1080, targetX: 15, targetY: 0 },
         hero: { yaw: -0.52, pitch: 0.28, dist: 560, targetX: 220, targetY: 0 },
       };
+      function setActiveCamPreset(presetKey) {
+        document.querySelectorAll(".cam-preset").forEach((b) => {
+          const isActive = b.dataset.cam === presetKey;
+          b.classList.toggle("active", isActive);
+          b.setAttribute("aria-pressed", String(isActive));
+        });
+      }
+      function orbitCamera(dYaw, dPitch) {
+        targetCam.yaw += dYaw;
+        targetCam.pitch = Math.max(-1.35, Math.min(1.45, targetCam.pitch + dPitch));
+      }
+      function zoomCamera(dDist) {
+        targetCam.dist = Math.max(380, Math.min(1550, targetCam.dist + dDist));
+      }
+      function resetCamera() {
+        setActiveCamPreset("iso");
+        targetCam = { ...CAM_PRESETS.iso };
+      }
       document.querySelectorAll(".cam-preset").forEach((btn) => {
         btn.addEventListener("click", () => {
-          document.querySelectorAll(".cam-preset").forEach((b) => b.classList.remove("active"));
-          btn.classList.add("active");
+          setActiveCamPreset(btn.dataset.cam);
           targetCam = { ...CAM_PRESETS[btn.dataset.cam] };
         });
       });
+      document.getElementById("cam-rot-left").addEventListener("click", () => orbitCamera(-0.18, 0));
+      document.getElementById("cam-rot-right").addEventListener("click", () => orbitCamera(0.18, 0));
+      document.getElementById("cam-tilt-up").addEventListener("click", () => orbitCamera(0, -0.14));
+      document.getElementById("cam-tilt-down").addEventListener("click", () => orbitCamera(0, 0.14));
+      document.getElementById("cam-zoom-in").addEventListener("click", () => zoomCamera(-110));
+      document.getElementById("cam-zoom-out").addEventListener("click", () => zoomCamera(110));
+      document.getElementById("cam-reset").addEventListener("click", resetCamera);
 
       function resizeCanvas() {
         const rect = canvas.getBoundingClientRect();
@@ -604,7 +770,43 @@
         } else hoverPill.classList.add("hidden");
       });
       window.addEventListener("pointerup", () => { if (dragging && !canvas._moved && hoveredId) selectModule(hoveredId, false); dragging = false; });
-      canvas.addEventListener("wheel", (e) => { e.preventDefault(); targetCam.dist = Math.max(380, Math.min(1550, targetCam.dist + e.deltaY * 0.7)); }, { passive: false });
+      canvas.addEventListener("wheel", (e) => { e.preventDefault(); zoomCamera(e.deltaY * 0.7); }, { passive: false });
+      canvas.addEventListener("keydown", (e) => {
+        switch (e.key) {
+          case "ArrowLeft":
+            e.preventDefault();
+            orbitCamera(-0.14, 0);
+            break;
+          case "ArrowRight":
+            e.preventDefault();
+            orbitCamera(0.14, 0);
+            break;
+          case "ArrowUp":
+            e.preventDefault();
+            orbitCamera(0, -0.10);
+            break;
+          case "ArrowDown":
+            e.preventDefault();
+            orbitCamera(0, 0.10);
+            break;
+          case "+":
+          case "=":
+            e.preventDefault();
+            zoomCamera(-90);
+            break;
+          case "-":
+          case "_":
+            e.preventDefault();
+            zoomCamera(90);
+            break;
+          case "0":
+          case "r":
+          case "R":
+            e.preventDefault();
+            resetCamera();
+            break;
+        }
+      });
 
       applyLang(currentLang);
       requestAnimationFrame(loop);
