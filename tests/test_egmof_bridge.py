@@ -11,8 +11,10 @@ import os
 import stat
 import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -181,6 +183,117 @@ class ExtractionTests(unittest.TestCase):
     def test_bad_capping_mode(self):
         with self.assertRaises(ValueError):
             eb.extract_organic_linkers(["pcu+N101+E1"], capping_mode="oh")
+
+    def test_memoizes_decode_and_cap_per_unique_input(self):
+        rows = [eb.DEMO_EGMOF_MOFS[i % len(eb.DEMO_EGMOF_MOFS)] for i in range(5000)]
+
+        for deduplicate in (True, False):
+            cap_calls = 0
+            decode_calls = 0
+
+            def counting_cap(smiles_lr: str, mode: str) -> dict:
+                nonlocal cap_calls
+                cap_calls += 1
+                return stub_cap(smiles_lr, mode)
+
+            def counting_decode(selfies_str: str) -> str:
+                nonlocal decode_calls
+                decode_calls += 1
+                return stub_decode(selfies_str)
+
+            batch = rows if deduplicate else rows[:60]
+            res = eb.extract_organic_linkers(
+                batch,
+                deduplicate=deduplicate,
+                cap_fn=counting_cap,
+                decode_fn=counting_decode,
+            )
+            self.assertEqual(cap_calls, 12, f"deduplicate={deduplicate}")
+            self.assertEqual(decode_calls, 3, f"deduplicate={deduplicate}")
+            self.assertEqual(res["summary"]["error_count"], 0)
+            if deduplicate:
+                self.assertEqual(res["summary"]["unique_linkers"], 12)
+            else:
+                self.assertEqual(res["summary"]["unique_linkers"], sum(len(m["organic_labels"]) for m in res["mofs"]))
+
+    def test_memoization_preserves_per_mof_errors(self):
+        novel_bad = "[Lr][C][=C][Lr]"
+        rows = [
+            f"pcu+N101+{novel_bad}",
+            f"pcu+N102+{novel_bad}",
+            "pcu+N101+E1",
+            "pcu+N102+E1",
+        ]
+        decode_calls = 0
+        cap_calls = 0
+
+        def failing_decode(selfies_str: str) -> str:
+            nonlocal decode_calls
+            decode_calls += 1
+            raise ValueError(f"decode failed: {selfies_str}")
+
+        def failing_cap(smiles_lr: str, mode: str) -> dict:
+            nonlocal cap_calls
+            cap_calls += 1
+            raise ValueError(f"cap failed: {mode}")
+
+        res = eb.extract_organic_linkers(rows, cap_fn=failing_cap, decode_fn=failing_decode)
+        self.assertEqual(decode_calls, 1)
+        self.assertEqual(cap_calls, 1)
+        self.assertEqual(res["summary"]["error_count"], 4)
+        self.assertEqual([e["filename"] for e in res["errors"]], rows)
+        self.assertEqual(res["errors"][0]["error"], f"decode failed: {novel_bad}")
+        self.assertEqual(res["errors"][1]["error"], f"decode failed: {novel_bad}")
+        self.assertEqual(res["errors"][2]["error"], "cap failed: auto")
+        self.assertEqual(res["errors"][3]["error"], "cap failed: auto")
+
+    def test_memoization_cache_is_scoped_per_batch_and_output_is_identical(self):
+        rows = [
+            {"filename": "pcu+N101+E1", "wmse": 0.3, "pred_value": 20.0},
+            {"filename": "pcu+N102+E1", "wmse": 0.1, "pred_value": 25.0},
+        ]
+        first = eb.extract_organic_linkers(
+            rows,
+            deduplicate=False,
+            cap_fn=lambda s, m: {"capped_smiles": "AAA", "cn": 2, "caps_applied": "2× -COOH"},
+            decode_fn=stub_decode,
+        )
+        second = eb.extract_organic_linkers(
+            rows,
+            deduplicate=False,
+            cap_fn=lambda s, m: {"capped_smiles": "BBB", "cn": 2, "caps_applied": "2× -H"},
+            decode_fn=stub_decode,
+        )
+        self.assertEqual([l["capped_smiles"] for l in first["linkers"]], ["AAA", "AAA"])
+        self.assertEqual([l["capped_smiles"] for l in second["linkers"]], ["BBB", "BBB"])
+        # Ensure records for repeated MOFs are distinct dicts and not aliased to each other
+        self.assertIsNot(first["linkers"][0], first["linkers"][1])
+
+    def test_lazy_module_loaders_cache_find_spec_and_preserve_errors(self):
+        eb._load_selfies.cache_clear()
+        eb._load_rdkit_chem.cache_clear()
+        try:
+            with mock.patch.object(eb.importlib.util, "find_spec", return_value=None):
+                with self.assertRaises(RuntimeError) as ctx_sf:
+                    eb.decode_selfies_to_smiles_lr("[Lr][C][Lr]")
+                self.assertIn("缺少 selfies 库", str(ctx_sf.exception))
+
+                with self.assertRaises(RuntimeError) as ctx_rd:
+                    eb.cap_lr_smiles("[Lr]C[Lr]", "auto")
+                self.assertIn("缺少 RDKit 库", str(ctx_rd.exception))
+
+            fake_sf = types.ModuleType("selfies")
+            fake_sf.decoder = lambda s: "[Lr]C[Lr]"
+            with (
+                mock.patch.object(eb.importlib.util, "find_spec", return_value=object()) as mock_find_spec,
+                mock.patch.dict(sys.modules, {"selfies": fake_sf}),
+            ):
+                self.assertEqual(eb.decode_selfies_to_smiles_lr("[Lr][C][Lr]"), "[Lr]C[Lr]")
+                self.assertEqual(eb.decode_selfies_to_smiles_lr("[Lr][C][C][Lr]"), "[Lr]C[Lr]")
+                self.assertEqual(mock_find_spec.call_count, 1)
+        finally:
+            eb._load_selfies.cache_clear()
+            eb._load_rdkit_chem.cache_clear()
 
 
 class MetalLinkClassifierTests(unittest.TestCase):
