@@ -10,6 +10,8 @@
   --accent: #0f766e;
   --accent-hover: #0d625b;
   --accent-soft: #e6f4f2;
+  --focus-color: #0f766e;
+  --focus-halo: #ffffff;
   --success: #15803d;
   --success-soft: #dcfce7;
   --warn: #b45309;
@@ -63,10 +65,33 @@ input:focus-visible,
 select:focus-visible,
 textarea:focus-visible,
 a:focus-visible,
+summary:focus-visible,
+.file-label:has(input:focus-visible),
 .viz-wrap svg rect:focus-visible,
 .viz-wrap svg circle:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus-color);
   outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--focus-halo);
+}
+
+@supports not selector(:has(*)) {
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  a:focus-visible,
+  summary:focus-visible,
+  .file-label:focus-within,
+  .viz-wrap svg rect:focus-visible,
+  .viz-wrap svg circle:focus-visible {
+    outline: 2px solid var(--focus-color);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 2px var(--focus-halo);
+  }
+}
+
+.file-label {
+  position: relative;
 }
 
 .viz-wrap svg .chart-mark:focus-visible,
@@ -1167,9 +1192,16 @@ html[data-lang="en"] .lang-toggle [data-opt="en"] {
 .input-text:focus,
 .input-select:focus,
 .code-textarea:focus {
-  outline: none;
   border-color: var(--accent);
   box-shadow: var(--ring);
+}
+
+.input-text:focus-visible,
+.input-select:focus-visible,
+.code-textarea:focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--focus-halo), var(--ring);
 }
 
 /* Metrics, tables, logs -------------------------------------------------- */
@@ -1228,6 +1260,8 @@ math {
   --accent: #2dd4bf;
   --accent-hover: #5eead4;
   --accent-soft: rgba(45, 212, 191, 0.12);
+  --focus-color: #2dd4bf;
+  --focus-halo: #0b1220;
   --success: #4ade80;
   --success-soft: rgba(74, 222, 128, 0.14);
   --warn: #fbbf24;
@@ -1906,6 +1940,40 @@ math {
   }
   *, *::before, *::after {
     transition-duration: 0.01ms !important;
+  }
+}
+
+@media (forced-colors: active) {
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  a:focus-visible,
+  summary:focus-visible,
+  .input-text:focus-visible,
+  .input-select:focus-visible,
+  .code-textarea:focus-visible,
+  .file-label:has(input:focus-visible),
+  .switch-row input:focus-visible + .switch {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+
+  @supports not selector(:has(*)) {
+    button:focus-visible,
+    input:focus-visible,
+    select:focus-visible,
+    textarea:focus-visible,
+    a:focus-visible,
+    summary:focus-visible,
+    .input-text:focus-visible,
+    .input-select:focus-visible,
+    .code-textarea:focus-visible,
+    .file-label:focus-within,
+    .switch-row input:focus-visible + .switch {
+      outline: 2px solid Highlight;
+      outline-offset: 2px;
+    }
   }
 }
 
