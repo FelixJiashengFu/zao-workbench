@@ -45,6 +45,7 @@
     lastQueue: null,
     lastQueueNowKey: "idle",
     lastHistory: null,
+    encodePage: 1,
     storageAvailable: true,
     savedPredModel: null,
     saveTimer: null,
@@ -264,7 +265,10 @@
     const onMouseMove = typeof options.onMouseMove === "function" ? options.onMouseMove : null;
     const onEscape = typeof options.onEscape === "function" ? options.onEscape : null;
 
+    const markIndex = new WeakMap();
     let activeIndex = 0;
+    let focusedMark = null;
+    let hoveredMark = null;
 
     function setActive(nextIdx, shouldFocus = false) {
       const clamped = Math.max(0, Math.min(items.length - 1, nextIdx));
@@ -279,7 +283,17 @@
       }
     }
 
+    function resolveMark(target) {
+      let node = target;
+      while (node && node !== svg) {
+        if (markIndex.has(node)) return node;
+        node = node.parentNode;
+      }
+      return null;
+    }
+
     items.forEach((mark, idx) => {
+      markIndex.set(mark, idx);
       mark.classList.add("chart-mark");
       mark.setAttribute("role", "img");
       mark.setAttribute("tabindex", idx === 0 ? "0" : "-1");
@@ -287,59 +301,95 @@
         const lbl = getLabel(mark, idx);
         if (lbl) mark.setAttribute("aria-label", lbl);
       }
+    });
 
-      mark.addEventListener("focus", (evt) => {
-        setActive(idx, false);
-        items.forEach((el, i) => el.classList.toggle("is-focused", i === idx));
-        if (onActivate) onActivate(mark, idx, evt);
-      });
-
-      mark.addEventListener("blur", (evt) => {
-        mark.classList.remove("is-focused");
-        if (onDeactivate) onDeactivate(mark, idx, evt);
-      });
-
-      mark.addEventListener("mouseenter", (evt) => {
-        if (onActivate) onActivate(mark, idx, evt);
-      });
-
-      if (onMouseMove) {
-        mark.addEventListener("mousemove", (evt) => {
-          onMouseMove(mark, idx, evt);
-        });
+    svg.addEventListener("focusin", (evt) => {
+      const mark = resolveMark(evt.target);
+      if (!mark) return;
+      const idx = markIndex.get(mark);
+      setActive(idx, false);
+      if (focusedMark && focusedMark !== mark) {
+        focusedMark.classList.remove("is-focused");
       }
+      mark.classList.add("is-focused");
+      focusedMark = mark;
+      if (onActivate) onActivate(mark, idx, evt);
+    });
 
-      mark.addEventListener("mouseleave", (evt) => {
-        if (onDeactivate) onDeactivate(mark, idx, evt);
-      });
+    svg.addEventListener("focusout", (evt) => {
+      const mark = resolveMark(evt.target);
+      if (!mark) return;
+      const idx = markIndex.get(mark);
+      mark.classList.remove("is-focused");
+      if (focusedMark === mark) focusedMark = null;
+      if (onDeactivate) onDeactivate(mark, idx, evt);
+    });
 
-      mark.addEventListener("keydown", (evt) => {
-        let next = null;
-        if (evt.key === "ArrowRight") {
-          next = idx + 1 < items.length ? idx + 1 : idx;
-        } else if (evt.key === "ArrowLeft") {
-          next = idx - 1 >= 0 ? idx - 1 : idx;
-        } else if (evt.key === "ArrowDown") {
-          next = cols ? (idx + cols < items.length ? idx + cols : idx) : (idx + 1 < items.length ? idx + 1 : idx);
-        } else if (evt.key === "ArrowUp") {
-          next = cols ? (idx - cols >= 0 ? idx - cols : idx) : (idx - 1 >= 0 ? idx - 1 : idx);
-        } else if (evt.key === "Home") {
-          next = 0;
-        } else if (evt.key === "End") {
-          next = items.length - 1;
-        } else if (evt.key === "Escape") {
-          if (onEscape) {
-            evt.preventDefault();
-            onEscape(mark, idx, evt);
+    svg.addEventListener("mouseover", (evt) => {
+      const mark = resolveMark(evt.target);
+      if (mark === hoveredMark) return;
+      if (hoveredMark && onDeactivate) {
+        onDeactivate(hoveredMark, markIndex.get(hoveredMark), evt);
+      }
+      hoveredMark = mark;
+      if (mark && onActivate) {
+        onActivate(mark, markIndex.get(mark), evt);
+      }
+    });
+
+    if (onMouseMove) {
+      svg.addEventListener("mousemove", (evt) => {
+        const mark = resolveMark(evt.target);
+        if (!mark) {
+          if (hoveredMark) {
+            const prev = hoveredMark;
+            hoveredMark = null;
+            if (onDeactivate) onDeactivate(prev, markIndex.get(prev), evt);
           }
           return;
         }
-
-        if (next !== null) {
-          evt.preventDefault();
-          setActive(next, true);
-        }
+        hoveredMark = mark;
+        onMouseMove(mark, markIndex.get(mark), evt);
       });
+    }
+
+    svg.addEventListener("mouseleave", (evt) => {
+      if (hoveredMark) {
+        const prev = hoveredMark;
+        hoveredMark = null;
+        if (onDeactivate) onDeactivate(prev, markIndex.get(prev), evt);
+      }
+    });
+
+    svg.addEventListener("keydown", (evt) => {
+      const mark = resolveMark(evt.target);
+      if (!mark) return;
+      const idx = markIndex.get(mark);
+      let next = null;
+      if (evt.key === "ArrowRight") {
+        next = idx + 1 < items.length ? idx + 1 : idx;
+      } else if (evt.key === "ArrowLeft") {
+        next = idx - 1 >= 0 ? idx - 1 : idx;
+      } else if (evt.key === "ArrowDown") {
+        next = cols ? (idx + cols < items.length ? idx + cols : idx) : (idx + 1 < items.length ? idx + 1 : idx);
+      } else if (evt.key === "ArrowUp") {
+        next = cols ? (idx - cols >= 0 ? idx - cols : idx) : (idx - 1 >= 0 ? idx - 1 : idx);
+      } else if (evt.key === "Home") {
+        next = 0;
+      } else if (evt.key === "End") {
+        next = items.length - 1;
+      } else if (evt.key === "Escape") {
+        if (onEscape) {
+          evt.preventDefault();
+          onEscape(mark, idx, evt);
+        }
+        return;
+      }
+
+      if (next !== null) {
+        evt.preventDefault();
+        setActive(next, true);
+      }
     });
   }
 
@@ -350,10 +400,18 @@
     return [0, 2, 4].map((i) => parseInt(full.slice(i, i + 2), 16) || 0);
   }
 
-  function heatColor(t) {
+  function getHeatEndpoints() {
     const css = getComputedStyle(document.documentElement);
-    const lo = hexToRgb(css.getPropertyValue("--heat-lo") || "#eef2f6");
-    const hi = hexToRgb(css.getPropertyValue("--heat-hi") || "#0f766e");
+    return [
+      hexToRgb(css.getPropertyValue("--heat-lo") || "#eef2f6"),
+      hexToRgb(css.getPropertyValue("--heat-hi") || "#0f766e"),
+    ];
+  }
+
+  function heatColor(t, lo, hi) {
+    if (!lo || !hi) {
+      [lo, hi] = getHeatEndpoints();
+    }
     const k = Math.max(0, Math.min(1, t));
     const mix = lo.map((v, i) => Math.round(v + (hi[i] - v) * k));
     return `rgb(${mix[0]},${mix[1]},${mix[2]})`;
@@ -398,6 +456,26 @@
   // ---------------------------------------------------------------------------
   // Navigation, Engine Switcher & Workbench Persistence
   // ---------------------------------------------------------------------------
+
+  const ALL_APP_PANELS = [
+    "panel-encode",
+    "panel-train",
+    "panel-scaffold",
+    "panel-egmof",
+    "panel-search",
+    "panel-cluster",
+    "panel-history",
+    "panel-system",
+  ];
+
+  const dirtyTabs = {
+    lang: new Set(),
+    theme: new Set(),
+  };
+
+  function activePanelId() {
+    return document.querySelector(".tab-panel.active")?.id || "panel-encode";
+  }
 
   const tabLoaderInFlight = {
     libraries: false,
@@ -601,6 +679,17 @@
     if (panel) {
       panel.classList.add("active");
     }
+    if (dirtyTabs.lang.has(panelId)) {
+      dirtyTabs.lang.delete(panelId);
+      dirtyTabs.theme.delete(panelId);
+      muteDuring(() => rerenderPanelForLang(panelId));
+    } else if (dirtyTabs.theme.has(panelId)) {
+      dirtyTabs.theme.delete(panelId);
+      if (panelId === "panel-encode" && state.lastEncodeResult) {
+        renderCosineHeatmap(state.lastEncodeResult.cosine);
+      }
+    }
+
     if (panelId === "panel-system" && persist !== false) {
       refreshSystem(false);
     }
@@ -613,6 +702,8 @@
     } else if (focusTarget === "panel" && panel) {
       panel.focus();
     }
+
+    window.dispatchEvent(new CustomEvent("zao-tab-change", { detail: { panelId, tabBtnId } }));
   }
 
   window.ZaoNav = { activateTab };
@@ -731,6 +822,13 @@
 
       const wslOk = Boolean(data.wsl2 && data.wsl2.available);
       $("dot-wsl2").className = `dot ${wslOk ? "ok" : "warn"}`;
+      const wslState = $("state-wsl2");
+      if (wslState) {
+        const key = wslOk ? "engine.status_ready" : "engine.status_unavailable";
+        wslState.className = `engine-state ${wslOk ? "ok" : "warn"}`;
+        wslState.setAttribute("data-i18n", key);
+        wslState.textContent = t(key);
+      }
       $("eng-btn-wsl2").disabled = !wslOk;
       if (!wslOk && state.engine === "wsl2") {
         setEngine("windows");
@@ -1210,7 +1308,61 @@
     }
   });
 
-  function renderEncodeResults(res, opts = {}) {
+  const ENCODE_PAGE_SIZE = 100;
+
+  function renderEncodeTablePage() {
+    const rows = state.lastEncodeResult?.rows || [];
+    const total = rows.length;
+    const totalPages = Math.max(1, Math.ceil(total / ENCODE_PAGE_SIZE));
+    state.encodePage = Math.max(1, Math.min(state.encodePage, totalPages));
+    const start = (state.encodePage - 1) * ENCODE_PAGE_SIZE;
+    const slice = rows.slice(start, start + ENCODE_PAGE_SIZE);
+
+    $("encode-result-tbody").innerHTML = slice
+      .map((r) => {
+        const st = r.ok ? `<span class="badge badge-ok">${escapeHtml(t("common.success"))}</span>` : `<span class="badge badge-err">NaN</span>`;
+        const prev = r.preview.length ? r.preview.join(", ") : "-";
+        return `<tr>
+          <td>${r.index + 1}</td>
+          <td>${escapeHtml(r.name)}</td>
+          <td class="mono-cell" title="${escapeHtml(r.smiles)}">${escapeHtml(r.smiles)}</td>
+          <td>${st}</td>
+          <td class="mono-cell">${r.norm ?? "-"}</td>
+          <td class="mono-cell">${escapeHtml(prev)}</td>
+        </tr>`;
+      })
+      .join("");
+
+    const bar = $("encode-pagination");
+    if (bar) {
+      bar.classList.toggle("hidden", total <= ENCODE_PAGE_SIZE);
+      $("encode-page-info").textContent = t("encode.page_info", {
+        page: state.encodePage,
+        pages: totalPages,
+        total,
+      });
+      $("btn-encode-prev").disabled = state.encodePage <= 1;
+      $("btn-encode-next").disabled = state.encodePage >= totalPages;
+    }
+  }
+
+  $("btn-encode-prev")?.addEventListener("click", () => {
+    if (state.encodePage > 1) {
+      state.encodePage -= 1;
+      renderEncodeTablePage();
+    }
+  });
+
+  $("btn-encode-next")?.addEventListener("click", () => {
+    const total = state.lastEncodeResult?.rows?.length || 0;
+    const totalPages = Math.max(1, Math.ceil(total / ENCODE_PAGE_SIZE));
+    if (state.encodePage < totalPages) {
+      state.encodePage += 1;
+      renderEncodeTablePage();
+    }
+  });
+
+  function renderEncodeResults(res, { resetPage = true, refreshLibraries = true } = {}) {
     $("encode-results").classList.remove("hidden");
     $("res-enc-valid").textContent = `${res.valid_count} / ${res.total_count}`;
     $("res-enc-dim").textContent = String(res.dim);
@@ -1230,27 +1382,14 @@
         $("encode-bridge-meta").textContent = t("encode.bridge_meta", { stem, valid: res.valid_count });
       }
     }
-    if (opts.refreshLibraries !== false && stem) {
+    if (refreshLibraries && stem) {
       loadLibraries(stem);
     }
 
+    if (resetPage) state.encodePage = 1;
     renderCosineHeatmap(res.cosine);
     renderPcaPlot(res.pca);
-
-    $("encode-result-tbody").innerHTML = res.rows
-      .map((r) => {
-        const st = r.ok ? `<span class="badge badge-ok">${escapeHtml(t("common.success"))}</span>` : `<span class="badge badge-err">NaN</span>`;
-        const prev = r.preview.length ? r.preview.join(", ") : "-";
-        return `<tr>
-          <td>${r.index + 1}</td>
-          <td>${escapeHtml(r.name)}</td>
-          <td class="mono-cell" title="${escapeHtml(r.smiles)}">${escapeHtml(r.smiles)}</td>
-          <td>${st}</td>
-          <td class="mono-cell">${r.norm ?? "-"}</td>
-          <td class="mono-cell">${escapeHtml(prev)}</td>
-        </tr>`;
-      })
-      .join("");
+    renderEncodeTablePage();
   }
 
   function renderCosineHeatmap(cosine) {
@@ -1267,6 +1406,7 @@
     const cell = Math.max(12, Math.min(34, Math.floor(280 / n)));
     const w = padLeft + n * cell + 20;
     const h = padTop + n * cell + 76;
+    const [lo, hi] = getHeatEndpoints();
 
     let rects = "";
     let labels = "";
@@ -1276,8 +1416,8 @@
       labels += `<text x="${padLeft + i * cell + cell / 2}" y="${padTop + n * cell + 12}" text-anchor="end" transform="rotate(-40 ${padLeft + i * cell + cell / 2} ${padTop + n * cell + 12})" font-size="10.5" class="chart-label">${escapeHtml(shortName)}</text>`;
       for (let j = 0; j < n; j++) {
         const val = mat[i][j];
-        const t = Math.max(0, Math.min(1, (val + 0.1) / 1.1));
-        rects += `<rect x="${padLeft + j * cell}" y="${padTop + i * cell}" width="${cell - 1}" height="${cell - 1}" rx="3" fill="${heatColor(t)}" data-i="${i}" data-j="${j}" data-v="${val.toFixed(4)}"></rect>`;
+        const tVal = Math.max(0, Math.min(1, (val + 0.1) / 1.1));
+        rects += `<rect x="${padLeft + j * cell}" y="${padTop + i * cell}" width="${cell - 1}" height="${cell - 1}" rx="3" fill="${heatColor(tVal, lo, hi)}" data-i="${i}" data-j="${j}" data-v="${val.toFixed(4)}"></rect>`;
       }
     }
 
@@ -2472,6 +2612,79 @@
     return id < CAT_SLOTS ? `var(--cat-${id})` : "var(--cat-other)";
   }
 
+  function catShapeSvg(id, cx, cy, r, attrs = "") {
+    const slot = id < CAT_SLOTS ? id : -1;
+    const fill = catVar(id);
+    const x = cx.toFixed(1);
+    const y = cy.toFixed(1);
+    const f = (v) => v.toFixed(1);
+    const common = `stroke="var(--chart-dot-ring)" stroke-width="1.4" stroke-linejoin="round" ${attrs}`;
+    switch (slot) {
+      case 0: // Circle
+        return `<circle cx="${x}" cy="${y}" r="${f(r)}" fill="${fill}" ${common}></circle>`;
+      case 1: { // Square
+        const s = r * 1.7;
+        return `<rect x="${f(cx - s / 2)}" y="${f(cy - s / 2)}" width="${f(s)}" height="${f(s)}" rx="1" fill="${fill}" ${common}></rect>`;
+      }
+      case 2: { // Diamond
+        const d = r * 1.25;
+        const pts = `${f(cx)},${f(cy - d)} ${f(cx + d)},${f(cy)} ${f(cx)},${f(cy + d)} ${f(cx - d)},${f(cy)}`;
+        return `<polygon points="${pts}" fill="${fill}" ${common}></polygon>`;
+      }
+      case 3: { // Triangle up
+        const h = r * 1.25;
+        const w = r * 1.15;
+        const pts = `${f(cx)},${f(cy - h)} ${f(cx + w)},${f(cy + h * 0.8)} ${f(cx - w)},${f(cy + h * 0.8)}`;
+        return `<polygon points="${pts}" fill="${fill}" ${common}></polygon>`;
+      }
+      case 4: { // Triangle down
+        const h = r * 1.25;
+        const w = r * 1.15;
+        const pts = `${f(cx - w)},${f(cy - h * 0.8)} ${f(cx + w)},${f(cy - h * 0.8)} ${f(cx)},${f(cy + h)}`;
+        return `<polygon points="${pts}" fill="${fill}" ${common}></polygon>`;
+      }
+      case 5: { // Plus / Cross
+        const a = r * 1.18;
+        const b = r * 0.42;
+        const d = [
+          `M${f(cx - b)},${f(cy - a)} H${f(cx + b)} V${f(cy - b)} H${f(cx + a)}`,
+          `V${f(cy + b)} H${f(cx + b)} V${f(cy + a)} H${f(cx - b)}`,
+          `V${f(cy + b)} H${f(cx - a)} V${f(cy - b)} H${f(cx - b)} Z`,
+        ].join(" ");
+        return `<path d="${d}" fill="${fill}" ${common}></path>`;
+      }
+      case 6: { // 4-point Star
+        const o = r * 1.32;
+        const k = r * 0.48;
+        const pts = [
+          `${f(cx)},${f(cy - o)}`, `${f(cx + k)},${f(cy - k)}`,
+          `${f(cx + o)},${f(cy)}`, `${f(cx + k)},${f(cy + k)}`,
+          `${f(cx)},${f(cy + o)}`, `${f(cx - k)},${f(cy + k)}`,
+          `${f(cx - o)},${f(cy)}`, `${f(cx - k)},${f(cy - k)}`,
+        ].join(" ");
+        return `<polygon points="${pts}" fill="${fill}" ${common}></polygon>`;
+      }
+      case 7: { // Hexagon
+        const a = r * 1.15;
+        const b = a * 0.866;
+        const c = a * 0.5;
+        const pts = [
+          `${f(cx)},${f(cy - a)}`, `${f(cx + b)},${f(cy - c)}`,
+          `${f(cx + b)},${f(cy + c)}`, `${f(cx)},${f(cy + a)}`,
+          `${f(cx - b)},${f(cy + c)}`, `${f(cx - b)},${f(cy - c)}`,
+        ].join(" ");
+        return `<polygon points="${pts}" fill="${fill}" ${common}></polygon>`;
+      }
+      default: { // "other": hollow ring
+        return `<circle cx="${x}" cy="${y}" r="${f(r * 0.92)}" fill="var(--chart-dot-ring)" stroke="${fill}" stroke-width="2.2" pointer-events="all" ${attrs}></circle>`;
+      }
+    }
+  }
+
+  function catSwatchHtml(id) {
+    return `<span class="swatch" aria-hidden="true"><svg viewBox="0 0 14 14">${catShapeSvg(id, 7, 7, 4.6)}</svg></span>`;
+  }
+
   function fmtScore(v) {
     return v === null || v === undefined ? "-" : Number(v).toFixed(3);
   }
@@ -2877,6 +3090,10 @@
   document.body.appendChild(tip);
 
   let tipHideTimer = null;
+  let tipActiveKey = null;
+  let tipWidth = 0;
+  let tipHeight = 0;
+  let tipRafId = 0;
 
   function cancelHideTip() {
     if (tipHideTimer) {
@@ -2885,12 +3102,18 @@
     }
   }
 
-  function showTip(anchorOrEvt, htmlText) {
+  function showTip(anchorOrEvt, htmlText, key) {
     cancelHideTip();
-    tip.innerHTML = htmlText;
-    tip.classList.remove("hidden");
+    const nextKey = key !== undefined ? key : htmlText;
+    if (tip.classList.contains("hidden") || tipActiveKey !== nextKey) {
+      tipActiveKey = nextKey;
+      tip.innerHTML = htmlText;
+      tip.classList.remove("hidden");
+      const rect = tip.getBoundingClientRect();
+      tipWidth = rect.width;
+      tipHeight = rect.height;
+    }
     const pad = 14;
-    const rect = tip.getBoundingClientRect();
     let baseX;
     let baseY;
     if (anchorOrEvt && typeof anchorOrEvt.clientX === "number" && typeof anchorOrEvt.clientY === "number") {
@@ -2906,8 +3129,8 @@
     }
     let x = baseX + pad;
     let y = baseY + pad;
-    if (x + rect.width > window.innerWidth - 8) x = baseX - rect.width - pad;
-    if (y + rect.height > window.innerHeight - 8) y = baseY - rect.height - pad;
+    if (x + tipWidth > window.innerWidth - 8) x = baseX - tipWidth - pad;
+    if (y + tipHeight > window.innerHeight - 8) y = baseY - tipHeight - pad;
     x = Math.max(8, x);
     y = Math.max(8, y);
     tip.style.left = `${x}px`;
@@ -2915,12 +3138,18 @@
   }
 
   function hideTip(immediate = false) {
+    if (tipRafId) {
+      cancelFrame(tipRafId);
+      tipRafId = 0;
+    }
     cancelHideTip();
     if (immediate) {
+      tipActiveKey = null;
       tip.classList.add("hidden");
       return;
     }
     tipHideTimer = setTimeout(() => {
+      tipActiveKey = null;
       tip.classList.add("hidden");
       tipHideTimer = null;
     }, 120);
@@ -2964,7 +3193,7 @@
     const dots = order
       .map((i) => {
         const p = pts[i];
-        return `<circle cx="${mx(p.x).toFixed(1)}" cy="${my(p.y).toFixed(1)}" r="${r}" fill="${catVar(p.c)}" stroke="var(--chart-dot-ring)" stroke-width="1.5" data-c="${p.c}" data-i="${i}"></circle>`;
+        return catShapeSvg(p.c, mx(p.x), my(p.y), r, `class="scatter-mark" data-c="${p.c}" data-i="${i}"`);
       })
       .join("");
 
@@ -2976,23 +3205,48 @@
         ${dots}
       </svg>`;
 
+    hideTip(true);
     const svg = wrap.querySelector("svg");
     setChartSemantics(svg, t("cluster.scatter_aria"));
+    let pendingMove = null;
     const activateClusterMark = (c, evt) => {
-      const p = pts[Number(c.dataset.i)];
+      const idx = Number(c.dataset.i);
+      const p = pts[idx];
+      if (!p) return;
+      const label = clusterName(p.c);
       const anchor = evt && typeof evt.clientX === "number" ? evt : c;
-      showTip(anchor, `<b>${escapeHtml(p.name)}</b><br><small>${escapeHtml(clusterName(p.c))}</small>`);
-      $("cluster-hover-info").textContent = `${p.name} · ${clusterName(p.c)}`;
+      showTip(
+        anchor,
+        `<b>${escapeHtml(p.name)}</b><br><small>${escapeHtml(label)}</small>`,
+        `${idx}:${label}`
+      );
+      $("cluster-hover-info").textContent = `${p.name} · ${label}`;
     };
-    bindAccessibleChart(svg, svg.querySelectorAll("circle"), {
+    bindAccessibleChart(svg, svg.querySelectorAll(".scatter-mark"), {
       getLabel: (c) => {
         const p = pts[Number(c.dataset.i)];
         return `${p.name} · ${clusterName(p.c)}`;
       },
       onActivate: (c, _idx, evt) => activateClusterMark(c, evt),
-      onMouseMove: (c, _idx, evt) => activateClusterMark(c, evt),
-      onDeactivate: () => hideTip(false),
-      onEscape: () => hideTip(true),
+      onMouseMove: (c, _idx, evt) => {
+        pendingMove = { c, clientX: evt.clientX, clientY: evt.clientY };
+        if (!tipRafId) {
+          tipRafId = scheduleFrame(() => {
+            tipRafId = 0;
+            if (!pendingMove) return;
+            const { c: mark, clientX, clientY } = pendingMove;
+            activateClusterMark(mark, { clientX, clientY });
+          });
+        }
+      },
+      onDeactivate: () => {
+        pendingMove = null;
+        hideTip(false);
+      },
+      onEscape: () => {
+        pendingMove = null;
+        hideTip(true);
+      },
     });
 
     // Legend: one entry per non-empty cluster, in cluster-id order (colour follows the entity).
@@ -3001,11 +3255,11 @@
     const named = ids.filter((id) => id < CAT_SLOTS);
     const otherIds = ids.filter((id) => id >= CAT_SLOTS);
     let legend = named
-      .map((id) => `<button type="button" data-c="${id}"><span class="swatch" style="background:${catVar(id)}"></span>${escapeHtml(t("cluster.name", { num: id + 1 }))} <small class="muted-text">${sizes[id]}</small></button>`)
+      .map((id) => `<button type="button" data-c="${id}">${catSwatchHtml(id)}${escapeHtml(t("cluster.name", { num: id + 1 }))} <small class="muted-text">${sizes[id]}</small></button>`)
       .join("");
     if (otherIds.length) {
       const n = otherIds.reduce((s, id) => s + sizes[id], 0);
-      legend += `<button type="button" data-c="other"><span class="swatch" style="background:var(--cat-other)"></span>${escapeHtml(t("cluster.legend_other", { count: otherIds.length }))} <small class="muted-text">${n}</small></button>`;
+      legend += `<button type="button" data-c="other">${catSwatchHtml(CAT_SLOTS)}${escapeHtml(t("cluster.legend_other", { count: otherIds.length }))} <small class="muted-text">${n}</small></button>`;
     }
     $("cluster-legend").innerHTML = legend;
     let focused = null;
@@ -3015,7 +3269,7 @@
         focused = focused === key ? null : key;
         $("cluster-legend").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x.dataset.c === focused));
         svg.classList.toggle("focus", focused !== null);
-        svg.querySelectorAll("circle").forEach((c) => {
+        svg.querySelectorAll(".scatter-mark").forEach((c) => {
           const cid = Number(c.dataset.c);
           const match = focused === "other" ? cid >= CAT_SLOTS : String(cid) === focused;
           c.classList.toggle("on", focused !== null && match);
@@ -3108,7 +3362,7 @@
           <div class="cluster-row" data-c="${c.id}">
             <div class="paper-plate">${renderMoleculeSvg(rep?.svg, t("a11y.mol_structure", { name: rep?.name || clusterName(c.id) }), "")}</div>
             <div style="min-width:0;">
-              <div class="c-head"><span class="swatch" style="background:${catVar(c.id)}"></span>${escapeHtml(clusterName(c.id))}<span class="muted-text" style="font-weight:400;">${escapeHtml(t("cluster.row_size", { size: c.size, pct: (c.share * 100).toFixed(1) }))}</span></div>
+              <div class="c-head">${catSwatchHtml(c.id)}${escapeHtml(clusterName(c.id))}<span class="muted-text" style="font-weight:400;">${escapeHtml(t("cluster.row_size", { size: c.size, pct: (c.share * 100).toFixed(1) }))}</span></div>
               <div class="c-sub" title="${escapeHtml(rep?.smiles || "")}">${escapeHtml(t("cluster.row_rep", { name: rep?.name || "-", sim: fmtScore(c.mean_similarity) }))}</div>
               <div class="share-bar"><span style="width:${(c.share * 100).toFixed(1)}%;background:${catVar(c.id)}"></span></div>
               ${repActions}
@@ -3127,7 +3381,7 @@
         hitCard(p, {
           hideScore: true,
           library: res.library,
-          extra: `<span class="swatch" style="display:inline-block;vertical-align:-1px;background:${catVar(p.cluster)}"></span> ${escapeHtml(clusterName(p.cluster))}`,
+          extra: `${catSwatchHtml(p.cluster)} ${escapeHtml(clusterName(p.cluster))}`,
         })
       )
       .join("");
@@ -3217,8 +3471,7 @@
     return m < 60 ? `${m}m ${s}s` : `${Math.floor(m / 60)}h ${m % 60}m`;
   }
 
-  function renderQueue(snap, options = {}) {
-    state.lastQueue = snap;
+  function renderQueueHeader(snap) {
     const busy = Boolean(snap.running);
     const waiting = snap.queued.length;
     const pill = $("btn-queue-pill");
@@ -3229,6 +3482,13 @@
     const badge = $("nav-queue-badge");
     badge.textContent = String(snap.total);
     badge.classList.toggle("hidden", snap.total === 0);
+  }
+
+  function renderQueue(snap, options = {}) {
+    state.lastQueue = snap;
+    renderQueueHeader(snap);
+    const busy = Boolean(snap.running);
+    const waiting = snap.queued.length;
 
     $("queue-meta").textContent = busy ? t("history.queue_busy", { waiting }) : t("history.idle");
     const now = $("queue-now");
@@ -3649,27 +3909,80 @@
     loadHistory();
   });
 
-  function refreshStatusBadgesOnLangChange() {
-    if (state.lastEncodeStatus) {
+  function refreshPanelStatusBadge(panelId) {
+    if (panelId === "panel-encode" && state.lastEncodeStatus) {
       const map = { running: "common.running", done: "common.done", error: "common.failed" };
       if (map[state.lastEncodeStatus]) $("encode-status-badge").textContent = t(map[state.lastEncodeStatus]);
-    }
-    if (state.lastTrainStatus) {
+    } else if (panelId === "panel-train" && state.lastTrainStatus) {
       const map = { running: "train.status_training", done: "train.status_done", error: "common.failed" };
       if (map[state.lastTrainStatus]) $("train-status-badge").textContent = t(map[state.lastTrainStatus]);
-    }
-    if (state.lastSearchStatus) {
+    } else if (panelId === "panel-search" && state.lastSearchStatus) {
       const map = { running: "common.running", done: "common.complete", error: "common.failed" };
       if (map[state.lastSearchStatus]) $("search-status-badge").textContent = t(map[state.lastSearchStatus]);
-    }
-    if (state.lastClusterStatus) {
+    } else if (panelId === "panel-cluster" && state.lastClusterStatus) {
       const map = { running: "common.running", done: "common.complete", error: "common.failed" };
       if (map[state.lastClusterStatus]) $("cluster-status-badge").textContent = t(map[state.lastClusterStatus]);
-    }
-    if (state.lastEgmofGenStatus) {
+    } else if (panelId === "panel-egmof" && state.lastEgmofGenStatus) {
       const map = { running: "common.running", done: "common.done", error: "common.failed", cancelled: "common.cancelled" };
       if (map[state.lastEgmofGenStatus]) $("egmof-gen-status-badge").textContent = t(map[state.lastEgmofGenStatus]);
     }
+  }
+
+  function rerenderPanelForLang(panelId) {
+    if (panelId === "panel-encode") {
+      if (state.lastEncodeCsvInfo) {
+        $("encode-csv-info").textContent = t("encode.csv_loaded", {
+          name: state.lastEncodeCsvInfo.fileName,
+          rows: state.lastEncodeCsvInfo.rowCount,
+        });
+        const autoOpt = $("encode-csv-name-col")?.querySelector('option[value=""]');
+        if (autoOpt) autoOpt.textContent = t("encode.auto_number");
+      }
+      if (state.lastInspect) {
+        renderInspectResult(state.lastInspect);
+      } else {
+        $("inspect-summary").textContent = t("encode.inspect_waiting");
+        $("inspect-grid").innerHTML = `<div class="empty-state">${escapeHtml(t("encode.inspect_empty"))}</div>`;
+      }
+      if (state.lastEncodeResult) {
+        renderEncodeResults(state.lastEncodeResult, { resetPage: false, refreshLibraries: false });
+      }
+    } else if (panelId === "panel-train") {
+      if (state.lastSystem && state.lastSystemOk) {
+        renderModelsDropdown(state.lastSystem.models || [], null, true);
+      }
+      if (state.lastTrainDatasetInfo) {
+        renderTrainDatasetStatus();
+      }
+      if (state.lastTrainResult) renderTrainResults(state.lastTrainResult);
+      if (state.lastPredictResult) renderPredictResults(state.lastPredictResult);
+    } else if (panelId === "panel-scaffold") {
+      updateScaffoldParamLabel();
+      if (state.lastScaffoldResult) renderScaffoldResults(state.lastScaffoldResult);
+    } else if (panelId === "panel-egmof") {
+      if (state.egmofStatus) renderEgmofStatus(state.egmofStatus);
+      if (state.egmofExtracted) {
+        renderEgmofExtraction(state.egmofExtracted, state.lastEgmofMetrics, state.egmofMofCsvName);
+      } else if (state.egmofMofs.length) {
+        renderEgmofMofs(state.egmofMofs, state.lastEgmofMetrics, state.egmofMofCsvName);
+      }
+    } else if (panelId === "panel-search") {
+      if (state.libraries) renderLibraryDropdowns();
+      if (state.lastLibraryMolecules) renderLibraryMolecules(state.lastLibraryMolecules);
+      updateSearchMinScoreVal();
+      if (state.lastSearchResult) renderSearchResults(state.lastSearchResult);
+    } else if (panelId === "panel-cluster") {
+      if (state.libraries) renderLibraryDropdowns();
+      if (state.lastClusterResult) renderClusterResults(state.lastClusterResult);
+    } else if (panelId === "panel-history") {
+      if (state.lastQueue) renderQueue(state.lastQueue, { forceStatusUpdate: true });
+      if (state.lastHistory) renderHistoryData(state.lastHistory);
+    } else if (panelId === "panel-system") {
+      if (state.lastSystem && state.lastSystemOk) {
+        renderSystemTab(state.lastSystem, true);
+      }
+    }
+    refreshPanelStatusBadge(panelId);
   }
 
   // ---------------------------------------------------------------------------
@@ -3795,48 +4108,29 @@
       }
     }
   });
-
   function rerenderOnLangChange() {
     muteDuring(() => {
       updateSessionStatusIndicator();
       if (state.lastSystem && state.lastSystemOk) {
         renderSystemTelemetry(state.lastSystem);
-        renderSystemTab(state.lastSystem, true);
-        renderModelsDropdown(state.lastSystem.models || [], null, true);
       } else if (state.lastSystemOk === false) {
         $("pill-vram").textContent = t("gpu.disconnected");
       }
+      if (state.lastQueue) {
+        renderQueueHeader(state.lastQueue);
+      }
       state.smilesImporters.forEach((imp) => imp.rerender());
-      if (state.lastInspect) {
-        renderInspectResult(state.lastInspect);
-      } else {
-        $("inspect-summary").textContent = t("encode.inspect_waiting");
-        $("inspect-grid").innerHTML = `<div class="empty-state">${escapeHtml(t("encode.inspect_empty"))}</div>`;
+
+      const current = activePanelId();
+      for (const panelId of ALL_APP_PANELS) {
+        if (panelId === current) {
+          dirtyTabs.lang.delete(panelId);
+          if (panelId === "panel-encode") dirtyTabs.theme.delete(panelId);
+          rerenderPanelForLang(panelId);
+        } else {
+          dirtyTabs.lang.add(panelId);
+        }
       }
-      if (state.lastEncodeResult) {
-        renderEncodeResults(state.lastEncodeResult, { refreshLibraries: false });
-      }
-      if (state.lastTrainDatasetInfo) {
-        renderTrainDatasetStatus();
-      }
-      if (state.lastTrainResult) renderTrainResults(state.lastTrainResult);
-      if (state.lastPredictResult) renderPredictResults(state.lastPredictResult);
-      updateScaffoldParamLabel();
-      if (state.lastScaffoldResult) renderScaffoldResults(state.lastScaffoldResult);
-      if (state.egmofStatus) renderEgmofStatus(state.egmofStatus);
-      if (state.egmofExtracted) {
-        renderEgmofExtraction(state.egmofExtracted, state.lastEgmofMetrics, state.egmofMofCsvName);
-      } else if (state.egmofMofs.length) {
-        renderEgmofMofs(state.egmofMofs, state.lastEgmofMetrics, state.egmofMofCsvName);
-      }
-      if (state.libraries) renderLibraryDropdowns();
-      if (state.lastLibraryMolecules) renderLibraryMolecules(state.lastLibraryMolecules);
-      updateSearchMinScoreVal();
-      if (state.lastSearchResult) renderSearchResults(state.lastSearchResult);
-      if (state.lastClusterResult) renderClusterResults(state.lastClusterResult);
-      if (state.lastQueue) renderQueue(state.lastQueue, { forceStatusUpdate: true });
-      if (state.lastHistory) renderHistoryData(state.lastHistory);
-      refreshStatusBadgesOnLangChange();
     });
   }
 
@@ -3844,7 +4138,12 @@
 
   // Re-paint theme-dependent chart colours when the theme toggle flips.
   new MutationObserver(() => {
-    if (state.lastEncodeResult) renderCosineHeatmap(state.lastEncodeResult.cosine);
+    if (activePanelId() === "panel-encode") {
+      dirtyTabs.theme.delete("panel-encode");
+      if (state.lastEncodeResult) renderCosineHeatmap(state.lastEncodeResult.cosine);
+    } else if (state.lastEncodeResult) {
+      dirtyTabs.theme.add("panel-encode");
+    }
   }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 
   // ---------------------------------------------------------------------------
