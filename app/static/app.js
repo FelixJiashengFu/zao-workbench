@@ -2621,7 +2621,7 @@
     state.librariesLoadedAt = Date.now();
     state.librariesStale = false;
     renderLibraryDropdowns(selectedStem);
-    if (loadMolecules) {
+    if (loadMolecules || activePanelId() === "panel-search") {
       await loadLibraryMolecules();
     }
   }
