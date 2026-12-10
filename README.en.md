@@ -10,6 +10,8 @@
 
 📖 **Hands-On Guide**: [ZAO Experiment Guide (From Quickstart to Publication Benchmarks)](docs/guides/EXPERIMENT_GUIDE.en.md)
 
+**v0.6.0 is available.** See structured progress, cancel async jobs, reconnect after reload, pass results between panels, replay history, and get parameter recommendations. This release also improves chart interaction, table paging, background polling, and keyboard navigation. See the [changelog](CHANGELOG.md).
+
 🌐 **v0.5.0 released**: offline Chinese / English (`中 / EN`) UI toggle in the top bar covering all 9 workbench modules and all 17 Theory & Formulas sections (`?lang=zh|en`), plus macOS ExFAT AppleDouble (`._*`) filtering and `HF_HUB_CACHE` / `HF_HOME` external-cache detection → [Changelog](CHANGELOG.md)
 
 🔭 **v0.4.0 released**: similarity search / virtual screening, chemical-space clustering with MaxMin diversity picking, a visible job queue with persistent run history, and a dark-glass interface matching [Yejian PDF](https://github.com/FelixJiashengFu/Yejian-PDF) → [screenshots](#v04-search-clustering-queue-and-the-yejian-glass-interface)

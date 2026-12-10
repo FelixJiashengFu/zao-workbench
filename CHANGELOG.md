@@ -8,6 +8,8 @@
 
 ## [Unreleased]
 
+## [0.6.0] — 2026-12-09
+
 ### Added
 
 - 异步任务支持取消、结构化进度、连接失败重试及页面刷新后重连。
@@ -18,6 +20,17 @@
 
 - 图表采用事件委托，编码表格分页，隐藏标签按需绘制，后台暂停轮询。
 - 控件统一忙碌态和访问性状态，慢请求的旧响应由前端丢弃。
+
+- 表征库支持服务端筛选与分页，后台遥测使用轻量接口，系统探测、库索引和历史读取复用缓存。
+- 优化相似度与 PCA 计算，支持大表格、散点图和原理面板按需渲染。
+- 改善键盘标签导航、图表和表单的可读性，完善状态播报、焦点样式和主题色。
+
+### Fixed
+
+- 加固本机请求来源检查与 EGMOF 配置校验，限制上传大小、队列长度和完成任务缓存。
+- 模型检查点采用签名校验。升级前创建且确认可信的本地模型可运行 `python -m app.model_io sign models` 重新签名。
+- 统一 CSV 导出安全处理，校验骨架划分参数和输出路径。
+- 取消同名训练时保留此前保存的模型，快速从聚类切换到检索时自动加载分子列表。
 
 ## [0.5.0] — 2026-12-07
 
@@ -130,7 +143,8 @@
 
 > `v0.3.0` 是本仓库首个发布的 [GitHub Release](https://github.com/FelixJiashengFu/zao-workbench/releases/tag/v0.3.0)；`0.1.0` / `0.2.0` 只是本日志中的历史里程碑，当时未打 tag，其内容已并入 0.3.0 的发布说明。此后按 `vX.Y.Z` 打 tag。
 
-[Unreleased]: https://github.com/FelixJiashengFu/zao-workbench/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/FelixJiashengFu/zao-workbench/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/FelixJiashengFu/zao-workbench/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/FelixJiashengFu/zao-workbench/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/FelixJiashengFu/zao-workbench/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/FelixJiashengFu/zao-workbench/releases/tag/v0.3.0
