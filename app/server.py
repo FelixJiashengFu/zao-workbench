@@ -38,6 +38,7 @@ from zao.preprocess.standardize import standardize_smiles
 
 from . import history as job_history
 from . import similarity as sim
+from .csv_safety import sanitize_csv_row
 from .egmof_bridge import (
     CAPPING_MODES,
     DEFAULT_SUBPROCESS_TIMEOUT_SEC,
@@ -1245,21 +1246,23 @@ def _write_egmof_linkers_csv(linkers: list[dict[str, Any]], csv_path: Path) -> N
             insp = item.get("inspection") or {}
             src_names = "; ".join(s.get("filename", "") for s in item.get("source_mofs", []))
             writer.writerow(
-                [
-                    item.get("linker_id", ""),
-                    item.get("source_kind", ""),
-                    item.get("cn", ""),
-                    item.get("caps_applied", ""),
-                    item.get("capped_smiles", ""),
-                    item.get("cap_confidence") or "",
-                    item.get("mof_count", 0),
-                    "" if item.get("best_wmse") is None else f"{item['best_wmse']:.6f}",
-                    "" if item.get("best_pred_value") is None else f"{item['best_pred_value']:.6f}",
-                    insp.get("eligible", ""),
-                    insp.get("reason", ""),
-                    "" if insp.get("mw") is None else insp.get("mw"),
-                    src_names,
-                ]
+                sanitize_csv_row(
+                    [
+                        item.get("linker_id", ""),
+                        item.get("source_kind", ""),
+                        item.get("cn", ""),
+                        item.get("caps_applied", ""),
+                        item.get("capped_smiles", ""),
+                        item.get("cap_confidence") or "",
+                        item.get("mof_count", 0),
+                        "" if item.get("best_wmse") is None else f"{item['best_wmse']:.6f}",
+                        "" if item.get("best_pred_value") is None else f"{item['best_pred_value']:.6f}",
+                        insp.get("eligible", ""),
+                        insp.get("reason", ""),
+                        "" if insp.get("mw") is None else insp.get("mw"),
+                        src_names,
+                    ]
+                )
             )
 
 
@@ -1444,7 +1447,10 @@ def start_encode(req: EncodeRequest):
                         writer = csv.writer(f)
                         writer.writerow(["name", "smiles"] + [f"zao{i}" for i in range(X.shape[1])])
                         for nm, smi, row in zip(names, req.smiles, X, strict=True):
-                            writer.writerow([nm, smi] + ["" if np.isnan(v) else f"{float(v):.9g}" for v in row])
+                            writer.writerow(
+                                sanitize_csv_row([nm, smi])
+                                + ["" if np.isnan(v) else f"{float(v):.9g}" for v in row]
+                            )
 
                     valid_mask = ~np.isnan(X[:, 0])
                     valid_indices = [int(i) for i in np.flatnonzero(valid_mask)]
@@ -1778,7 +1784,7 @@ def start_predict(req: PredictRequest):
                             else:
                                 val = str(p)
                                 str_val = str(p)
-                            writer.writerow([nm, smi, str_val])
+                            writer.writerow(sanitize_csv_row([nm, smi, str_val]))
                             rows.append({"index": i, "name": nm, "smiles": smi, "prediction": val})
 
                     res = {
@@ -1912,7 +1918,7 @@ def split_scaffolds(req: ScaffoldRequest):
         writer = csv.writer(f)
         writer.writerow(["name", "smiles", "scaffold", "split"])
         for nm, smi, scaf, split_val in zip(names, req.smiles, groups, assignments, strict=True):
-            writer.writerow([nm, smi, str(scaf), split_val])
+            writer.writerow(sanitize_csv_row([nm, smi, str(scaf), split_val]))
 
     max_cluster_pct = round(100.0 * sorted_scaffolds[0][1] / len(req.smiles), 1)
     return {
