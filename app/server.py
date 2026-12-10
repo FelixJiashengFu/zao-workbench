@@ -38,6 +38,12 @@ from zao.preprocess.standardize import standardize_smiles
 
 from . import history as job_history
 from . import similarity as sim
+from .advisor import (
+    audit_dataset,
+    build_hardware_profile,
+    infer_csv_target_profiles,
+    infer_target_profile,
+)
 from .csv_safety import sanitize_csv_row
 from .egmof_bridge import (
     CAPPING_MODES,
@@ -953,6 +959,13 @@ class InspectRequest(BaseModel):
     names: list[str] | None = Field(default=None, max_length=MAX_SMILES_PER_REQUEST)
 
 
+class PreflightRequest(BaseModel):
+    smiles: list[str] = Field(max_length=MAX_SMILES_PER_REQUEST)
+    y: list[Any] | None = Field(default=None, max_length=MAX_SMILES_PER_REQUEST)
+    names: list[str] | None = Field(default=None, max_length=MAX_SMILES_PER_REQUEST)
+    max_rows: int = Field(default=500, ge=20, le=2000)
+
+
 class EncodeRequest(BaseModel):
     engine: str = "windows"
     smiles: list[str] = Field(max_length=MAX_SMILES_PER_REQUEST)
@@ -1299,10 +1312,14 @@ def system_telemetry():
 
 @app.get("/api/system")
 def system_status(refresh_wsl: bool = False):
+    gpu = get_gpu_info()
+    ram = get_ram_info()
+    wsl2 = check_wsl_status(force=refresh_wsl)
     return {
         "platform": platform.system(),
-        "gpu": get_gpu_info(),
-        "ram": get_ram_info(),
+        "gpu": gpu,
+        "ram": ram,
+        "hardware_profile": build_hardware_profile(gpu, ram, wsl2),
         "windows": {
             "torch": torch.__version__,
             "cuda": torch.version.cuda,
@@ -1311,7 +1328,7 @@ def system_status(refresh_wsl: bool = False):
             "model_loaded": _win_transformer is not None and getattr(_win_transformer, "_model", None) is not None,
             "weights_cached": check_hf_weights_cached(),
         },
-        "wsl2": check_wsl_status(force=refresh_wsl),
+        "wsl2": wsl2,
         "egmof": get_egmof_environment(probe_binary=False),
         "outputs": list_recent_files(OUTPUTS_DIR),
         "models": list_saved_models(),
@@ -1339,6 +1356,22 @@ def inspect_molecules(req: InspectRequest):
     }
 
 
+@app.post("/api/preflight")
+def preflight_audit(req: PreflightRequest):
+    if not req.smiles:
+        raise HTTPException(status_code=400, detail="请至少提供一个 SMILES")
+    result = audit_dataset(
+        req.smiles,
+        names=req.names,
+        targets=req.y,
+        max_rows=req.max_rows,
+        max_seconds=4.0,
+    )
+    if req.y is not None:
+        result["target_profile"] = infer_target_profile(req.y)
+    return result
+
+
 @app.post("/api/parse-csv")
 async def parse_csv(file: UploadFile = File(...)):
     raw_bytes = await _read_upload_limited(file)
@@ -1362,6 +1395,7 @@ async def parse_csv(file: UploadFile = File(...)):
             "row_count": len(rows),
             "smiles_col": "smiles",
             "target_candidates": [],
+            "target_profiles": {},
             "rows": rows,
         }
 
@@ -1376,11 +1410,13 @@ async def parse_csv(file: UploadFile = File(...)):
         columns[0],
     )
     target_candidates = [c for c in columns if c != smiles_col]
+    target_profiles = infer_csv_target_profiles(rows, target_candidates)
     return {
         "columns": columns,
         "row_count": len(rows),
         "smiles_col": smiles_col,
         "target_candidates": target_candidates,
+        "target_profiles": target_profiles,
         "rows": rows,
     }
 
@@ -1573,6 +1609,7 @@ def start_train(req: TrainRequest):
         with _job_lock(ticket):
             _set_job_running(job_id)
             started = time.time()
+            scoring_arg = None if (not req.scoring or req.scoring == "auto") else req.scoring
             try:
                 if req.engine == "wsl2":
                     res = run_wsl_job(
@@ -1584,7 +1621,7 @@ def start_train(req: TrainRequest):
                             "task_type": req.task_type,
                             "n_trials": req.n_trials,
                             "cv": req.cv,
-                            "scoring": req.scoring,
+                            "scoring": scoring_arg,
                             "search_blocks": req.search_blocks,
                             "use_zao": req.use_zao,
                             "use_mordred": req.use_mordred,
@@ -1614,7 +1651,7 @@ def start_train(req: TrainRequest):
                         features=features,
                         n_trials=req.n_trials,
                         cv=req.cv,
-                        scoring=req.scoring or None,
+                        scoring=scoring_arg,
                         search_blocks=req.search_blocks,
                         n_jobs=req.n_jobs,
                     )

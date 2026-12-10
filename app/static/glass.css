@@ -1740,6 +1740,33 @@ input[type="range"].slider::-moz-range-thumb {
 }
 
 /* -------------------------------------------------------------------------
+   Inline Smart Recommendations Card (Glass)
+   ------------------------------------------------------------------------- */
+.rec-card {
+  margin: 14px 0;
+  padding: 13px 15px;
+  border-radius: var(--radius-sm);
+  background: var(--glass);
+  border: 1px solid var(--glass-border);
+  border-left: 3px solid var(--amber);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: inset 0 1px 0 var(--glass-edge);
+}
+
+.rec-icon {
+  color: var(--amber);
+}
+
+.rec-bullet::before {
+  background: var(--amber);
+}
+
+.rec-bullet.rec-bullet-warn::before {
+  background: var(--danger);
+}
+
+/* -------------------------------------------------------------------------
    Scrollbars, motion, responsive
    ------------------------------------------------------------------------- */
 * {

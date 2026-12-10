@@ -1,0 +1,267 @@
+"""Dependency-free unit tests for app/advisor.py and recommendation UI wiring."""
+
+from __future__ import annotations
+
+import unittest
+from pathlib import Path
+
+from app.advisor import (
+    ALLOWED_SCORING_VALUES,
+    audit_dataset,
+    build_hardware_profile,
+    infer_csv_target_profiles,
+    infer_target_profile,
+    recommend_cluster_params,
+)
+
+ROOT = Path(__file__).resolve().parents[1]
+SERVER_PY = ROOT / "app" / "server.py"
+PREFLIGHT_CLI = ROOT / "examples" / "preflight_check.py"
+INDEX_HTML = ROOT / "app" / "static" / "index.html"
+APP_JS = ROOT / "app" / "static" / "app.js"
+
+
+class HardwareProfileTests(unittest.TestCase):
+    def test_gpu_high_24gb_profile(self):
+        prof = build_hardware_profile(
+            gpu={"available": True, "name": "NVIDIA GeForce RTX 4090", "vram_total_mib": 24564},
+            ram={"total_gb": 32.0, "avail_gb": 24.8},
+            wsl2={"available": True},
+            cpu_count=16,
+        )
+        self.assertEqual(prof["tier"], "gpu_high")
+        self.assertEqual(prof["batch_size"], 128)
+        self.assertEqual(prof["chunk_size"], 2000)
+        self.assertEqual(prof["n_jobs"], 8)
+        self.assertEqual(prof["engine"], "wsl2")
+        self.assertEqual(prof["precision"], "bfloat16")
+
+    def test_gpu_8gb_profile_local_and_wsl2(self):
+        prof_wsl = build_hardware_profile(
+            gpu={"available": True, "name": "NVIDIA GeForce RTX 2080", "vram_total_mib": 8192},
+            ram={"total_gb": 16.0, "avail_gb": 10.0},
+            wsl2={"available": True},
+            cpu_count=8,
+        )
+        self.assertEqual(prof_wsl["tier"], "gpu_8gb")
+        self.assertEqual(prof_wsl["batch_size"], 16)
+        self.assertEqual(prof_wsl["chunk_size"], 200)
+        self.assertEqual(prof_wsl["n_jobs"], 4)
+        self.assertEqual(prof_wsl["engine"], "wsl2")
+
+        prof_local = build_hardware_profile(
+            gpu={"available": True, "name": "NVIDIA GeForce RTX 2080", "vram_total_mib": 8192},
+            ram={"total_gb": 16.0, "avail_gb": 10.0},
+            wsl2={"available": False},
+            cpu_count=8,
+        )
+        self.assertEqual(prof_local["tier"], "gpu_8gb")
+        self.assertEqual(prof_local["chunk_size"], 500)
+        self.assertEqual(prof_local["engine"], "windows")
+
+    def test_apple_mps_profile(self):
+        prof = build_hardware_profile(
+            gpu={"available": False, "apple_mps": True},
+            ram={"total_gb": 24.0, "avail_gb": 14.0},
+            wsl2={"available": False},
+            cpu_count=10,
+        )
+        self.assertEqual(prof["tier"], "apple_mps")
+        self.assertEqual(prof["batch_size"], 16)
+        self.assertEqual(prof["chunk_size"], 500)
+        self.assertEqual(prof["n_jobs"], 5)
+        self.assertEqual(prof["engine"], "windows")
+
+    def test_cpu_only_profile(self):
+        prof_low_ram = build_hardware_profile(
+            gpu={"available": False},
+            ram={"total_gb": 8.0, "avail_gb": 4.0},
+            wsl2={"available": False},
+            cpu_count=4,
+        )
+        self.assertEqual(prof_low_ram["tier"], "cpu_only")
+        self.assertEqual(prof_low_ram["batch_size"], 8)
+        self.assertEqual(prof_low_ram["chunk_size"], 200)
+        self.assertEqual(prof_low_ram["n_jobs"], 2)
+        self.assertEqual(prof_low_ram["engine"], "windows")
+
+        prof_hi_ram = build_hardware_profile(
+            gpu={"available": False},
+            ram={"total_gb": 32.0, "avail_gb": 20.0},
+            wsl2={"available": False},
+            cpu_count=8,
+        )
+        self.assertEqual(prof_hi_ram["tier"], "cpu_only")
+        self.assertEqual(prof_hi_ram["batch_size"], 16)
+        self.assertEqual(prof_hi_ram["n_jobs"], 4)
+
+
+class TargetInferenceTests(unittest.TestCase):
+    def test_imbalanced_binary_recommends_average_precision(self):
+        vals = ["0"] * 80 + ["1"] * 10
+        prof = infer_target_profile(vals, column="active")
+        self.assertEqual(prof["inferred_task"], "classification")
+        self.assertEqual(prof["unique_count"], 2)
+        self.assertTrue(prof["is_binary"])
+        self.assertTrue(prof["imbalanced"])
+        self.assertAlmostEqual(prof["class_balance_ratio"], 0.125, places=3)
+        self.assertEqual(prof["recommended_scoring"], "average_precision")
+
+    def test_balanced_binary_recommends_roc_auc(self):
+        vals = ["active"] * 15 + ["inactive"] * 15
+        prof = infer_target_profile(vals, column="label")
+        self.assertEqual(prof["inferred_task"], "classification")
+        self.assertTrue(prof["is_binary"])
+        self.assertFalse(prof["imbalanced"])
+        self.assertEqual(prof["class_balance_ratio"], 1.0)
+        self.assertEqual(prof["recommended_scoring"], "roc_auc")
+
+    def test_multiclass_recommends_f1_macro(self):
+        vals = ["low", "mid", "high"] * 10
+        prof = infer_target_profile(vals, column="tier")
+        self.assertEqual(prof["inferred_task"], "classification")
+        self.assertEqual(prof["unique_count"], 3)
+        self.assertFalse(prof["is_binary"])
+        self.assertEqual(prof["recommended_scoring"], "f1_macro")
+
+    def test_continuous_regression_recommends_r2(self):
+        vals = [-1.04, -0.96, -1.39, -1.66, -2.32, -3.14, -4.16, -5.06]
+        prof = infer_target_profile(vals, column="logS")
+        self.assertEqual(prof["inferred_task"], "regression")
+        self.assertIsNone(prof["class_balance_ratio"])
+        self.assertFalse(prof["imbalanced"])
+        self.assertEqual(prof["recommended_scoring"], "r2")
+
+    def test_csv_target_profiles_maps_all_candidates(self):
+        rows = [
+            {"smiles": "CCO", "active": "0", "logS": "-1.2"},
+            {"smiles": "CCC", "active": "0", "logS": "-2.5"},
+            {"smiles": "CCN", "active": "1", "logS": "-0.8"},
+            {"smiles": "CCC", "active": "0", "logS": "-3.1"},
+            {"smiles": "CCCC", "active": "0", "logS": "-4.0"},
+        ]
+        profiles = infer_csv_target_profiles(rows, ["active", "logS"])
+        self.assertEqual(set(profiles.keys()), {"active", "logS"})
+        self.assertEqual(profiles["active"]["inferred_task"], "classification")
+        self.assertEqual(profiles["active"]["recommended_scoring"], "average_precision")
+        self.assertEqual(profiles["logS"]["inferred_task"], "regression")
+        self.assertEqual(profiles["logS"]["recommended_scoring"], "r2")
+
+
+class ClusterRecommendationTests(unittest.TestCase):
+    def test_small_library_scales_down(self):
+        rec = recommend_cluster_params(120)
+        self.assertEqual(rec["max_molecules"], 120)
+        self.assertEqual(rec["k"], 8)
+        self.assertEqual(rec["pick_count"], 12)
+
+    def test_large_library_caps_max_molecules_and_scales_k(self):
+        rec = recommend_cluster_params(10_000)
+        self.assertEqual(rec["max_molecules"], 4000)
+        self.assertEqual(rec["k"], 20)
+        self.assertEqual(rec["pick_count"], 50)
+
+
+class PreflightAuditTests(unittest.TestCase):
+    def test_salt_collisions_target_conflicts_and_dominant_scaffold(self):
+        # 6 rows: 1 invalid, 2 salt forms of parent A with conflicting labels, 3 unique parents
+        smiles = [
+            "BAD_SMILES",
+            "PARENT_A.Cl",
+            "PARENT_A.Na",
+            "PARENT_B",
+            "PARENT_C",
+            "PARENT_D",
+        ]
+        targets = ["0", "1", "0", "0", "1", "0"]
+
+        def fake_inspect(smi: str):
+            if smi == "BAD_SMILES":
+                return False, "invalid_smiles", None
+            parent = smi.split(".")[0]
+            return True, "ok", parent
+
+        def fake_scaffolds(parents, kind):
+            # 4 unique parents: 2 share scaffold S1 (50% > 25%), 1 in S2, 1 in S3 -> 3 unique generic scaffolds
+            mapping = {"PARENT_A": "S1", "PARENT_B": "S1", "PARENT_C": "S2", "PARENT_D": "S3"}
+            return [mapping[p] for p in parents]
+
+        res = audit_dataset(
+            smiles,
+            targets=targets,
+            include_groups=True,
+            inspect_fn=fake_inspect,
+            scaffold_fn=fake_scaffolds,
+        )
+        self.assertEqual(res["total_rows"], 6)
+        self.assertEqual(res["evaluated_rows"], 6)
+        self.assertFalse(res["sampled"])
+        self.assertEqual(res["valid_rdkit"], 5)
+        self.assertEqual(res["eligible_count"], 5)
+        self.assertEqual(res["failure_breakdown"], {"invalid_smiles": 1})
+        self.assertEqual(res["unique_parents"], 4)
+        self.assertEqual(res["salt_collision_groups"], 1)
+        self.assertEqual(res["salt_collision_rows"], 2)
+        self.assertEqual(res["target_conflicts"], 1)
+        self.assertEqual(res["generic_scaffolds"], 3)
+        self.assertEqual(res["max_scaffold_count"], 2)
+        self.assertEqual(res["max_scaffold_pct"], 50.0)
+        self.assertTrue(res["dominant_scaffold_warning"])
+        self.assertEqual(res["recommended_cv"], 3)
+        self.assertTrue(res["cv_feasible"])
+        self.assertEqual(len(res["dedup_indices"]), 4)
+
+    def test_large_dataset_sampling_caps_evaluated_rows(self):
+        smiles = [f"MOL_{i}" for i in range(1000)]
+
+        def fake_inspect(smi: str):
+            return True, "ok", smi
+
+        def fake_scaffolds(parents, kind):
+            return [f"S_{i % 6}" for i in range(len(parents))]
+
+        res = audit_dataset(
+            smiles,
+            max_rows=100,
+            inspect_fn=fake_inspect,
+            scaffold_fn=fake_scaffolds,
+        )
+        self.assertEqual(res["total_rows"], 1000)
+        self.assertEqual(res["evaluated_rows"], 100)
+        self.assertTrue(res["sampled"])
+        self.assertEqual(res["recommended_cv"], 5)
+
+
+class StaticWiringTests(unittest.TestCase):
+    def test_server_and_cli_use_shared_advisor(self):
+        server_src = SERVER_PY.read_text(encoding="utf-8")
+        cli_src = PREFLIGHT_CLI.read_text(encoding="utf-8")
+        self.assertIn("from .advisor import", server_src)
+        self.assertIn('@app.post("/api/preflight")', server_src)
+        self.assertIn('"hardware_profile": build_hardware_profile', server_src)
+        self.assertIn('"target_profiles": target_profiles', server_src)
+        self.assertIn("from app.advisor import audit_dataset, inspect_smiles_eligibility", cli_src)
+
+    def test_frontend_has_scoring_dropdown_and_inline_rec_cards(self):
+        html = INDEX_HTML.read_text(encoding="utf-8")
+        js = APP_JS.read_text(encoding="utf-8")
+        self.assertIn('id="tr-scoring"', html)
+        for opt in ALLOWED_SCORING_VALUES:
+            self.assertIn(f'value="{opt}"', html)
+        for card_id in ("encode-rec-card", "train-rec-card", "cluster-rec-card"):
+            self.assertIn(f'id="{card_id}"', html)
+        for btn_id in (
+            "btn-apply-encode-rec",
+            "btn-dismiss-encode-rec",
+            "btn-apply-train-rec",
+            "btn-dismiss-train-rec",
+            "btn-apply-cluster-rec",
+            "btn-dismiss-cluster-rec",
+        ):
+            self.assertIn(f'id="{btn_id}"', html)
+        self.assertIn('"/api/preflight"', js)
+        self.assertIn("dirtyFields", js)
+
+
+if __name__ == "__main__":
+    unittest.main()

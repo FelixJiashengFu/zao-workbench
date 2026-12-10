@@ -53,6 +53,23 @@
     lastQueueNowKey: "idle",
     lastHistory: null,
     encodePage: 1,
+    hardwareProfile: null,
+    trainCsvFileName: null,
+    trainTargetProfile: null,
+    trainPreflight: null,
+    trainPreflightLoading: false,
+    trainPreflightSeq: 0,
+    clusterRec: null,
+    dirtyFields: {
+      encode: new Set(),
+      train: new Set(),
+      cluster: new Set(),
+    },
+    dismissedRecs: {
+      encode: false,
+      train: false,
+      cluster: false,
+    },
     storageAvailable: true,
     savedPredModel: null,
     saveTimer: null,
@@ -70,6 +87,7 @@
     "enc-prefix",
     "tr-model-name",
     "tr-task-type",
+    "tr-scoring",
     "tr-trials",
     "tr-cv",
     "tr-jobs",
@@ -829,7 +847,10 @@
     $("eng-btn-windows").classList.toggle("active", eng === "windows");
     $("eng-btn-wsl2").classList.toggle("active", eng === "wsl2");
     syncToggleGroupPressed(document.querySelector(".engine-switch"), ".engine-btn", (btn) => btn.dataset.engine === eng);
-    $("enc-chunk").value = eng === "wsl2" ? "200" : "500";
+    if (!opts.fromSystem && !state.dirtyFields.encode.has("enc-chunk")) {
+      $("enc-chunk").value = eng === "wsl2" ? "200" : "500";
+    }
+    renderEncodeRecommendations();
     if (opts.persist !== false) {
       saveWorkbenchState();
     }
@@ -866,6 +887,334 @@
     }
   }
 
+  // ---------------------------------------------------------------------------
+  // Smart Recommendations & Dirty-Field Tracking
+  // ---------------------------------------------------------------------------
+
+  function bindDirtyTracking(panel, ids) {
+    ids.forEach((id) => {
+      const el = $(id);
+      if (!el) return;
+      const mark = () => state.dirtyFields[panel].add(id);
+      el.addEventListener("input", mark);
+      el.addEventListener("change", mark);
+    });
+  }
+
+  bindDirtyTracking("encode", ["enc-batch", "enc-chunk", "enc-jobs"]);
+  bindDirtyTracking("train", ["tr-task-type", "tr-scoring", "tr-cv", "tr-jobs", "tr-batch"]);
+  bindDirtyTracking("cluster", ["cluster-k", "cluster-pick", "cluster-max"]);
+
+  function formatTierLabel(hw) {
+    if (!hw) return "";
+    const gpuName = hw.gpu_name || `${hw.vram_gb || ""} GB GPU`.trim();
+    if (hw.tier === "gpu_high") return t("rec.tier_gpu_high", { gpu: gpuName });
+    if (hw.tier === "gpu_8gb") return t("rec.tier_gpu_8gb", { gpu: gpuName });
+    if (hw.tier === "apple_mps") return t("rec.tier_apple_mps");
+    return t("rec.tier_cpu_only");
+  }
+
+  function formatBalanceRatio(ratio) {
+    if (ratio === null || ratio === undefined || ratio <= 0) return "";
+    const inv = Math.max(1, Math.round(1 / ratio));
+    return `1:${inv}`;
+  }
+
+  function computeClusterRecommendation(nMolecules) {
+    const n = Math.max(0, Number(nMolecules) || 0);
+    if (n <= 0) return null;
+    const maxMolecules = Math.min(Math.max(10, n), 4000);
+    const eff = Math.min(n, maxMolecules);
+    let k = 2;
+    if (eff > 4) {
+      const rawK = Math.round(Math.sqrt(eff / 2));
+      const maxK = Math.min(20, Math.max(2, Math.floor(eff / 3)));
+      k = Math.max(2, Math.min(maxK, rawK));
+    }
+    const rawPick = Math.round(eff * 0.1);
+    const pickCount = Math.max(1, Math.min(50, eff, Math.max(k, rawPick)));
+    return { k, pick_count: pickCount, max_molecules: maxMolecules };
+  }
+
+  function setRecBullets(listId, items) {
+    const ul = $(listId);
+    if (!ul) return;
+    ul.innerHTML = items
+      .map((item) => {
+        const cls = item.warn ? "rec-bullet rec-bullet-warn" : "rec-bullet";
+        return `<li class="${cls}">${escapeHtml(item.text)}</li>`;
+      })
+      .join("");
+  }
+
+  function flashAppliedButton(btnId) {
+    const btn = $(btnId);
+    if (!btn) return;
+    btn.textContent = t("rec.applied");
+    clearTimeout(btn._appliedTimer);
+    btn._appliedTimer = setTimeout(() => {
+      btn.textContent = t("rec.apply");
+    }, 1800);
+  }
+
+  function applyPanelRecommendations(panel, updates, applyBtnId) {
+    const entries = Object.entries(updates).filter(([, val]) => val !== undefined && val !== null);
+    if (!entries.length) return;
+    const dirtySet = state.dirtyFields[panel];
+    const cleanEntries = entries.filter(([id]) => !dirtySet.has(id));
+    const toApply = cleanEntries.length > 0 ? cleanEntries : entries;
+    const keptCount = cleanEntries.length > 0 ? entries.length - cleanEntries.length : 0;
+
+    toApply.forEach(([id, val]) => {
+      const el = $(id);
+      if (el) el.value = String(val);
+      if (cleanEntries.length === 0) dirtySet.delete(id);
+    });
+
+    flashAppliedButton(applyBtnId);
+    saveWorkbenchState();
+    if (keptCount > 0) {
+      showToast(t("rec.toast_applied_kept", { kept: keptCount }));
+    } else {
+      showToast(t("rec.toast_applied"));
+    }
+  }
+
+  function renderEncodeRecommendations() {
+    const card = $("encode-rec-card");
+    const hw = state.hardwareProfile;
+    if (!card || !hw || state.dismissedRecs.encode) {
+      if (card) card.classList.add("hidden");
+      return;
+    }
+    const ctx = hw.gpu_name || formatTierLabel(hw);
+    $("encode-rec-title").textContent = t("rec.title_ctx", { ctx });
+    const bullets = [
+      {
+        text: t("rec.hw_encode", {
+          tier: formatTierLabel(hw),
+          batch: hw.batch_size,
+          chunk: hw.chunk_size,
+          jobs: hw.n_jobs,
+        }),
+      },
+    ];
+    if (hw.engine === "wsl2" && state.engine !== "wsl2") {
+      bullets.push({ text: t("rec.hw_wsl_tip") });
+    }
+    setRecBullets("encode-rec-bullets", bullets);
+    card.classList.remove("hidden");
+  }
+
+  function renderTrainRecommendations() {
+    const card = $("train-rec-card");
+    const hw = state.hardwareProfile;
+    const tp = state.trainTargetProfile;
+    const pf = state.trainPreflight;
+    if (!card || state.dismissedRecs.train || (!hw && !tp && !pf && !state.trainPreflightLoading)) {
+      if (card) card.classList.add("hidden");
+      return;
+    }
+
+    const ctxParts = [];
+    if (hw) ctxParts.push(hw.gpu_name || formatTierLabel(hw));
+    if (state.trainCsvFileName) ctxParts.push(state.trainCsvFileName);
+    $("train-rec-title").textContent = ctxParts.length
+      ? t("rec.title_ctx", { ctx: ctxParts.join(" & ") })
+      : t("rec.title");
+
+    const bullets = [];
+    if (tp && tp.non_empty_count > 0) {
+      if (tp.inferred_task === "classification") {
+        if (tp.is_binary && tp.imbalanced) {
+          bullets.push({
+            text: t("rec.task_binary_imb", { ratio: formatBalanceRatio(tp.class_balance_ratio) }),
+            warn: true,
+          });
+        } else if (tp.is_binary) {
+          bullets.push({ text: t("rec.task_binary_bal", { n: tp.non_empty_count }) });
+        } else {
+          bullets.push({ text: t("rec.task_multiclass", { k: tp.unique_count }) });
+        }
+      } else {
+        bullets.push({ text: t("rec.task_regression", { u: tp.unique_count }) });
+      }
+    }
+
+    if (state.trainPreflightLoading) {
+      bullets.push({ text: t("rec.preflight_loading") });
+    } else if (pf) {
+      if (pf.salt_collision_groups > 0) {
+        if (pf.target_conflicts > 0) {
+          bullets.push({
+            text: t("rec.preflight_salt_conflict", {
+              groups: pf.salt_collision_groups,
+              conflicts: pf.target_conflicts,
+            }),
+            warn: true,
+          });
+        } else {
+          bullets.push({
+            text: t("rec.preflight_salt_only", {
+              groups: pf.salt_collision_groups,
+              rows: pf.salt_collision_rows,
+            }),
+            warn: true,
+          });
+        }
+      }
+      if (!pf.cv_feasible) {
+        bullets.push({
+          text: t("rec.preflight_cv_low", { scaf: pf.generic_scaffolds }),
+          warn: true,
+        });
+      } else if (pf.dominant_scaffold_warning) {
+        bullets.push({
+          text: t("rec.preflight_scaffold_dom", {
+            pct: pf.max_scaffold_pct,
+            scaf: pf.generic_scaffolds,
+            cv: pf.recommended_cv,
+          }),
+          warn: true,
+        });
+      } else if (pf.generic_scaffolds > 0) {
+        bullets.push({
+          text: t("rec.preflight_scaffold_ok", {
+            scaf: pf.generic_scaffolds,
+            pct: pf.max_scaffold_pct,
+            cv: pf.recommended_cv,
+          }),
+        });
+      }
+      if (pf.pass_rate < 100) {
+        bullets.push({
+          text: t("rec.preflight_domain_drop", {
+            rate: pf.pass_rate,
+            ok: pf.eligible_count,
+            total: pf.evaluated_rows,
+          }),
+          warn: pf.pass_rate < 80,
+        });
+      }
+      if (pf.sampled) {
+        bullets.push({
+          text: t("rec.preflight_sampled", {
+            eval: pf.evaluated_rows,
+            total: pf.total_rows,
+          }),
+        });
+      }
+    }
+
+    if (hw) {
+      bullets.push({
+        text: t("rec.hw_train", {
+          tier: formatTierLabel(hw),
+          batch: hw.batch_size,
+          jobs: hw.n_jobs,
+        }),
+      });
+    }
+
+    if (!bullets.length) {
+      card.classList.add("hidden");
+      return;
+    }
+    setRecBullets("train-rec-bullets", bullets);
+    card.classList.remove("hidden");
+  }
+
+  function renderClusterRecommendations() {
+    const card = $("cluster-rec-card");
+    const rec = state.clusterRec;
+    if (!card || !rec || state.dismissedRecs.cluster) {
+      if (card) card.classList.add("hidden");
+      return;
+    }
+    $("cluster-rec-title").textContent = t("rec.title_ctx", { ctx: rec.stem });
+    setRecBullets("cluster-rec-bullets", [
+      {
+        text: t("rec.cluster_bullet", {
+          stem: rec.stem,
+          n: rec.n_molecules,
+          k: rec.k,
+          pick: rec.pick_count,
+          max: rec.max_molecules,
+        }),
+      },
+    ]);
+    card.classList.remove("hidden");
+  }
+
+  $("btn-apply-encode-rec").addEventListener("click", () => {
+    const hw = state.hardwareProfile;
+    if (!hw) return;
+    applyPanelRecommendations(
+      "encode",
+      {
+        "enc-batch": hw.batch_size,
+        "enc-chunk": hw.chunk_size,
+        "enc-jobs": hw.n_jobs,
+      },
+      "btn-apply-encode-rec"
+    );
+  });
+
+  $("btn-dismiss-encode-rec").addEventListener("click", () => {
+    state.dismissedRecs.encode = true;
+    $("encode-rec-card").classList.add("hidden");
+  });
+
+  $("btn-apply-train-rec").addEventListener("click", () => {
+    const updates = {};
+    const tp = state.trainTargetProfile;
+    const pf = state.trainPreflight;
+    const hw = state.hardwareProfile;
+    if (tp && tp.non_empty_count > 0) {
+      updates["tr-task-type"] = tp.inferred_task;
+      updates["tr-scoring"] = tp.recommended_scoring || "auto";
+    }
+    if (pf && pf.cv_feasible && pf.recommended_cv >= 2) {
+      updates["tr-cv"] = pf.recommended_cv;
+    }
+    if (hw) {
+      updates["tr-batch"] = hw.batch_size;
+      updates["tr-jobs"] = hw.n_jobs;
+    }
+    applyPanelRecommendations("train", updates, "btn-apply-train-rec");
+    const autodetectEl = $("tr-task-autodetect");
+    if (autodetectEl && updates["tr-task-type"]) {
+      autodetectEl.classList.add("hidden");
+    }
+    if (state.trainCsvData) {
+      rebuildTrainDataset({ autoDetectTask: false, notify: false });
+    }
+  });
+
+  $("btn-dismiss-train-rec").addEventListener("click", () => {
+    state.dismissedRecs.train = true;
+    $("train-rec-card").classList.add("hidden");
+  });
+
+  $("btn-apply-cluster-rec").addEventListener("click", () => {
+    const rec = state.clusterRec;
+    if (!rec) return;
+    applyPanelRecommendations(
+      "cluster",
+      {
+        "cluster-k": rec.k,
+        "cluster-pick": rec.pick_count,
+        "cluster-max": rec.max_molecules,
+      },
+      "btn-apply-cluster-rec"
+    );
+  });
+
+  $("btn-dismiss-cluster-rec").addEventListener("click", () => {
+    state.dismissedRecs.cluster = true;
+    $("cluster-rec-card").classList.add("hidden");
+  });
+
   async function refreshTelemetry() {
     if (state.isShutdown || document.hidden) return;
     if (!state.lastSystem) {
@@ -897,12 +1246,12 @@
       }
     }
   }
-
   async function refreshSystem(refreshWsl = false) {
     try {
       const data = await apiJson(`/api/system?refresh_wsl=${refreshWsl ? "true" : "false"}`);
       state.lastSystem = data;
       state.lastSystemOk = true;
+      state.hardwareProfile = data.hardware_profile || null;
       renderSystemTelemetry(data);
 
       const wslOk = Boolean(data.wsl2 && data.wsl2.available);
@@ -916,7 +1265,7 @@
       }
       $("eng-btn-wsl2").disabled = !wslOk;
       if (!wslOk && state.engine === "wsl2") {
-        setEngine("windows");
+        setEngine("windows", { fromSystem: true });
       }
 
       const outputsSig = JSON.stringify(data.outputs || []);
@@ -927,6 +1276,8 @@
 
       renderSystemTab(data);
       renderModelsDropdown(data.models || []);
+      renderEncodeRecommendations();
+      renderTrainRecommendations();
     } catch (err) {
       const wasDisconnected = state.lastSystemOk === false;
       state.lastSystemOk = false;
@@ -1579,10 +1930,39 @@
     }
   }
 
+  async function runTrainPreflight(smiles, y, names) {
+    if (!smiles || !smiles.length) return;
+    const seq = ++state.trainPreflightSeq;
+    state.trainPreflightLoading = true;
+    state.dismissedRecs.train = false;
+    renderTrainRecommendations();
+    try {
+      const res = await apiJson("/api/preflight", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ smiles, y: y || null, names: names || null }),
+      });
+      if (seq !== state.trainPreflightSeq) return;
+      state.trainPreflight = res;
+      if (!state.trainTargetProfile && res.target_profile) {
+        state.trainTargetProfile = res.target_profile;
+      }
+    } catch {
+      if (seq !== state.trainPreflightSeq) return;
+      state.trainPreflight = null;
+    } finally {
+      if (seq === state.trainPreflightSeq) {
+        state.trainPreflightLoading = false;
+        renderTrainRecommendations();
+      }
+    }
+  }
+
   function rebuildTrainDataset({ autoDetectTask = false, notify = false } = {}) {
     if (!state.trainCsvData) return;
     const sCol = $("train-smiles-col").value;
     const tCol = $("train-target-col").value;
+    state.trainTargetProfile = state.trainCsvData.target_profiles?.[tCol] || null;
     const autodetectEl = $("tr-task-autodetect");
     let autoSwitched = false;
 
@@ -1639,16 +2019,40 @@
     }
   }
 
+  function triggerTrainCsvPreflight({ autoDetectTask = false, notify = false } = {}) {
+    if (!state.trainCsvData) return;
+    const sCol = $("train-smiles-col").value;
+    const tCol = $("train-target-col").value;
+    state.trainTargetProfile = state.trainCsvData.target_profiles?.[tCol] || null;
+    const rawSmiles = [];
+    const rawY = [];
+    const rawNames = [];
+    state.trainCsvData.rows.forEach((r, idx) => {
+      const smi = String(r[sCol] ?? "").trim();
+      const val = String(r[tCol] ?? "").trim();
+      if (!smi) return;
+      rawSmiles.push(smi);
+      rawY.push(val);
+      rawNames.push(`Row_${idx + 1}`);
+    });
+    rebuildTrainDataset({ autoDetectTask, notify });
+    runTrainPreflight(rawSmiles, rawY, rawNames);
+  }
+
   $("btn-load-esol-demo").addEventListener("click", () => {
     if (!state.presets) return;
     const rows = state.presets.train_demo_esol;
     state.trainCsvData = null;
+    state.trainCsvFileName = "esol_demo_24.csv";
+    state.trainTargetProfile = null;
+    state.trainPreflight = null;
     state.trainDataset = {
       smiles: rows.map((r) => r.smiles),
       y: rows.map((r) => r.logS),
       names: rows.map((r) => r.name),
     };
     $("tr-task-type").value = "regression";
+    $("tr-scoring").value = "auto";
     $("tr-model-name").value = "esol_solubility_model";
     $("tr-cv").value = "5";
     $("train-csv-mapper").classList.add("hidden");
@@ -1658,6 +2062,7 @@
     renderTrainDatasetStatus();
     saveWorkbenchState();
     showToast(t("train.esol_toast"));
+    runTrainPreflight(state.trainDataset.smiles, state.trainDataset.y, state.trainDataset.names);
   });
 
   $("train-file-input").addEventListener("change", async (e) => {
@@ -1668,6 +2073,9 @@
     try {
       const data = await apiJson("/api/parse-csv", { method: "POST", body: fd });
       state.trainCsvData = data;
+      state.trainCsvFileName = file.name;
+      state.trainPreflight = null;
+      state.dismissedRecs.train = false;
       $("train-smiles-col").innerHTML = data.columns.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
       $("train-smiles-col").value = data.smiles_col;
       $("train-target-col").innerHTML = data.columns.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
@@ -1675,7 +2083,7 @@
         $("train-target-col").value = data.target_candidates[0];
       }
       $("train-csv-mapper").classList.remove("hidden");
-      rebuildTrainDataset({ autoDetectTask: true, notify: true });
+      triggerTrainCsvPreflight({ autoDetectTask: true, notify: true });
     } catch (err) {
       showToast(err.message, "error");
     } finally {
@@ -1683,8 +2091,8 @@
     }
   });
 
-  $("train-smiles-col").addEventListener("change", () => rebuildTrainDataset({ autoDetectTask: false, notify: false }));
-  $("train-target-col").addEventListener("change", () => rebuildTrainDataset({ autoDetectTask: true, notify: false }));
+  $("train-smiles-col").addEventListener("change", () => triggerTrainCsvPreflight({ autoDetectTask: false, notify: false }));
+  $("train-target-col").addEventListener("change", () => triggerTrainCsvPreflight({ autoDetectTask: true, notify: false }));
   $("tr-task-type").addEventListener("change", () => {
     const autodetectEl = $("tr-task-autodetect");
     if (autodetectEl) autodetectEl.classList.add("hidden");
@@ -1706,6 +2114,7 @@
     $("train-status-badge").textContent = t("train.status_training");
     $("train-log-box").textContent = t("train.log_start");
 
+    const scoringVal = $("tr-scoring").value;
     try {
       const { job_id } = await apiJson("/api/train", {
         method: "POST",
@@ -1718,6 +2127,7 @@
           model_name: $("tr-model-name").value || "zao_model",
           n_trials: Number($("tr-trials").value) || 10,
           cv: Number($("tr-cv").value) || 5,
+          scoring: scoringVal && scoringVal !== "auto" ? scoringVal : null,
           search_blocks: $("tr-search-blocks").checked,
           use_zao: $("tr-use-zao").checked,
           use_mordred: $("tr-use-mordred").checked,
@@ -2663,6 +3073,15 @@
     $(`${prefix}-library-meta`).textContent = lib
       ? t("search.lib_meta", { n: lib.n_molecules, dim: lib.dim, size: lib.size_kb, mtime: lib.mtime })
       : "";
+    if (prefix === "cluster") {
+      if (lib && lib.usable && lib.n_molecules > 0) {
+        const rec = computeClusterRecommendation(lib.n_molecules);
+        state.clusterRec = rec ? { stem: lib.stem, n_molecules: lib.n_molecules, ...rec } : null;
+      } else {
+        state.clusterRec = null;
+      }
+      renderClusterRecommendations();
+    }
   }
 
   function updateMoleculePager(data) {
@@ -2835,7 +3254,10 @@
     state.molOffset = state.molOffset + state.molLimit;
     loadLibraryMolecules();
   });
-  $("cluster-library").addEventListener("change", () => updateLibraryMeta("cluster"));
+  $("cluster-library").addEventListener("change", () => {
+    state.dismissedRecs.cluster = false;
+    updateLibraryMeta("cluster");
+  });
   $("btn-refresh-libraries").addEventListener("click", () => loadLibraries());
 
   $("search-min-score").addEventListener("input", updateSearchMinScoreVal);
@@ -3508,6 +3930,7 @@
 
   function rerenderPanelForLang(panelId) {
     if (panelId === "panel-encode") {
+      renderEncodeRecommendations();
       if (state.lastEncodeCsvInfo) {
         $("encode-csv-info").textContent = t("encode.csv_loaded", {
           name: state.lastEncodeCsvInfo.fileName,
@@ -3526,6 +3949,7 @@
         renderEncodeResults(state.lastEncodeResult, { resetPage: false });
       }
     } else if (panelId === "panel-train") {
+      renderTrainRecommendations();
       if (state.lastSystem && state.lastSystemOk) {
         renderModelsDropdown(state.lastSystem.models || [], true);
       }
@@ -3550,6 +3974,7 @@
       updateSearchMinScoreVal();
       if (state.lastSearchResult) renderSearchResults(state.lastSearchResult);
     } else if (panelId === "panel-cluster") {
+      renderClusterRecommendations();
       if (state.libraries) renderLibraryDropdowns();
       if (state.lastClusterResult) renderClusterResults(state.lastClusterResult);
     } else if (panelId === "panel-history") {
