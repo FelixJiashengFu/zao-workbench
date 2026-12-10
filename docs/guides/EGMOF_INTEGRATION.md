@@ -5,6 +5,8 @@
 1. **方向 1（工程解耦集成）**：保持 `zao-workbench` 与 `EGMOF` 两个 Git 仓库各自独立维护与更新，在桌面工作台新增 **「MOF 逆向生成」** 标签页，通过子进程调用零 Python 运行时依赖的 Rust ONNX 引擎 `egmof-rs`（并在启动前自动释放 ZAO 驻留的 GPU/MPS 显存）。如需进一步组装 3D `.cif` 晶体，可选在隔离的 EGMOF Python 环境中通过子进程调用 `PORMAKE`，彻底避免 `numpy<2` / `pormake` / `molSimplify` 与 ZAO 主环境的依赖冲突。
 2. **方向 2（科研工作流串联）**：自动解析 `egmof-rs` 生成的 MOF 序列（`topo+node+edge`），拆解出其中的**已知有机配体**（内置 `app/data/egmof_organic_bbs.json` 目录，涵盖 248 个有机构筑单元与 554 个金属节点/边标记）以及**全新生成的 SELFIES 有机配体**，对 `[Lr]` 连接位点执行化学合理的封端转换后，直接送入 ZAO 工作台进行 4D 构象 PCA 探索、余弦相似度分析、性质预测 (`ZAORegressor` / `ZAOClassifier`) 与 Murcko 骨架去重。
 
+如只需体验配体提取，启动工作台后使用内置候选列表。这条路径已在 Linux CPU 上用真实 RDKit 与 SELFIES 运行，12 条 MOF 候选得到 12 条去重配体，其中 4 条为低封端置信度。界面中的预测值来自内置列表，代表示例输入。现场生成、CIF 组装与 ZAO 4D 编码分别需要对应运行环境。[操作指南](WORKFLOW_GUIDE.md#从内置-mof-示例提取配体) · [实测界面](../screenshots/07-materials-zh.png)
+
 ---
 
 ## 1. 系统架构与文件边界
@@ -32,7 +34,7 @@ ZAO 分子工作台 (zao-workbench)
 2. 环境变量：`EGMOF_RS_BIN`、`EGMOF_MODELS_DIR`、`EGMOF_REPO_DIR`、`EGMOF_PYTHON_BIN`
 3. 同级或默认工作目录自动探测（`../EGMOF`、`~/EGMOF`）
 
-保存配置时会校验路径：非空的可执行文件必须存在（或能在 `PATH` 中找到），macOS / Linux 上还须有执行权限；目录必须存在。否则界面直接提示错误，不会写入配置。
+保存配置时，工作台会查找文件并校验允许的可执行文件名，macOS 和 Linux 上还要求执行权限。ONNX 目录须含下列必备文件。可选的 EGMOF 仓库目录须含 `src/egmof/builder/build_MOFs.py`。在 http 服务所在机器上配置这些路径。CIF 组装的 Python 字段可以指向独立虚拟环境的 `.venv/bin/python` 或 `.venv\Scripts\python.exe`。
 
 ### 2.1 编译 `egmof-rs`
 
@@ -45,6 +47,8 @@ cargo build --release
 
 - **Windows**：自动启用 DirectML GPU (`--device dml` / `--device auto`) 并支持自动回退 CPU。
 - **macOS / Linux**：仅编译 CPU Provider；`--device auto` 默认走 CPU，`--device dml` 会打印一次提示后自动回退 CPU。
+
+核对工作台配置或升级 EGMOF 时，可查看用于核验目录结构的上游提交。[EGMOF `egmof-rs` 源码](https://github.com/FelixJiashengFu/EGMOF/tree/d1d0908e0734bbb07ab286472af95e2886c4002a/egmof-rs)
 
 ### 2.2 导出 ONNX 模型（仅当需要现场跑 `egmof-rs` 推理时）
 
@@ -63,7 +67,7 @@ python scripts/export_onnx.py
 - `mof2desc_encoder.onnx`
 - `rf_model.onnx`（可选，Random Forest 目标性质预测器）
 
-> **无 ONNX 模型也可开箱体验**：即使尚未导出 ONNX 权重，仍可直接点击界面中的 **「载入 H₂ 储氢示例 MOF (12 个)」** 或导入已有 `egmof-rs` 输出 `.csv`，立即体验配体拆解、2D 结构校验与 ZAO 4D 工作流串联。
+**无 ONNX 权重时**，可点击 **载入 H₂ 储氢示例 MOF (12 个)**，也可导入 `egmof-rs` 输出 `.csv` 来拆解配体并预览 2D 结构。继续到 ZAO 4D 编码时，需要已授权的 ZAO 权重。
 
 ---
 
@@ -82,18 +86,18 @@ EGMOF 使用虚原子 `[Lr]`（Lawrencium，原子序数 103）标记有机配�
 
 ### 3.1 PORMAKE 连接约定与封端置信度
 
-「能通过 RDKit 校验」不等于「就是真实的配体前驱体」。`auto` / `cooh` 中的 `-COOH` 规则依赖 PORMAKE 的组装约定：
+RDKit 校验检查候选分子结构。`auto` 和 `cooh` 的 `-COOH` 规则按 PORMAKE 的连接约定估计封端结果。
 
 - PORMAKE 把每个连接点 `X` 放在离所属原子约**半个键长**（≈0.75 Å）处，组装时节点与配体的两个 `X` 重合、各自删除，于是形成一根完整的键。
-- 对**羧酸根金属节点**（如 `N101`，Dy₂(COO)₆），羧酸根的碳与两个氧**属于金属节点**。因此有机单元上连在碳原子上的 `[Lr]`，确实对应一个 `-COOH`。连在酰基碳上的情况（如 `E120`）因此会封成 α-酮酸 / 乙醛酸，这是组装结果的忠实还原，不是 bug。
+- 对**羧酸根金属节点**（如 `N101`，Dy₂(COO)₆），组装目录将羧酸根的碳与两个氧记在金属节点上。这种连接方式支持把有机单元上的碳连接点近似为 `-COOH`。封端规则本身无法从组装记录确认实验所用的前驱体或合成路线。
 - 但内置的 534 个金属节点中只有约 297 个是纯羧酸根连接，其余是芳基/卟啉碳（如 `N100` 铁卟啉）、唑环碳（四唑/三唑）、氮原子或多种方式混合。对这些 MOF，`-COOH` 封端只是近似。
 
 为此目录（schema v2）新增 `metal_links` 字段，由 `scripts/build_egmof_bb_catalog.py` 读取 PORMAKE 构筑单元库中每个金属节点/边的 `X` 所属原子，分为 `carboxylate` / `azolate` / `carbon` / `nitrogen` / `metal` / `mixed` / `other` / `unknown`。提取结果中每个配体带有：
 
 | 字段 | 含义 |
 | :--- | :--- |
-| `cap_confidence = "high"` | 至少一个母体 MOF 只使用羧酸根金属节点，`-COOH` 产物就是它的真实前驱体 |
-| `cap_confidence = "low"` | 所有母体 MOF 的金属节点都不是纯羧酸根连接，`cap_note` 写明连接方式 |
+| `cap_confidence = "high"` | 至少一个母体 MOF 的已知金属节点连接方式都为羧酸根，支持 `-COOH` 封端假设 |
+| `cap_confidence = "low"` | 已知连接方式的母体 MOF 均包含非羧酸根连接，`cap_note` 写明连接方式 |
 | `cap_confidence = "unknown"` | 节点连接方式未知（如旧版目录） |
 | `cap_confidence = null` | 未加 `-COOH`（如全部 `-H`），或用户强制选择了 `h` / `ch3` |
 
@@ -125,5 +129,5 @@ python scripts/build_egmof_bb_catalog.py --egmof-data-dir ../EGMOF/src/egmof/des
 - **超时**：`egmof-rs` 生成与 `.cif` 组装默认最长运行 1800 s，可在面板的「超时 (s)」中调整（30–86400 s）。输出改由独立线程读取，所以即使子进程不再打印任何内容，超时也一定会触发；触发后整个子进程树（包括 xtb 等孙进程）都会被终止，不会一直占着工作台的任务锁。
 - **取消**：运行中会出现「取消」/「取消组装」按钮，对应 `POST /api/jobs/{job_id}/cancel`。
 - **输出文件**：文件名带任务 ID（如 `egmof_mofs_20261201_220000_ab12cd34ef.csv`），并发请求不会互相覆盖。
-- **本机访问限制**：后端会拒绝非本机 `Host` 与跨站写请求（详见 [API 速查 · 本机访问限制](../API_REFERENCE.md#本机访问限制)），因为 `/api/egmof/config` 保存的路径随后会被执行，`/api/shutdown` 也能关停服务。
+- **本机访问限制**：默认仅允许本机主机名和地址，跨站写请求会被拒绝。放行额外非环回主机名时，HTTP 更新 EGMOF 路径会默认禁用。[API 本机访问限制](../API_REFERENCE.md#本机访问限制)
 

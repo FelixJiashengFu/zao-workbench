@@ -1,6 +1,6 @@
 # 后端 API 速查 · API Reference
 
-工作台前端由 FastAPI 托管在 `http://127.0.0.1:8765/`，本文列出后端全部 **24 个端点**（其中 7 个属于 EGMOF 集成）、请求模型字段与异步任务轮询方式。交互式文档（Swagger UI）在 `/docs`，机器可读 schema 在 `/openapi.json`。
+工作台前端由 FastAPI 托管在 `http://127.0.0.1:8765/`。本文汇总应用路由、请求字段与异步任务的生命周期。FastAPI 的交互式文档在 `/docs`，其默认页面从 CDN 加载 Swagger UI。离线可直接读取 `/openapi.json`。
 
 > 配套阅读：[DEVELOPMENT.md](DEVELOPMENT.md)（目录地图与新增端点流程）、[TROUBLESHOOTING.md](TROUBLESHOOTING.md)（报错排查）。
 
@@ -33,7 +33,7 @@
 | `GET` | `/api/libraries/{stem}/molecules` | 分页 / 筛选获取某个库的分子名称（`?q=&offset=0&limit=200&include_smiles=false`），标记编码失败的行 | `{library, molecules, total, filtered_total, offset, limit, has_more}` |
 | `POST` | `/api/search` | 余弦相似度检索（库内分子或新 SMILES 作查询） | `{job_id}` |
 | `POST` | `/api/cluster` | k-means++ 聚类 + MaxMin 多样性挑选 | `{job_id}` |
-| `GET` | `/api/queue` | 当前占用模型的任务与排队情况 | `{running, queued, total}` |
+| `GET` | `/api/queue` | 模型任务队列、正在处理的独立任务和提交容量 | `{running, queued, total, background, active_total, capacity}` |
 | `GET` | `/api/history` | 运行历史（`?limit=&kind=&status=`）与统计 | `{records, stats}` |
 | `GET` | `/api/history/{job_id}` | 单条历史记录 | 记录对象；不存在时 404 |
 | `DELETE` | `/api/history/{job_id}` | 删除一条历史记录（不删除输出文件） | `{ok}` |
@@ -46,13 +46,13 @@
 | `POST` | `/api/egmof/generate` | 启动 `egmof-rs` 条件生成任务 | `{job_id}` |
 | `POST` | `/api/egmof/build-cif` | 在隔离 EGMOF Python 环境中组装 `.cif` | `{job_id}` |
 
-> 命名提醒：`engine="windows"` 在代码里表示**本机引擎**（Windows CUDA / macOS MPS / Linux CPU），并非只限 Windows；`engine="wsl2"` 才是 Windows 专属的全 GPU 引擎。非 Windows 平台传 `wsl2` 会返回 400。
+`engine="windows"` 是本机引擎的兼容字段值。本机编码按 CUDA、Apple MPS、CPU 的次序选择可用设备，构象生成走 CPU。`engine="wsl2"` 需要 Windows 上配置好的 WSL2 Ubuntu 环境。其他平台传 `wsl2` 返回 400。
 
 ---
 
 ## 2. 请求模型（Pydantic）
 
-所有 `POST` 的 JSON 请求体字段如下；越界值由 `Field(...)` 直接返回 422。
+各端点的 JSON 请求体见下表。Pydantic 在进入路由函数前校验类型与数值范围，失败时返回 422。上传端点接收 `multipart/form-data`。
 
 ### `InspectRequest` — `/api/inspect`
 
@@ -76,7 +76,7 @@
 
 ### `TrainRequest` — `/api/train`
 
-在 `EncodeRequest` 的基础上增加：
+训练使用 `engine`、`smiles`、`num_conformers`、`batch_size`、`chunk_size` 和 `n_jobs`，类型和默认值与编码一致。训练专用字段如下。
 
 | 字段 | 类型 | 默认 | 约束 |
 | --- | --- | --- | --- |
@@ -105,13 +105,13 @@
 | `smiles` | `list[str]` | 必填 | 至少一个 |
 | `names` | `list[str] \| null` | `null` | 可选名称 |
 | `scaffold_type` | `str` | `"generic"` | `generic` / `murcko` |
-| `split_mode` | `str` | `"kfold"` | `kfold` / `shuffle` |
+| `split_mode` | `str` | `"kfold"` | `kfold` / `shuffle`，旧客户端值 `train_test` 等同 `shuffle` |
 | `n_splits` | `int` | `5` | `2–20` |
 | `test_size` | `float` | `0.2` | `0.05–0.95`（开区间） |
 
 ### EGMOF 请求模型
 
-`EgmofConfigRequest` — `/api/egmof/config`：`egmof_rs_bin`、`models_dir`、`egmof_repo_dir`、`egmof_python_bin` 四个字符串，空串表示自动探测。非空的可执行文件必须存在（或能在 `PATH` 中找到），POSIX 上还须有执行权限；目录必须存在。
+`EgmofConfigRequest` 使用四个字符串字段 `egmof_rs_bin`、`models_dir`、`egmof_repo_dir`、`egmof_python_bin`，默认空串表示自动探测。可执行程序名须符合白名单，文件须存在或能由 `PATH` 查到，POSIX 上还须有执行权限。显式填写的目录须包含对应的 ONNX 文件与 `metadata.json`，或 EGMOF 的 `src/egmof/builder/build_MOFs.py`。此端点会整份更新配置，提交时保留仍在用的字段。[EGMOF 集成指南](guides/EGMOF_INTEGRATION.md)
 
 `EgmofGenerateRequest` — `/api/egmof/generate`：
 
@@ -158,7 +158,7 @@
 | 字段 | 类型 | 默认 | 约束 / 说明 |
 | --- | --- | --- | --- |
 | `library` | `str` | 必填 | 同上 |
-| `k` | `int` | `6` | `2–50`；可用分子少于 `k` 时 400 |
+| `k` | `int` | `6` | `2–50`，可用分子至少为 `k` |
 | `seed` | `int` | `0` | `0–10000`，k-means++ 播种与抽样 |
 | `n_init` | `int` | `4` | `1–20`，重启次数，取惯性最小者 |
 | `pick_count` | `int` | `12` | `1–500`，MaxMin 挑选数 |
@@ -180,7 +180,8 @@
 ```jsonc
 {
   "platform": "Windows",              // Windows / Darwin / Linux
-  "gpu": { /* nvidia-smi 解析结果；macOS 走 {"available": false, "apple_mps": true} */ },
+  "workbench_version": "0.7.0",       // Workbench 版本，区别于 windows.zao 所报告的 Python 包版本
+  "gpu": { /* nvidia-smi 遥测，macOS 另外提供 apple_mps 可用状态 */ },
   "ram": { /* 平台相关的可用内存信息 */ },
   "hardware_profile": { /* tier、engine、batch_size、chunk_size、n_jobs 等推荐值 */ },
   "windows": {
@@ -188,6 +189,7 @@
     "zao": "0.1.x", "model_loaded": false, "weights_cached": true
   },
   "wsl2": { "available": false, "error": "WSL2 仅支持 Windows 系统" },
+  "egmof": { /* EGMOF 路径与可用状态，不调用二进制探测版本 */ },
   "outputs": [ /* outputs/ 最近 25 个文件 */ ],
   "models":  [ /* models/ 中已保存的模型 */ ]
 }
@@ -199,7 +201,7 @@
 
 ### 训练数据预检
 
-`POST /api/preflight` 接收 JSON。传入 `smiles` 数组以及可选的 `names`、`y` 和 `max_rows`。默认最多抽样 500 行，`max_rows` 可设为 20–2000。返回 `sampled`、`evaluated_rows`、`pass_rate`、`target_conflicts`、`generic_scaffolds` 和 `recommended_cv` 等字段。提供 `y` 时还返回 `target_profile`。
+`POST /api/preflight` 接收 `smiles` 数组以及可选的 `names`、`y` 和 `max_rows`。默认最多抽样 500 行，`max_rows` 可设为 20–2000。时间预算也可能导致提前返回。用 `evaluated_rows` 检查实际覆盖行数。其他结果包括 `sampled`、`pass_rate`、`target_conflicts`、`generic_scaffolds` 和 `recommended_cv`。提供 `y` 时还返回 `target_profile`。
 
 ## 4. 异步任务模型
 
@@ -213,36 +215,36 @@
   "queue_position": 1,           // 1 表示排在第一位，0 表示不在等待队列
   "cancellable": true,
   "progress": {"phase": "queued", "current": 0, "total": 0, "percent": 0.0},
-  "logs": ["[12:00:01] ..."],    // 增量日志
+  "logs": ["[12:00:01] ..."],    // 当前任务日志快照
   "result": null,                // done 时为结果对象
-  "error": null                  // error 时为异常文本
+  "error": null                  // error 或 cancelled 时可包含原因
 }
 ```
 
-轮询示例（PowerShell / bash 通用）：
+用 Bash 调用健康检查、读取预设，并提交一次无需权重的结构预览。PowerShell 可用 `Invoke-RestMethod`，或调用 `curl.exe` 并采用适合该终端的引号。
 
 ```bash
-curl -s -X POST http://127.0.0.1:8765/api/encode \
+curl -fsS http://127.0.0.1:8765/api/health
+curl -fsS http://127.0.0.1:8765/api/presets
+curl -fsS -X POST http://127.0.0.1:8765/api/inspect \
   -H "Content-Type: application/json" \
-  -d '{"smiles":["CC(=O)Oc1ccccc1C(=O)O","c1ccc2[nH]ccc2c1"],"num_conformers":10}'
-
-curl -s http://127.0.0.1:8765/api/jobs/<job_id>
+  -d '{"smiles":["O=C(O)c1ccc(C(=O)O)cc1"],"names":["Terephthalic acid"]}'
 ```
 
-建议轮询间隔 0.5–1 s；`status` 为 `done` / `error` / `cancelled` 时停止。
+异步任务提交后，以返回的 ID 替换 `/api/jobs/{job_id}` 中的占位符。可每 1 秒查询一次，在 `status` 为 `done`、`error` 或 `cancelled` 时停止。`logs` 是快照，渲染时按上次已显示的长度追加，或直接替换当前显示内容。服务重启或完成任务的内存记录被清理后，轮询会返回 404，可查询磁盘历史。
 
-取消时调用 `POST /api/jobs/{job_id}/cancel`。排队任务立即移出队列并进入 `cancelled`。运行中任务先进入 `cancelling`，在下一处安全检查点停止，EGMOF 和 WSL2 子进程任务会终止子进程树。对同一任务重复取消或取消已结束任务会返回当前状态。队列条目同时返回 `job_status`、`queue_position`、`cancellable` 和 `progress`。
+取消时调用 `POST /api/jobs/{job_id}/cancel`。排队任务立即移出队列并进入 `cancelled`。运行中任务先进入 `cancelling`，在下一处安全检查点停止，EGMOF 和 WSL2 子进程任务会终止子进程树。对同一任务重复取消或取消已结束任务会返回当前状态。队列条目同时返回 `job_status`、`queue_position`、`cancellable` 和 `progress`。`total` 只统计模型任务队列内的 `running` 与 `queued`，`active_total` 还包括 `background` 中的库内检索与聚类等任务。
 
-`GET /api/history` 返回的记录可包含 `replay`。旧记录可能没有该字段。大批数据会裁剪内联内容，有可用 CSV 时可从 `source_csv` 恢复。
+`GET /api/history` 返回的记录可包含 `replay`。旧记录可能没有该字段。超过 500 行时，记录会省略大数组，有可用 CSV 时可从 `source_csv` 恢复。历史保留最近 300 条，`limit` 默认 50 且限制在 1–300。
 
 ### 本机访问限制
 
 所有路由都经过 `app/local_guard.py`：
 
-- `Host` 必须是 `127.0.0.1` / `localhost` / `::1`，防御 DNS rebinding；
-- `POST` / `PUT` / `PATCH` / `DELETE` 如果带有非本机的 `Origin`（或 `Sec-Fetch-Site: cross-site`），一律拒绝，防御 CSRF。
+- 默认接受环回主机名或地址 `127.0.0.1`、`localhost`、`::1`，以及测试用的 `testserver`。
+- `POST`、`PUT`、`PATCH`、`DELETE` 携带的 `Origin` 须与请求的主机名和有效端口一致。中间件也会拒绝 `Sec-Fetch-Site: cross-site` 的写请求。
 
-被拒绝的请求返回 403 与 JSON `detail`。`curl` 等不带 `Origin` 的本地脚本不受影响。如确需从局域网访问（例如自行用 `--host 0.0.0.0` 启动），用 `ZAO_ALLOWED_HOSTS=192.168.1.20,mybox.local` 放行额外主机名。
+被拒绝的请求返回 403 与 JSON `detail`。本地脚本通常只需使用默认地址。`ZAO_ALLOWED_HOSTS` 可在启动前配置额外主机名，其作用仅限于主机校验。添加非环回主机名时，`/api/egmof/config` 禁止 HTTP 路径配置更新，除非部署者显式设置 `ZAO_ALLOW_REMOTE_EGMOF_CONFIG`。
 
 > WSL2 引擎的任务由 `app/wsl_worker.py` 在 WSL2 Ubuntu 的虚拟环境中执行，请求与结果通过 `jobs/` 下的 JSON 文件交换；切换引擎前会先调用 `unload_windows_model()` 释放本机显存。
 
@@ -250,10 +252,21 @@ curl -s http://127.0.0.1:8765/api/jobs/<job_id>
 
 ## 5. 上传与下载细节
 
-- `/api/parse-csv` 为 `multipart/form-data`，字段名 `file`；以 `utf-8-sig` 解码（容忍 BOM）。
-- `.smi` 文件逐行解析：忽略空行与 `#` 注释，第一列为 SMILES，第二列可选为名称。
+- `/api/parse-csv` 与 `/api/egmof/parse-mof-csv` 接收 `multipart/form-data` 的 `file` 字段，默认文件内容上限为 50 MiB。分子 CSV 使用 UTF-8，可带 BOM。
+- `.smi` 文件逐行解析，忽略空行和 `#` 注释。每行第一个空白分隔项为 SMILES，余下的文本是可选名称。
 - `.csv` 自动识别 `smiles` / `smi` / `canonical_smiles` / `mol` 列；找不到时退回第一列，其余列作为候选目标列返回。
 - `/api/download/{folder}/{filename}` 仅允许 `outputs`、`models` 两个目录，并校验解析后的路径仍在目录内，防止路径穿越。
+
+### 可配置上限
+
+下列环境变量在启动前设置，接受正整数。
+
+| 环境变量 | 默认 | 作用 |
+| --- | ---: | --- |
+| `ZAO_MAX_UPLOAD_BYTES` | `52428800` | 上传文件内容的字节上限 |
+| `ZAO_MAX_SMILES_PER_REQUEST` | `5000` | 多数 JSON 分子请求的数组长度上限 |
+| `ZAO_MAX_QUEUE_SIZE` | `32` | 重任务等待队列容量 |
+| `ZAO_MAX_RETAINED_JOBS` | `50` | 已完成任务的内存记录上限 |
 
 ---
 
@@ -261,18 +274,22 @@ curl -s http://127.0.0.1:8765/api/jobs/<job_id>
 
 | 状态码 | 典型场景 |
 | --- | --- |
-| `400` | SMILES 为空、`engine` 非法、非 Windows 传 `wsl2`、独特骨架数少于折数、非法下载目录 |
-| `404` | `job_id` 不存在、下载文件不存在 |
+| `400` | SMILES 为空、`engine` 非法、非 Windows 传 `wsl2`、骨架组不足、CSV 表头重复或数据列超出表头、非法下载目录 |
+| `403` | 主机校验或跨站写校验失败，远程模式下尝试更新 EGMOF 路径 |
+| `404` | `job_id` 不存在、下载文件不存在、待打开的目录不存在 |
+| `409` | 请求取消当前不可取消的任务 |
+| `413` | 上传文件大于限制 |
 | `422` | 请求体字段类型错误或越界（Pydantic 自动校验） |
-| `500` | 后台任务内部异常；同时该任务的 `status` 会被置为 `error` 并写入 `error` 文本 |
+| `429` | 重任务队列已满或后台任务提交达到上限 |
+| `500` | 同步 HTTP 处理出现未捕获的异常 |
+| `503` | 系统文件管理器不可用或启动失败 |
 
-后台任务的异常不会让 HTTP 请求失败——务必检查轮询结果里的 `status` 与 `error`。
+已接受的后台任务可通过 HTTP 200 返回 `status: "error"` 和 `error`。调用方应同时检查 HTTP 状态和任务状态。
 
 ---
 
 ## 7. 安全边界
 
-- 启动器与文档都把服务绑定到 **`127.0.0.1`**，本项目**没有身份认证、没有 CSRF 防护**。
-- `/api/shutdown` 会直接结束进程；`/api/open-folder` 会调用系统文件管理器；`/api/unload` 会释放 GPU 资源。这些端点只应被本机前端调用。
-- **不要把 `--host 0.0.0.0` 用于公网或不可信局域网**，也不要用反向代理把该服务暴露出去。
-- 所有输出落在仓库内 `outputs/`、`models/`、`jobs/`、`logs/`，均已被 `.gitignore` 忽略。
+- 默认绑定环回地址 **`127.0.0.1`**。本机访问限制校验请求头，服务缺少用户认证，应按单用户本地应用部署。
+- `/api/shutdown` 会停止服务，`/api/open-folder` 会调用文件管理器，`/api/unload` 会清除本机编码模型缓存。
+- 运行结果保存在工作区的 `outputs/`、`models/`、`jobs/` 等目录，本机配置和运行目录均已在 `.gitignore` 中排除。

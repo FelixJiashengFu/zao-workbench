@@ -1777,6 +1777,14 @@ input[type="range"].slider::-moz-range-thumb {
   gap: 8px;
 }
 
+.queue-background {
+  margin-top: 16px;
+}
+
+.queue-background h4 {
+  margin: 0 0 8px;
+}
+
 .queue-item {
   display: flex;
   align-items: center;

@@ -298,6 +298,7 @@ def _load_server_with_stubs():
         _register("numpy", types.ModuleType("numpy"))
     if importlib.util.find_spec("torch") is None:
         torch = types.ModuleType("torch")
+        torch.Tensor = type("Tensor", (), {})  # SciPy probes this when Torch is already imported.
         torch.__version__ = "0.0-test"
         torch.version = types.SimpleNamespace(cuda=None)
         torch.cuda = types.SimpleNamespace(

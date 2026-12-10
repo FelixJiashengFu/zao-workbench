@@ -48,6 +48,7 @@ def _stub_missing_server_deps() -> tuple[dict[str, object | None], bool]:
 
     if missing("torch"):
         torch_mod = types.ModuleType("torch")
+        torch_mod.Tensor = type("Tensor", (), {})  # SciPy probes this when Torch is already imported.
         torch_mod.__version__ = "0.0-test"
         torch_mod.version = types.SimpleNamespace(cuda=None)
         torch_mod.cuda = types.SimpleNamespace(
@@ -311,8 +312,13 @@ class SystemTelemetryTests(unittest.TestCase):
         m_wsl.assert_called_once_with(force=True)
         self.assertEqual(
             set(payload.keys()),
-            {"platform", "gpu", "ram", "hardware_profile", "windows", "wsl2", "egmof", "outputs", "models"},
+            {
+                "workbench_version", "platform", "gpu", "ram", "hardware_profile",
+                "windows", "wsl2", "egmof", "outputs", "models",
+            },
         )
+        self.assertEqual(payload["workbench_version"], self.server.workbench_version)
+        self.assertEqual(payload["windows"]["zao"], self.server.zao_pkg.__version__)
         self.assertEqual(
             set(payload["windows"].keys()),
             {"torch", "cuda", "cuda_available", "zao", "model_loaded", "weights_cached"},

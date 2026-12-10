@@ -12,15 +12,18 @@ Standard library only: importable without numpy, torch or RDKit.
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
+import tempfile
 import threading
 import time
+from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
 _RECORD_CACHE_LOCK = threading.Lock()
-_RECORD_CACHE: dict[Path, tuple[int, int, dict[str, Any] | None]] = {}
+_RECORD_CACHE: dict[Path, tuple[tuple[int, int, int, int], dict[str, Any] | None]] = {}
 _RECORD_CACHE_MAX_ENTRIES = 1024
 
 
@@ -89,7 +92,7 @@ def history_dir(jobs_dir: Path) -> Path:
 
 
 def _record_path(hist_dir: Path, job_id: str) -> Path:
-    if not JOB_ID_RE.match(job_id or ""):
+    if not JOB_ID_RE.fullmatch(job_id or ""):
         raise ValueError(f"非法的任务 ID: {job_id!r}")
     return hist_dir / f"{job_id}.json"
 
@@ -134,12 +137,17 @@ def build_record(
 
 
 def save_record(jobs_dir: Path, record: dict[str, Any]) -> Path:
-    """Write one record, then prune the oldest ones. Never raises on disk trouble."""
+    """Atomically replace one record and prune the oldest ones."""
     hist = history_dir(jobs_dir)
     path = _record_path(hist, str(record.get("job_id", "")))
-    tmp = path.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
-    tmp.replace(path)
+    fd, name = tempfile.mkstemp(dir=hist, prefix=f".{path.stem}-", suffix=".json.tmp")
+    tmp = Path(name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            json.dump(record, stream, ensure_ascii=False, indent=2)
+        tmp.replace(path)
+    finally:
+        tmp.unlink(missing_ok=True)
     _evict_record_cache(path)
     prune_records(jobs_dir)
     return path
@@ -158,21 +166,21 @@ def _read_record_cached(path: Path, st: os.stat_result | None = None) -> dict[st
         except OSError:
             _evict_record_cache(path)
             return None
-    sig = (st.st_mtime_ns, st.st_size)
+    sig = (st.st_mtime_ns, st.st_ctime_ns, st.st_size, st.st_ino)
     with _RECORD_CACHE_LOCK:
         cached = _RECORD_CACHE.get(key)
-        if cached is not None and (cached[0], cached[1]) == sig:
-            return dict(cached[2]) if cached[2] is not None else None
+    if cached is not None and cached[0] == sig:
+        return deepcopy(cached[1])
     try:
-        parsed = json.loads(path.read_text(encoding="utf-8"))
+        parsed = json.loads(path.read_text(encoding="utf-8"), parse_constant=lambda _: None)
         data = parsed if isinstance(parsed, dict) else None
     except (json.JSONDecodeError, UnicodeDecodeError, OSError):
         data = None
     with _RECORD_CACHE_LOCK:
         if len(_RECORD_CACHE) >= _RECORD_CACHE_MAX_ENTRIES:
             _RECORD_CACHE.clear()
-        _RECORD_CACHE[key] = (sig[0], sig[1], dict(data) if data is not None else None)
-    return data
+        _RECORD_CACHE[key] = (sig, data)
+    return deepcopy(data)
 
 
 def _sorted_history_entries(hist: Path) -> list[tuple[Path, os.stat_result]]:
@@ -182,7 +190,7 @@ def _sorted_history_entries(hist: Path) -> list[tuple[Path, os.stat_result]]:
             entries.append((path, path.stat()))
         except OSError:
             _evict_record_cache(path)
-    entries.sort(key=lambda item: item[1].st_mtime, reverse=True)
+    entries.sort(key=lambda item: (item[1].st_mtime_ns, item[0].name), reverse=True)
     return entries
 
 
@@ -222,10 +230,11 @@ def list_records(
 
 def delete_record(jobs_dir: Path, job_id: str) -> bool:
     path = _record_path(history_dir(jobs_dir), job_id)
-    if not path.is_file():
+    try:
+        path.unlink()
+    except (FileNotFoundError, IsADirectoryError):
         _evict_record_cache(path)
         return False
-    path.unlink()
     _evict_record_cache(path)
     return True
 
@@ -264,10 +273,15 @@ def compute_stats(records: list[dict[str, Any]]) -> dict[str, Any]:
     by_status: dict[str, int] = {}
     total_sec = 0.0
     for rec in records:
-        by_kind[rec.get("kind", "?")] = by_kind.get(rec.get("kind", "?"), 0) + 1
-        by_status[rec.get("status", "?")] = by_status.get(rec.get("status", "?"), 0) + 1
-        if isinstance(rec.get("duration_sec"), (int, float)):
-            total_sec += float(rec["duration_sec"])
+        kind = rec.get("kind")
+        status = rec.get("status")
+        kind = kind if isinstance(kind, str) else "?"
+        status = status if isinstance(status, str) else "?"
+        by_kind[kind] = by_kind.get(kind, 0) + 1
+        by_status[status] = by_status.get(status, 0) + 1
+        duration = rec.get("duration_sec")
+        if isinstance(duration, (int, float)) and math.isfinite(duration):
+            total_sec += duration
     return {
         "total": len(records),
         "by_kind": by_kind,

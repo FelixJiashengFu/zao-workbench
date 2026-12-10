@@ -18,6 +18,7 @@ import threading
 import time
 import uuid
 from collections import OrderedDict
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Literal
 
@@ -37,6 +38,7 @@ from zao import ZAOClassifier, ZAORegressor, ZAOTransformer, scaffold_groups
 from zao.predictors.estimator import default_features
 from zao.preprocess.standardize import standardize_smiles
 
+from . import __version__ as workbench_version
 from . import history as job_history
 from . import similarity as sim
 from .advisor import (
@@ -62,6 +64,7 @@ from .egmof_bridge import (
     save_egmof_config,
     validate_egmof_config,
 )
+from .hf_cache import check_weights, resolve_hf_hub_dir
 from .jobqueue import FifoJobLock, QueueFullError
 from .local_guard import ALLOW_REMOTE_EGMOF_CONFIG_ENV, LocalOnlyGuard, is_egmof_http_config_allowed
 from .model_io import load_verified_model, save_signed_model, signature_path_for
@@ -80,7 +83,7 @@ IS_WINDOWS = platform.system() == "Windows"
 IS_MACOS = platform.system() == "Darwin"
 IS_LINUX = platform.system() == "Linux"
 
-app = FastAPI(title="ZAO 分子工作台", version=zao_pkg.__version__)
+app = FastAPI(title="ZAO 分子工作台", version=workbench_version)
 # Loopback-only API: refuse DNS-rebinding hosts and cross-site writes (see app/local_guard.py).
 app.add_middleware(LocalOnlyGuard)
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
@@ -108,7 +111,6 @@ _TERMINAL_JOB_STATUSES = frozenset({"done", "error", "cancelled"})
 _job_lock = FifoJobLock(max_queue_size=MAX_QUEUE_SIZE)
 _jobs: OrderedDict[str, dict[str, Any]] = OrderedDict()
 _jobs_lock = threading.Lock()
-_job_state_lock = _jobs_lock
 # Cache of loaded embedding libraries: stem -> (mtime, names, smiles, unit_matrix, valid_idx).
 _library_cache: dict[str, dict[str, Any]] = {}
 _library_cache_lock = threading.Lock()
@@ -427,26 +429,12 @@ def check_wsl_status(force: bool = False) -> dict[str, Any]:
 
 
 def check_hf_weights_cached(force: bool = False) -> bool:
-    hub_env = os.environ.get("HF_HUB_CACHE", "").strip()
-    home_env = os.environ.get("HF_HOME", "").strip()
-    if hub_env:
-        hub_root = Path(hub_env).expanduser()
-    elif home_env:
-        hub_root = Path(home_env).expanduser() / "hub"
-    else:
-        hub_root = Path.home() / ".cache" / "huggingface" / "hub"
-    hub_dir = hub_root / "models--syntheticgestalt--zao"
-
-    def _probe() -> bool:
-        if not hub_dir.exists():
-            return False
-        return any(p.name == "model.safetensors" for p in hub_dir.rglob("model.safetensors"))
-
+    hub_dir = resolve_hf_hub_dir()
     return bool(
         _system_probe_cache.get_or_set(
             ("hf_weights", str(hub_dir)),
             HF_WEIGHTS_TTL_SEC,
-            _probe,
+            lambda: check_weights(hub_dir),
             force=force,
         )
     )
@@ -748,12 +736,24 @@ def list_saved_models() -> list[dict[str, Any]]:
     return models
 
 
-def append_job_log(job_id: str, msg: str) -> None:
-    ts = time.strftime("%H:%M:%S")
+def _append_job_log_lines(job_id: str, lines: list[str]) -> None:
     with _jobs_lock:
         job = _jobs.get(job_id)
         if job is not None:
-            job["logs"].append(f"[{ts}] {msg}")
+            job["logs"].extend(lines)
+
+
+def append_job_log(job_id: str, msg: str) -> None:
+    ts = time.strftime("%H:%M:%S")
+    _append_job_log_lines(job_id, [f"[{ts}] {msg}"])
+
+
+def _discard_job_outputs(job_id: str, *paths: Path) -> None:
+    for path in paths:
+        try:
+            path.unlink(missing_ok=True)
+        except OSError as exc:
+            append_job_log(job_id, f"无法清理 {path.name}：{exc}")
 
 
 def summarize_result(kind: str, result: dict[str, Any] | None) -> tuple[dict[str, Any], list[dict[str, str]]]:
@@ -950,8 +950,7 @@ def run_wsl_job(
         if log_file.exists():
             lines = log_file.read_text(encoding="utf-8", errors="ignore").splitlines()
             if len(lines) > seen_lines:
-                for line in lines[seen_lines:]:
-                    _jobs[job_id]["logs"].append(line)
+                _append_job_log_lines(job_id, lines[seen_lines:])
                 seen_lines = len(lines)
         time.sleep(0.35)
 
@@ -961,8 +960,7 @@ def run_wsl_job(
     stdout_rest = proc.stdout.read() if proc.stdout else ""
     if log_file.exists():
         lines = log_file.read_text(encoding="utf-8", errors="ignore").splitlines()
-        for line in lines[seen_lines:]:
-            _jobs[job_id]["logs"].append(line)
+        _append_job_log_lines(job_id, lines[seen_lines:])
 
     if res_file.exists():
         data = json.loads(res_file.read_text(encoding="utf-8"))
@@ -1111,9 +1109,9 @@ class EgmofBuildCifRequest(BaseModel):
     timeout_sec: int = Field(default=DEFAULT_SUBPROCESS_TIMEOUT_SEC, ge=30, le=86400)
 
 
-def _egmof_output_stamp(job_id: str | None = None) -> str:
+def _output_stamp(job_id: str | None = None) -> str:
     """Timestamp plus a unique suffix, so two requests in the same second never share a file."""
-    return f"{time.strftime('%Y%m%d_%H%M%S')}_{job_id or uuid.uuid4().hex[:6]}"
+    return f"{time.strftime('%Y%m%d_%H%M%S')}_{job_id or uuid.uuid4().hex[:10]}"
 
 
 async def _read_upload_limited(
@@ -1216,18 +1214,9 @@ def _register_cancellable_job(
     display_label = label or kind
     event = threading.Event()
     ticket = None
-    if queue:
-        try:
-            ticket = _job_lock.submit(job_id, kind, display_label)
-        except QueueFullError as exc:
-            raise HTTPException(
-                status_code=429,
-                detail=f"任务队列已满（上限 {_job_lock.max_queue_size}），请等待当前任务完成后重试",
-            ) from exc
-
     limit = _job_lock.max_queue_size
     with _jobs_lock:
-        if not queue and limit is not None:
+        if limit is not None:
             active = sum(
                 1 for rec in _jobs.values() if rec.get("status") not in _TERMINAL_JOB_STATUSES
             )
@@ -1236,6 +1225,14 @@ def _register_cancellable_job(
                     status_code=429,
                     detail=f"任务队列已满（上限 {limit}），请等待当前任务完成后重试",
                 )
+        if queue:
+            try:
+                ticket = _job_lock.submit(job_id, kind, display_label)
+            except QueueFullError as exc:
+                raise HTTPException(
+                    status_code=429,
+                    detail=f"任务队列已满（上限 {limit}），请等待当前任务完成后重试",
+                ) from exc
         _jobs[job_id] = {
             "job_id": job_id,
             "kind": kind,
@@ -1263,14 +1260,6 @@ def _register_cancellable_job(
     return job_id, event, ticket
 
 
-def _remove_job(job_id: str) -> None:
-    with _jobs_lock:
-        _jobs.pop(job_id, None)
-        _cancel_events.pop(job_id, None)
-        _job_tickets.pop(job_id, None)
-        _job_meta.pop(job_id, None)
-
-
 def _set_job_running(job_id: str) -> None:
     with _jobs_lock:
         job = _jobs.get(job_id)
@@ -1285,21 +1274,21 @@ def _set_job_progress(
     total: int = 0,
     percent: float | None = None,
 ) -> None:
-    job = _jobs.get(job_id)
-    if job is None:
-        return
     if percent is not None:
         pct = round(max(0.0, min(100.0, float(percent))), 1)
     elif total > 0:
         pct = round(max(0.0, min(100.0, 100.0 * current / total)), 1)
     else:
         pct = 0.0
-    job["progress"] = {
-        "phase": phase,
-        "current": int(current),
-        "total": int(total),
-        "percent": pct,
-    }
+    with _jobs_lock:
+        job = _jobs.get(job_id)
+        if job is not None and job["status"] not in _TERMINAL_JOB_STATUSES:
+            job["progress"] = {
+                "phase": phase,
+                "current": int(current),
+                "total": int(total),
+                "percent": pct,
+            }
 
 
 def _check_cancelled(cancel_event: threading.Event, message: str = "任务已取消") -> None:
@@ -1363,14 +1352,7 @@ def _finish_cancelled_job(
         if job is not None:
             job["status"] = "cancelled"
             job["error"] = reason
-            prog = job.get("progress") or {}
-            _set_job_progress(
-                job_id,
-                "cancelled",
-                int(prog.get("current", 0)),
-                int(prog.get("total", 0)),
-                float(prog.get("percent", 0.0)),
-            )
+            job["progress"] = {**job["progress"], "phase": "cancelled"}
             _jobs.move_to_end(job_id)
         _cancel_events.pop(job_id, None)
         _job_tickets.pop(job_id, None)
@@ -1406,47 +1388,22 @@ def _cleanup_job_handles(job_id: str) -> None:
             meta["history_recorded"] = True
 
 
-def _submit_or_429(job_id: str, kind: str, label: str) -> Any:
+def _start_job_worker(job_id: str, worker: Callable[[], None]) -> None:
+    """Return capacity to the queue when the OS cannot start a worker thread."""
     try:
-        return _job_lock.submit(job_id, kind, label)
-    except QueueFullError as exc:
-        _remove_job(job_id)
+        threading.Thread(target=worker, daemon=True).start()
+    except RuntimeError as exc:
+        with _jobs_lock:
+            ticket = _job_tickets.pop(job_id, None)
+            if ticket is not None:
+                _job_lock.drop(ticket)
+            _jobs.pop(job_id, None)
+            _cancel_events.pop(job_id, None)
+            _job_meta.pop(job_id, None)
         raise HTTPException(
-            status_code=429,
-            detail=f"任务队列已满（上限 {_job_lock.max_queue_size}），请等待当前任务完成后重试",
+            status_code=503,
+            detail="无法启动任务线程，请稍后重试",
         ) from exc
-
-
-def _create_background_job_or_429(kind: str) -> str:
-    """Register a non-GPU background job, rejecting with HTTP 429 if active jobs hit the queue cap."""
-    job_id = uuid.uuid4().hex[:10]
-    limit = _job_lock.max_queue_size
-    with _jobs_lock:
-        if limit is not None:
-            active = sum(
-                1 for rec in _jobs.values() if rec.get("status") not in _TERMINAL_JOB_STATUSES
-            )
-            if active >= limit:
-                raise HTTPException(
-                    status_code=429,
-                    detail=f"任务队列已满（上限 {limit}），请等待当前任务完成后重试",
-                )
-        _jobs[job_id] = {
-            "job_id": job_id,
-            "kind": kind,
-            "label": kind,
-            "status": "queued",
-            "logs": [],
-            "result": None,
-            "error": None,
-            "progress": {
-                "phase": "queued",
-                "current": 0,
-                "total": 0,
-                "percent": 0.0,
-            },
-        }
-    return job_id
 
 
 def _job_public_payload(job_id: str) -> dict[str, Any] | None:
@@ -1459,7 +1416,8 @@ def _job_public_payload(job_id: str) -> dict[str, Any] | None:
         cancellable = job_id in _cancel_events and status in ("queued", "running", "cancelling")
         progress = dict(job.get("progress") or {"phase": status, "current": 0, "total": 0, "percent": 0.0})
         snapshot = dict(job)
-    queue_pos = _job_lock.position(ticket) if ticket is not None and status == "queued" else 0
+        snapshot["logs"] = job["logs"].copy()
+        queue_pos = _job_lock.position(ticket) if ticket is not None and status == "queued" else 0
     return {
         **snapshot,
         "queue_position": queue_pos,
@@ -1549,6 +1507,7 @@ def system_status(refresh_wsl: bool = False):
     ram = get_ram_info()
     wsl2 = check_wsl_status(force=refresh_wsl)
     return {
+        "workbench_version": workbench_version,
         "platform": platform.system(),
         "gpu": gpu,
         "ram": ram,
@@ -1579,8 +1538,8 @@ def get_presets():
 
 @app.post("/api/inspect")
 def inspect_molecules(req: InspectRequest):
-    names = req.names or [f"Mol_{i + 1}" for i in range(len(req.smiles))]
-    limited = list(zip(req.smiles[:36], names[:36]))
+    names = req.names or []
+    limited = [(smi, names[i] if i < len(names) else f"Mol_{i + 1}") for i, smi in enumerate(req.smiles[:36])]
     items = [inspect_single_molecule(smi.strip(), nm) for smi, nm in limited if smi.strip()]
     return {
         "total_received": len(req.smiles),
@@ -1608,8 +1567,8 @@ def preflight_audit(req: PreflightRequest):
 @app.post("/api/parse-csv")
 async def parse_csv(file: UploadFile = File(...)):
     raw_bytes = await _read_upload_limited(file)
-    text = raw_bytes.decode("utf-8-sig", errors="replace").strip()
-    if not text:
+    text = raw_bytes.decode("utf-8-sig", errors="replace")
+    if not text.strip():
         raise HTTPException(status_code=400, detail="上传文件为空")
 
     fname = (file.filename or "").lower()
@@ -1619,7 +1578,7 @@ async def parse_csv(file: UploadFile = File(...)):
             line = line.strip()
             if not line or line.startswith("#"):
                 continue
-            parts = line.split()
+            parts = line.split(maxsplit=1)
             smi = parts[0]
             nm = parts[1] if len(parts) > 1 else f"Mol_{idx + 1}"
             rows.append({"name": nm, "smiles": smi})
@@ -1632,11 +1591,19 @@ async def parse_csv(file: UploadFile = File(...)):
             "rows": rows,
         }
 
-    reader = csv.DictReader(io.StringIO(text))
-    if not reader.fieldnames:
-        raise HTTPException(status_code=400, detail="无法识别 CSV 表头")
-    columns = list(reader.fieldnames)
-    rows = [dict(r) for r in reader]
+    reader = csv.DictReader(io.StringIO(text.lstrip("\r\n"), newline=""), strict=True)
+    try:
+        columns = [name.strip() for name in (reader.fieldnames or [])]
+        if not columns or not all(columns) or len(set(columns)) != len(columns):
+            raise HTTPException(status_code=400, detail="CSV 表头必须使用非空且互不重复的列名")
+        reader.fieldnames = columns
+        rows = []
+        for row in reader:
+            if None in row:
+                raise HTTPException(status_code=400, detail=f"CSV 第 {reader.line_num} 行的字段数超过表头列数")
+            rows.append(dict(row))
+    except csv.Error as exc:
+        raise HTTPException(status_code=400, detail=f"CSV 第 {reader.line_num} 行解析失败：{exc}") from exc
 
     smiles_col = next(
         (c for c in columns if c.lower() in ("smiles", "smi", "canonical_smiles", "mol")),
@@ -1694,7 +1661,7 @@ def start_encode(req: EncodeRequest):
         queue=True,
     )
 
-    ts = _egmof_output_stamp(job_id)
+    ts = _output_stamp(job_id)
     npy_path = OUTPUTS_DIR / f"{prefix}_{ts}.npy"
     csv_path = OUTPUTS_DIR / f"{prefix}_{ts}.csv"
 
@@ -1834,11 +1801,11 @@ def start_encode(req: EncodeRequest):
                     started_at=started,
                 )
             except ProcessCancelled as exc:
-                npy_path.unlink(missing_ok=True)
-                csv_path.unlink(missing_ok=True)
+                _discard_job_outputs(job_id, npy_path, csv_path)
                 append_job_log(job_id, str(exc))
                 _finish_cancelled_job(job_id, str(exc), started_at=started)
             except Exception as exc:
+                _discard_job_outputs(job_id, npy_path, csv_path)
                 append_job_log(job_id, f"任务失败：{exc}")
                 _finish_job(job_id, "error", error=str(exc))
                 record_history(
@@ -1852,7 +1819,7 @@ def start_encode(req: EncodeRequest):
                     started_at=started,
                 )
 
-    threading.Thread(target=worker, daemon=True).start()
+    _start_job_worker(job_id, worker)
     return {"job_id": job_id}
 
 
@@ -2089,7 +2056,7 @@ def start_train(req: TrainRequest):
             finally:
                 shutil.rmtree(staging_dir, ignore_errors=True)
 
-    threading.Thread(target=worker, daemon=True).start()
+    _start_job_worker(job_id, worker)
     return {"job_id": job_id}
 
 
@@ -2130,7 +2097,7 @@ def start_predict(req: PredictRequest):
         queue=True,
     )
 
-    ts = _egmof_output_stamp(job_id)
+    ts = _output_stamp(job_id)
     out_csv = OUTPUTS_DIR / f"pred_{model_stem}_{ts}.csv"
 
     def worker():
@@ -2218,10 +2185,11 @@ def start_predict(req: PredictRequest):
                     started_at=started,
                 )
             except ProcessCancelled as exc:
-                out_csv.unlink(missing_ok=True)
+                _discard_job_outputs(job_id, out_csv)
                 append_job_log(job_id, str(exc))
                 _finish_cancelled_job(job_id, str(exc), started_at=started)
             except Exception as exc:
+                _discard_job_outputs(job_id, out_csv)
                 append_job_log(job_id, f"预测失败：{exc}")
                 _finish_job(job_id, "error", error=str(exc))
                 record_history(
@@ -2235,7 +2203,7 @@ def start_predict(req: PredictRequest):
                     started_at=started,
                 )
 
-    threading.Thread(target=worker, daemon=True).start()
+    _start_job_worker(job_id, worker)
     return {"job_id": job_id}
 
 
@@ -2268,7 +2236,7 @@ def cancel_job(job_id: str):
             job["logs"].append(f"[{time.strftime('%H:%M:%S')}] 任务在排队时被取消")
             job["status"] = "cancelled"
             job["error"] = "任务在排队时被取消"
-            _set_job_progress(job_id, "cancelled", 0, 0, 0.0)
+            job["progress"] = {"phase": "cancelled", "current": 0, "total": 0, "percent": 0.0}
             _jobs.move_to_end(job_id)
             _cancel_events.pop(job_id, None)
             meta = _job_meta.get(job_id)
@@ -2311,6 +2279,8 @@ def split_scaffolds(req: ScaffoldRequest):
             status_code=400,
             detail=f"不支持的骨架类型：{req.scaffold_type}（仅支持 generic 或 murcko）",
         )
+    if req.split_mode not in ("kfold", "shuffle", "train_test"):
+        raise HTTPException(status_code=400, detail="split_mode 必须为 kfold 或 shuffle")
     names = req.names or [f"Mol_{i + 1}" for i in range(len(req.smiles))]
     if len(names) != len(req.smiles):
         names = [f"Mol_{i + 1}" for i in range(len(req.smiles))]
@@ -2340,7 +2310,13 @@ def split_scaffolds(req: ScaffoldRequest):
         if n_unique < 2:
             raise HTTPException(status_code=400, detail="独特骨架数少于 2，无法划分训练/测试集")
         splitter = GroupShuffleSplit(n_splits=1, test_size=req.test_size, random_state=42)
-        train_idx, test_idx = next(splitter.split(req.smiles, groups=groups))
+        try:
+            train_idx, test_idx = next(splitter.split(req.smiles, groups=groups))
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=400,
+                detail=f"测试集比例 {req.test_size:g} 无法划分 {n_unique} 个独特骨架，请降低测试集比例",
+            ) from exc
         for idx in train_idx:
             assignments[idx] = "Train"
         for idx in test_idx:
@@ -2357,7 +2333,8 @@ def split_scaffolds(req: ScaffoldRequest):
             label = scaf
         top_scaffolds.append({"scaffold": scaf, "label": label, "count": cnt, "svg": svg})
 
-    ts = time.strftime("%Y%m%d_%H%M%S")
+    job_id = uuid.uuid4().hex[:10]
+    ts = _output_stamp(job_id)
     safe_scaffold = safe_filename(req.scaffold_type, "generic")
     out_csv = OUTPUTS_DIR / f"scaffold_{safe_scaffold}_{ts}.csv"
     if not out_csv.resolve().is_relative_to(OUTPUTS_DIR.resolve()):
@@ -2387,7 +2364,6 @@ def split_scaffolds(req: ScaffoldRequest):
             for i in range(len(req.smiles))
         ],
     }
-    job_id = uuid.uuid4().hex[:10]
     record_history(
         job_id,
         "scaffold",
@@ -2588,7 +2564,7 @@ def start_search(req: SearchRequest):
         _check_cancelled(cancel_event)
         csv_name = None
         if req.save_csv and hits:
-            out_csv = OUTPUTS_DIR / f"search_{safe_filename(req.library)}_{time.strftime('%Y%m%d_%H%M%S')}.csv"
+            out_csv = OUTPUTS_DIR / f"search_{safe_filename(req.library)}_{_output_stamp(job_id)}.csv"
             sim.write_rows_csv(
                 out_csv,
                 ["rank", "name", "smiles", "cosine_similarity", "library_index"],
@@ -2635,7 +2611,7 @@ def start_search(req: SearchRequest):
             _finish_job(job_id, "error", error=str(exc))
             record_history(job_id, "search", "error", params=params, replay=replay, error=str(exc), started_at=started)
 
-    threading.Thread(target=worker, daemon=True).start()
+    _start_job_worker(job_id, worker)
     return {"job_id": job_id}
 
 
@@ -2649,6 +2625,11 @@ def start_cluster(req: ClusterRequest):
         raise HTTPException(
             status_code=400,
             detail=f"库内只有 {len(entry['valid_idx'])} 个可用分子，少于簇数 k={req.k}",
+        )
+    if req.max_molecules < req.k:
+        raise HTTPException(
+            status_code=400,
+            detail=f"抽样上限 {req.max_molecules} 少于簇数 k={req.k}，请提高抽样上限或减少簇数",
         )
 
     params = {"库": req.library, "k": req.k, "挑选": req.pick_count, "seed": req.seed}
@@ -2747,7 +2728,7 @@ def start_cluster(req: ClusterRequest):
             _set_job_progress(job_id, "saving", 3, 4, 90.0)
             csv_name = None
             if req.save_csv:
-                out_csv = OUTPUTS_DIR / f"cluster_{safe_filename(req.library)}_{time.strftime('%Y%m%d_%H%M%S')}.csv"
+                out_csv = OUTPUTS_DIR / f"cluster_{safe_filename(req.library)}_{_output_stamp(job_id)}.csv"
                 picked_set = {int(r) for r in picked_local}
                 sim.write_rows_csv(
                     out_csv,
@@ -2794,7 +2775,7 @@ def start_cluster(req: ClusterRequest):
             _finish_job(job_id, "error", error=str(exc))
             record_history(job_id, "cluster", "error", params=params, replay=replay, error=str(exc), started_at=started)
 
-    threading.Thread(target=worker, daemon=True).start()
+    _start_job_worker(job_id, worker)
     return {"job_id": job_id}
 
 
@@ -2805,23 +2786,38 @@ def start_cluster(req: ClusterRequest):
 
 @app.get("/api/queue")
 def get_queue():
-    """Who holds the single task slot right now, and who is waiting behind them."""
-    snapshot = _job_lock.snapshot()
+    """Return the FIFO queue and active background jobs sharing its capacity."""
     with _jobs_lock:
-        for item in [snapshot["running"]] + snapshot["queued"]:
-            if item:
-                jid = item["job_id"]
-                job = _jobs.get(jid)
-                item["job_status"] = job["status"] if job else "unknown"
-                item["queue_position"] = item["position"]
-                item["cancellable"] = bool(
-                    jid in _cancel_events and job and job["status"] in ("queued", "running", "cancelling")
-                )
-                item["progress"] = (
-                    dict(job.get("progress") or {"phase": item["state"], "current": 0, "total": 0, "percent": 0.0})
-                    if job
-                    else {"phase": item["state"], "current": 0, "total": 0, "percent": 0.0}
-                )
+        snapshot = _job_lock.snapshot()
+        active_jobs = {
+            job_id: job for job_id, job in _jobs.items() if job["status"] not in _TERMINAL_JOB_STATUSES
+        }
+        background = [
+            {
+                "job_id": job_id,
+                "kind": job["kind"],
+                "label": job["label"],
+                "state": "queued" if job["status"] == "queued" else "running",
+                "position": None,
+                "waiting_sec": None,
+                "running_sec": None,
+            }
+            for job_id, job in active_jobs.items()
+            if job_id in _job_tickets and _job_tickets[job_id] is None
+        ]
+        for item in [snapshot["running"], *snapshot["queued"], *background]:
+            if item is None:
+                continue
+            jid = item["job_id"]
+            job = _jobs.get(jid, {})
+            status = job.get("status", "unknown")
+            item["job_status"] = status
+            item["queue_position"] = item["position"]
+            item["cancellable"] = jid in _cancel_events and jid in active_jobs
+            item["progress"] = dict(
+                job.get("progress") or {"phase": item["state"], "current": 0, "total": 0, "percent": 0.0}
+            )
+        snapshot.update(background=background, active_total=len(active_jobs), capacity=_job_lock.max_queue_size)
     return snapshot
 
 
@@ -2878,12 +2874,16 @@ def download_file(folder: str, filename: str):
 @app.post("/api/open-folder")
 def open_folder(req: OpenFolderRequest):
     target = OUTPUTS_DIR if req.folder == "outputs" else MODELS_DIR if req.folder == "models" else WORKSPACE_DIR
-    if IS_WINDOWS:
-        os.startfile(str(target))  # noqa: S606 (Windows-only API, guarded above)
-    elif IS_MACOS:
-        subprocess.run(["open", str(target)], check=False)
-    else:
-        subprocess.run(["xdg-open", str(target)], check=False)
+    if not target.is_dir():
+        raise HTTPException(status_code=404, detail="目录不存在")
+    try:
+        if IS_WINDOWS:
+            os.startfile(str(target))  # noqa: S606 (Windows-only API, guarded above)
+        else:
+            command = "open" if IS_MACOS else "xdg-open"
+            subprocess.run([command, str(target)], check=True, timeout=10, capture_output=True)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise HTTPException(status_code=503, detail=f"无法启动文件管理器，目录路径为 {target}") from exc
     return {"ok": True, "path": str(target)}
 
 
@@ -2971,7 +2971,7 @@ def egmof_extract_linkers(req: EgmofExtractRequest):
 
     csv_name = None
     if req.save_csv and extracted["linkers"]:
-        out_csv = OUTPUTS_DIR / f"egmof_linkers_{req.capping_mode}_{_egmof_output_stamp()}.csv"
+        out_csv = OUTPUTS_DIR / f"egmof_linkers_{req.capping_mode}_{_output_stamp()}.csv"
         _write_egmof_linkers_csv(extracted["linkers"], out_csv)
         csv_name = out_csv.name
 
@@ -3028,7 +3028,7 @@ def egmof_start_generate(req: EgmofGenerateRequest):
         params=params,
         queue=True,
     )
-    stamp = _egmof_output_stamp(job_id)
+    stamp = _output_stamp(job_id)
     mof_csv = OUTPUTS_DIR / f"egmof_mofs_{stamp}.csv"
     linkers_csv = OUTPUTS_DIR / f"egmof_linkers_{req.capping_mode}_{stamp}.csv"
     cmd = build_egmof_rs_command(
@@ -3062,7 +3062,7 @@ def egmof_start_generate(req: EgmofGenerateRequest):
 
                 def on_line(line: str) -> None:
                     stdout_lines.append(line)
-                    _jobs[job_id]["logs"].append(line)
+                    _append_job_log_lines(job_id, [line])
 
                 t0 = time.perf_counter()
                 rc = run_streaming_process(
@@ -3122,11 +3122,11 @@ def egmof_start_generate(req: EgmofGenerateRequest):
                     started_at=started,
                 )
             except ProcessCancelled as exc:
-                mof_csv.unlink(missing_ok=True)
-                linkers_csv.unlink(missing_ok=True)
+                _discard_job_outputs(job_id, mof_csv, linkers_csv)
                 append_job_log(job_id, str(exc))
                 _finish_cancelled_job(job_id, str(exc), started_at=started)
             except Exception as exc:
+                _discard_job_outputs(job_id, mof_csv, linkers_csv)
                 append_job_log(job_id, f"egmof-rs 任务失败：{exc}")
                 _finish_job(job_id, "error", error=str(exc))
                 record_history(
@@ -3140,7 +3140,7 @@ def egmof_start_generate(req: EgmofGenerateRequest):
                     started_at=started,
                 )
 
-    threading.Thread(target=worker, daemon=True).start()
+    _start_job_worker(job_id, worker)
     return {"job_id": job_id}
 
 
@@ -3174,7 +3174,7 @@ def egmof_build_cif(req: EgmofBuildCifRequest):
         params=params,
         queue=True,
     )
-    zip_path = OUTPUTS_DIR / f"egmof_cifs_{_egmof_output_stamp(job_id)}.zip"
+    zip_path = OUTPUTS_DIR / f"egmof_cifs_{_output_stamp(job_id)}.zip"
 
     def worker():
         with _job_lock(ticket):
@@ -3190,7 +3190,7 @@ def egmof_build_cif(req: EgmofBuildCifRequest):
                     req.mof_names,
                     zip_path,
                     opt_engine=req.opt_engine,
-                    log_cb=lambda line: _jobs[job_id]["logs"].append(line),
+                    log_cb=lambda line: _append_job_log_lines(job_id, [line]),
                     timeout_sec=req.timeout_sec,
                     cancel_event=cancel_event,
                 )
@@ -3214,10 +3214,11 @@ def egmof_build_cif(req: EgmofBuildCifRequest):
                     started_at=started,
                 )
             except ProcessCancelled as exc:
-                zip_path.unlink(missing_ok=True)
+                _discard_job_outputs(job_id, zip_path)
                 append_job_log(job_id, str(exc))
                 _finish_cancelled_job(job_id, str(exc), started_at=started)
             except Exception as exc:
+                _discard_job_outputs(job_id, zip_path)
                 append_job_log(job_id, f"CIF 组装失败：{exc}")
                 _finish_job(job_id, "error", error=str(exc))
                 record_history(
@@ -3231,5 +3232,5 @@ def egmof_build_cif(req: EgmofBuildCifRequest):
                     started_at=started,
                 )
 
-    threading.Thread(target=worker, daemon=True).start()
+    _start_job_worker(job_id, worker)
     return {"job_id": job_id}

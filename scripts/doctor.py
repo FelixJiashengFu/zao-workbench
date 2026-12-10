@@ -17,7 +17,6 @@ from collections.abc import Mapping
 import argparse
 import importlib.util
 import json
-import os
 import platform
 import socket
 import sys
@@ -25,17 +24,24 @@ from pathlib import Path
 from typing import Any, Callable
 
 ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_PORT = 8765
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from app.desktop_launch import PORT as DEFAULT_PORT
+from app.hf_cache import check_weights, resolve_hf_hub_dir
+
 RECOMMENDED_PYTHON = (3, 12)
 MINIMUM_PYTHON = (3, 11)
 
 # Imported directly or transitively by app/server.py when the app starts.
-REQUIRED_PACKAGES = ("torch", "zao", "numpy", "rdkit", "sklearn", "joblib", "fastapi", "uvicorn", "pydantic", "PIL")
+REQUIRED_PACKAGES = (
+    "torch", "zao", "numpy", "rdkit", "sklearn", "joblib", "fastapi", "uvicorn", "pydantic", "multipart", "PIL",
+)
 # Only needed for specific advanced workflows; absence is a warning, not an error.
-OPTIONAL_PACKAGES = ("scipy", "optuna", "lightgbm", "multipart", "selfies")
+OPTIONAL_PACKAGES = ("scipy", "optuna", "lightgbm", "selfies")
 
 RUNTIME_DIRS = ("outputs", "models", "jobs", "logs")
-STATIC_ASSETS = ("index.html", "app.js", "styles.css")
+STATIC_ASSETS = ("index.html", "app.js", "styles.css", "glass.css", "i18n.js", "theme.js", "theory.js", "theory_en.js")
 
 
 def find_package(name: str, finder: Callable[[str], Any] | None = None) -> bool:
@@ -63,33 +69,6 @@ def check_paths(root: Path, names: tuple[str, ...] | list[str]) -> dict[str, str
         else:
             result[name] = "missing"
     return result
-
-
-def resolve_hf_hub_dir(
-    home: Path | None = None,
-    env: Mapping[str, str] | None = None,
-) -> Path:
-    """Resolve the Hugging Face model hub folder, honoring ``HF_HUB_CACHE`` / ``HF_HOME``."""
-    if home is not None and env is None:
-        return home / ".cache" / "huggingface" / "hub" / "models--syntheticgestalt--zao"
-    env_map = os.environ if env is None else env
-    hub_env = env_map.get("HF_HUB_CACHE", "").strip()
-    if hub_env:
-        hub_root = Path(hub_env).expanduser()
-    else:
-        home_env = env_map.get("HF_HOME", "").strip()
-        if home_env:
-            hub_root = Path(home_env).expanduser() / "hub"
-        else:
-            hub_root = (home if home is not None else Path.home()) / ".cache" / "huggingface" / "hub"
-    return hub_root / "models--syntheticgestalt--zao"
-
-
-def check_weights(hub_dir: Path) -> bool:
-    """Mirror app.server.check_hf_weights_cached() without importing torch."""
-    if not hub_dir.is_dir():
-        return False
-    return any(hub_dir.rglob("model.safetensors"))
 
 
 def check_port(port: int, host: str = "127.0.0.1", probe: Callable[[str, int], str] | None = None) -> str:
@@ -126,7 +105,6 @@ def build_report(
 ) -> dict[str, Any]:
     """Collect all diagnostics. All external world access is injectable."""
     hub_dir = resolve_hf_hub_dir(home=home, env=env)
-    home = home if home is not None else Path.home()
     static_dir = root / "app" / "static"
     system, machine = platform.system(), platform.machine()
 
@@ -135,6 +113,7 @@ def build_report(
     missing_required = [name for name, ok in required.items() if not ok]
     assets = {name: (static_dir / name).is_file() for name in STATIC_ASSETS}
     dirs = check_paths(root, RUNTIME_DIRS)
+    blocked_dirs = [name for name, state in dirs.items() if state == "file"]
     weights_cached = check_weights(hub_dir)
     port_state = check_port(port, probe=port_probe)
     py = sys.version_info[:2]
@@ -143,21 +122,25 @@ def build_report(
     if missing_required:
         hints.append(
             "Missing required packages: " + ", ".join(missing_required)
-            + " -> see README 'Quick Installation'; torch and zao are installed per platform."
+            + " -> follow the installation guide in the README for this platform."
         )
     if not weights_cached:
         hints.append("ZAO weights not cached -> accept SG-TVAR-1.0 on Hugging Face and run `hf auth login`.")
     if not all(assets.values()):
-        hints.append("Some app/static assets are missing -> launch from the repository root; do not copy index.html alone.")
+        hints.append("Some app/static assets are missing -> restore the full repository checkout.")
+    if blocked_dirs:
+        hints.append("Files are blocking runtime directory creation: " + ", ".join(blocked_dirs))
     if port_state == "in_use":
-        hints.append(f"Port {port} is in use -> call POST /api/shutdown or stop the process holding it.")
-    if py != RECOMMENDED_PYTHON:
+        hints.append(f"Port {port} is in use -> identify the running service before stopping it or choose another port.")
+    if py < MINIMUM_PYTHON:
+        hints.append(f"Python {py[0]}.{py[1]} detected; use Python {MINIMUM_PYTHON[0]}.{MINIMUM_PYTHON[1]} or later.")
+    elif py != RECOMMENDED_PYTHON:
         hints.append(f"Python {py[0]}.{py[1]} detected; Python 3.12 is the recommended baseline.")
     if system == "Darwin" and machine in ("arm64", "aarch64"):
         hints.append("Apple Silicon: keep rdkit==2026.9.1 (newer arm64 wheels break Murcko scaffolds).")
 
     status = "ok"
-    if missing_required or not all(assets.values()):
+    if py < MINIMUM_PYTHON or missing_required or not all(assets.values()) or blocked_dirs:
         status = "incomplete"
     elif hints or any(state == "missing" for state in dirs.values()):
         status = "warning"
@@ -170,9 +153,6 @@ def build_report(
         "models_ready": False,
     }
     try:
-        root_str = str(root)
-        if root_str not in sys.path:
-            sys.path.insert(0, root_str)
         from app.egmof_bridge import detect_egmof_environment
 
         det = detect_egmof_environment(root, probe_binary=False)
@@ -226,7 +206,7 @@ def print_human(report: dict[str, Any]) -> None:
         print(f"    {mark(ok)} {name}")
     print(f"  {mark(report['weights']['cached'])} HF weights cached at {report['weights']['cache_dir']}")
     for name, state in report["runtime_dirs"].items():
-        print(f"    {mark(state != 'missing')} runtime dir {name}/ ({state})")
+        print(f"    {mark(state == 'dir')} runtime dir {name}/ ({state})")
     for name, ok in report["static_assets"]["files"].items():
         print(f"    {mark(ok)} static asset {name}")
     eg = report.get("egmof") or {}
@@ -244,10 +224,12 @@ def print_human(report: dict[str, Any]) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--json", action="store_true", help="Print a machine-readable JSON report")
-    parser.add_argument("--strict", action="store_true", help="Exit 1 if required packages or static assets are missing")
+    parser.add_argument("--strict", action="store_true", help="Exit 1 if the runtime status is incomplete")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"Backend port to probe (default {DEFAULT_PORT})")
     parser.add_argument("--root", type=Path, default=ROOT, help="Repository root (useful for tests)")
     args = parser.parse_args()
+    if not 1 <= args.port <= 65535:
+        parser.error("--port must be between 1 and 65535")
 
     report = build_report(root=args.root, port=args.port)
     if args.json:
@@ -255,7 +237,7 @@ def main() -> int:
     else:
         print_human(report)
 
-    if args.strict and (report["packages"]["missing_required"] or not all(report["static_assets"]["files"].values())):
+    if args.strict and report["status"] == "incomplete":
         return 1
     return 0
 

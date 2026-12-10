@@ -296,6 +296,30 @@ class ServerLimitsTests(unittest.TestCase):
         self.assertEqual(resp_mof.status_code, 200)
         self.assertEqual(resp_mof.json()["row_count"], 1)
 
+    def test_csv_import_preserves_quoted_cells_and_smi_titles(self):
+        csv_bytes = '\ufeff name , smiles \r\n"Sample, A",C\r\n"Line\r\nBreak",CC\r\n'.encode("utf-8")
+        result = self.client.post(
+            "/api/parse-csv", files={"file": ("quoted.csv", csv_bytes, "text/csv")}
+        )
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.json()["rows"], [
+            {"name": "Sample, A", "smiles": "C"},
+            {"name": "Line\r\nBreak", "smiles": "CC"},
+        ])
+        result = self.client.post(
+            "/api/parse-csv", files={"file": ("names.smi", b"C  Sample with spaces\n", "text/plain")}
+        )
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.json()["rows"], [{"name": "Sample with spaces", "smiles": "C"}])
+
+    def test_csv_import_reports_ambiguous_or_malformed_input(self):
+        for source in (b"name,name\nA,C\n", b"name,\nA,C\n", b"name,smiles\nA,C,extra\n", b'name,smiles\n"A,C\n'):
+            with self.subTest(source=source):
+                response = self.client.post(
+                    "/api/parse-csv", files={"file": ("bad.csv", source, "text/csv")}
+                )
+                self.assertEqual(response.status_code, 400)
+
     # -- Requirement 2: schema list caps ------------------------------------
 
     def test_oversized_request_lists_return_422(self):
@@ -436,6 +460,55 @@ class ServerLimitsTests(unittest.TestCase):
         finally:
             tiny_lock.drop(t1)
             tiny_lock.drop(t2)
+
+    def test_queue_capacity_and_snapshot_include_background_jobs(self):
+        from app.jobqueue import FifoJobLock
+        from fastapi import HTTPException
+
+        srv = self.server
+        with mock.patch.object(srv, "_job_lock", FifoJobLock(max_queue_size=2)):
+            background_id, _, _ = srv._register_cancellable_job("cluster", queue=False)
+            fifo_id, _, _ = srv._register_cancellable_job("encode")
+            snapshot = srv.get_queue()
+            self.assertEqual((snapshot["total"], snapshot["active_total"], snapshot["capacity"]), (1, 2, 2))
+            self.assertEqual([item["job_id"] for item in snapshot["queued"]], [fifo_id])
+            self.assertEqual([item["job_id"] for item in snapshot["background"]], [background_id])
+            self.assertTrue(snapshot["background"][0]["cancellable"])
+            self.assertIsNone(snapshot["background"][0]["queue_position"])
+            with self.assertRaises(HTTPException) as full:
+                srv._register_cancellable_job("predict")
+            self.assertEqual(full.exception.status_code, 429)
+            srv.cancel_job(background_id)
+            self.assertEqual(srv.get_queue()["active_total"], 1)
+            second_id, _, _ = srv._register_cancellable_job("predict")
+            srv.cancel_job(second_id)
+            srv.cancel_job(fifo_id)
+            self.assertEqual(srv.get_queue()["active_total"], 0)
+
+    def test_worker_start_failure_reclaims_queue_capacity(self):
+        from app.jobqueue import FifoJobLock
+        from fastapi import HTTPException
+
+        srv = self.server
+        with mock.patch.object(srv, "_job_lock", FifoJobLock(max_queue_size=1)):
+            with mock.patch.object(threading.Thread, "start", side_effect=RuntimeError("thread unavailable")):
+                with self.assertRaises(HTTPException) as failure:
+                    srv.start_encode(srv.EncodeRequest(smiles=["C"]))
+                self.assertEqual(failure.exception.status_code, 503)
+            self.assertEqual(srv.get_queue()["total"], 0)
+            self.assertEqual(srv.get_queue()["active_total"], 0)
+            self.assertFalse(srv._cancel_events)
+
+    def test_open_folder_reports_native_launcher_failure(self):
+        from fastapi import HTTPException
+
+        srv = self.server
+        with mock.patch.object(srv, "IS_WINDOWS", False):
+            with mock.patch.object(srv.subprocess, "run", side_effect=FileNotFoundError):
+                with self.assertRaises(HTTPException) as failure:
+                    srv.open_folder(srv.OpenFolderRequest())
+        self.assertEqual(failure.exception.status_code, 503)
+        self.assertIn(str(srv.OUTPUTS_DIR), failure.exception.detail)
 
     # -- Requirements 4 & 5: bounded _jobs retention & _cancel_events cleanup
 

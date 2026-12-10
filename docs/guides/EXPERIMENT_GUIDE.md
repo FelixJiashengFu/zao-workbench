@@ -51,15 +51,9 @@ flowchart TD
 
 ### 1.3 双引擎与硬件配置选择
 
-工作台支持一键切换 **Windows 原生引擎** 与 **WSL2 `nvMolKit` 全 GPU 引擎**：
+本机引擎用 RDKit 在 CPU 上生成构象，推理设备自动选择 CUDA、Apple MPS 或 CPU。Windows 上也可配置 WSL2 Ubuntu 与 `nvMolKit`，将构象生成交给 GPU。[平台安装说明](../../README.md#安装与平台)
 
-| 硬件条件 | 推荐引擎与路线 | 安全默认参数 |
-| :--- | :--- | :--- |
-| **RTX 2080 8GB（Turing, CC 7.5）+ 16GB 内存** | 小批量（`< 500` 分子）用 **Windows 原生**（RDKit CPU 构象 + CUDA 推理）；千级以上切换 **WSL2 全 GPU** | `batch_size=16`, `chunk_size=200` (WSL2) / `500` (Win), `n_jobs=4`（强制 FP32） |
-| **RTX 3090 / 4090 / A100 / H100（CC ≥ 8.0, 24GB+）** | **WSL2 / Linux 原生 `zao[gpu]`** | 自动开启原生 `bfloat16` 加速，可放宽至 `batch_size=128~256`, `chunk_size=2000~10000` |
-
-> [!TIP]
-> 在桌面工作台顶栏切换至 **WSL2 全 GPU** 时，系统会自动卸载 Windows 侧驻留的模型并清理 CUDA 显存，避免双进程抢占 8GB 显存。实验结束若暂时不用，可点击顶栏 **`释放显存`**。
+先保留默认构象数 `10`，用少量数据观察实际耗时和显存再调整。工作台编码 API 接受 `batch_size` 1–128 和 `chunk_size` 10–5000。显存不足时先缩小批量，按需降低构象数或使用 CPU。启动需要显存的 WSL2 或 EGMOF 任务时，后端会释放本机编码模型缓存。
 
 ---
 
@@ -126,19 +120,17 @@ Recommended max CV folds (generic scaffold): 5
    - 或点击 **`导入 .csv / .smi 文件`**，选择仓库自带的 `examples/data/demo_library.smi`。
 3. **实时结构校验预览**：下方的「分子结构实时校验预览」会自动渲染前 36 个分子的 RDKit 2D 结构，并标注分子量、含氢原子数与 `可编码` / 失败原因徽章。
 
-![分子编码与结构预览](../screenshots/01-encode-preview.png)
+![分子编码与结构预览](../screenshots/01-preview-zh.png)
 
 4. **选择引擎与参数**：
    - 50 个以内分子直接用默认的 **`Windows 原生`** 即可；若超过几百个分子且已配置 WSL2，点击顶栏切换至 **`WSL2 全 GPU`**（`chunk_size` 会自动切换为安全值 `200`）。
    - 保持 `num_conformers=10`（官方默认 10 构象）、`batch_size=16`、`n_jobs=4`。
    - 填写「输出文件前缀」（例如 `kinase_demo`），点击 **`开始编码`**。
 5. **解读结果与导出**：
-   - **指标条**：查看 `有效分子`、`总耗时`、`峰值显存`（8GB 显卡通常约 3.7 GB）与 `构象后端`。
+   - **指标条**：查看 `有效分子`、`总耗时`、`峰值显存`与 `构象后端`。
    - **余弦相似度热力图**：悬停任意格子可读取两分子的 4D 余弦相似度 `cos`（越接近 `1.0` 表示 4D 构象空间表征越相似）。
    - **2D PCA 化学空间投影**：观察第一/二主成分解释方差比，悬停散点查看分子名称与 L2 范数。
    - **下载数据**：点击 **`下载 .npy`**（推荐用于 Python 下游分析，保持 float32 精度）或 **`下载 .csv`**（含 `name`, `smiles`, `zao0 ~ zao2047`）。
-
-![WSL2 GPU 编码结果与 PCA 可视化](../screenshots/02-encode-results.png)
 
 ---
 
@@ -151,7 +143,7 @@ Recommended max CV folds (generic scaffold): 5
 1. 切换到左侧 **`性质预测建模`** 标签页。
 2. **载入训练集**：
    - 新手点击左侧卡片右上角 **`载入 ESOL 水溶性示例 (24 分子)`**（即 `examples/data/esol_demo_24.csv`）；
-   - 或点击 **`导入训练 CSV`** 上传你自己的数据集（如 `examples/data/cns_bbb_demo_30.csv`），在列映射栏分别指定 `SMILES 列` 和 `目标标签列 (y)` 后点击 **`确认列`**。
+   - 或点击 **`导入训练 CSV`** 上传你自己的数据集（如 `examples/data/cns_bbb_demo_30.csv`），在列映射栏分别指定 `SMILES 列` 和 `目标标签列 (y)` ，数据预检会随列选择更新。
 3. **理解并设置训练参数**：
    - **`模型保存名称`**：例如 `esol_solubility_model`（保存为 `models/<名称>.joblib`）。
    - **`任务类型`**：连续数值选 `回归 (ZAORegressor)`；离散标签选 `分类 (ZAOClassifier)`。
@@ -162,7 +154,9 @@ Recommended max CV folds (generic scaffold): 5
    - **`启用 Mordred 1,613 维描述符`**：默认关闭。Mordred 计算较慢且占用内存，建议仅在需要全量 2D 描述符做高阶实验时勾选。
 4. 点击 **`开始训练模型`**，在日志框观察进度。
 
-![性质预测建模与新分子预测](../screenshots/03-train-predict.png)
+下图是用内置 ESOL 数据在 Linux CPU 完成的经典描述符基线。该次运行关闭 ZAO 表征与特征块搜索，使用 5 次试验、3 折和 1 个并行任务。
+
+![CPU 实测的 ESOL 经典描述符训练界面](../screenshots/06-training-zh.png)
 
 > [!IMPORTANT]
 > **科学解读红线：看 CV 分数，不要只看 Parity Plot！**
@@ -191,13 +185,13 @@ Recommended max CV folds (generic scaffold): 5
    - 如果 **`最大骨架簇占比 > 25%`**，说明数据集中某个先导系列过度集中，做骨架 K 折时各折样本数可能极度不均。
    - 点击 **`导出划分 CSV`**，即可将 `name, smiles, scaffold, split` 保存到 `outputs/`，用于锁定跨实验的划分方案。
 
-![分子骨架划分工具](../screenshots/04-scaffold-split.png)
+![分子骨架划分工具](../screenshots/02-scaffold-zh.png)
 
 ---
 
 ## 6. 实验 4（论文级 · CLI）：未见骨架测试集评估与 ZAO 消融对比
 
-桌面工作台 v1 为保证界面简洁，未暴露时间预算 `timeout`、不平衡分类指标 `scoring`、特征磁盘缓存 `cache_dir` 以及独立未见骨架 Holdout 评估。仓库提供的 [`examples/rigorous_benchmark_ablation.py`](../../examples/rigorous_benchmark_ablation.py) 补齐了全部论文级实验能力。
+界面提供评估指标 `scoring` 和骨架交叉验证。[`examples/rigorous_benchmark_ablation.py`](../../examples/rigorous_benchmark_ablation.py) 可设置训练时间预算、特征缓存和单独的未见骨架 Holdout。
 
 ### 6.1 实验 4A：连续性质回归与 `ZAO vs 经典描述符` 消融
 
@@ -419,12 +413,12 @@ model.fit(train_smiles, train_y)
 | 参数名 | GUI 位置 | CLI 对应参数 | 默认值 | 调优与安全建议 |
 | :--- | :--- | :--- | :--- | :--- |
 | `num_conformers` | Tab 1 | `--num-conformers` | `10` | 官方预训练标准为 `10`；增大至 `20~50` 会线性增加耗时与显存，通常保持 `10` 即可 |
-| `batch_size` | Tab 1 / 2 | `--batch-size` | `16` | **8GB 显卡安全上限建议 `16`**；24GB+ 显存（CC ≥ 8.0）可调至 `128~256` |
-| `chunk_size` | Tab 1 | `--chunk-size` | `200` / `500` | WSL2 GPU 构象建议 `200`；Windows CPU 构象建议 `500`；控制内存与显存峰值 |
+| `batch_size` | Tab 1 / 2 | `--batch-size` | `16` | 显存不足时先降低，工作台 API 可设为 1–128 |
+| `chunk_size` | Tab 1 | `--chunk-size` | `200`（API） | 随引擎与任务调整，工作台 API 可设为 10–5000 |
 | `n_jobs` | Tab 1 / 2 | `--n-jobs` | `4` | **16GB 主机内存建议 `4`**；过高会导致多进程复制 RDKit/Mordred 内存溢出 |
 | `n_trials` | Tab 2 | `--n-trials` | `10` / `50` | 快速联调用 `5~10`；正式论文/项目调参建议 `50~100`（配合 `--timeout`） |
 | `cv` | Tab 2 / 3 | `--cv` | `5` | 必须 `≤` 训练集独特骨架数 |
-| `scoring` | *(仅 CLI)* | `--scoring` | `None` | 不平衡分类必设 `roc_auc` 或 `average_precision` |
+| `scoring` | 性质预测建模 | `--scoring` | 自动 | 选择与任务和数据分布匹配的指标 |
 | `cache_dir` | *(仅 CLI)* | `--cache-dir` | `None` | 消融/重复调参必设（如 `.zao_cache`），避免重复生成构象与特征 |
 
 ### 9.2 常见故障排查（10 条高频问题）

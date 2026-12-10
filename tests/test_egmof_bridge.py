@@ -419,6 +419,26 @@ class ConfigAndDiscoveryTests(unittest.TestCase):
                 self.assertFalse(env["models_ready"])
                 self.assertIn("prop2desc_unet.onnx", env["missing_model_files"])
 
+    @unittest.skipIf(os.name == "nt", "POSIX virtual environments use symlinked interpreters")
+    def test_detect_preserves_symlinked_venv_python(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            repo = workspace / "EGMOF"
+            builder = repo / eb.EGMOF_BUILDER_RELPATH
+            builder.parent.mkdir(parents=True)
+            builder.touch()
+            target = workspace / "python3.12"
+            target.touch(mode=0o755)
+            python = repo / ".venv" / "bin" / "python"
+            python.parent.mkdir(parents=True)
+            python.symlink_to(target)
+            config = {"egmof_repo_dir": str(repo), "egmof_python_bin": str(python)}
+
+            self.assertEqual(eb.validate_egmof_config(config), {})
+            detected = eb.detect_egmof_environment(workspace, config=config, probe_binary=False)
+            self.assertTrue(detected["cif_builder_ready"])
+            self.assertEqual(detected["egmof_python_bin"], str(python))
+
 
 class ChemistryRequirementTests(unittest.TestCase):
     def test_chemistry_stack_present_when_required(self):

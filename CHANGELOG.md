@@ -8,6 +8,21 @@
 
 ## [Unreleased]
 
+## [0.7.0] — 2026-12-10
+
+### Added
+
+- 新增中英双语操作指南，覆盖无需预训练权重的结构校验、骨架划分、描述符建模、文件导出与历史复跑。中英文 README 更新为本机 Chromium 实测截图。
+- CI 新增 Linux CPU 完整运行环境，验证 FastAPI、RDKit、文件上传与应用路由。任务面板可查看独立后台任务及其进度。
+
+### Fixed
+
+- FIFO 队列与后台任务统一执行活动任务上限。线程启动失败会释放名额，同秒发起的搜索、聚类和骨架划分使用各自的导出路径。
+- 历史记录写入使用独立临时文件，避免并发写入冲突。检索复跑定位原记录中的库内行，预测复跑会检查模型是否仍可用。
+- 处理 CSV 和 SMI 导入中的格式错误与带空格标题。修复检索筛选期间的旧选项、界面草稿保存和部分键盘交互。
+- 桌面启动器根据本机健康端点确认后端就绪，环境体检与工作台使用相同的权重缓存解析规则。EGMOF CIF 组装可保留虚拟环境 Python 入口。
+- 顶栏显示工作台版本，系统明细继续显示上游 `zao` 软件包版本。3D 架构图修复触摸拖动和指针取消，并支持系统减弱动态效果偏好。
+
 ## [0.6.0] — 2026-12-09
 
 ### Added
@@ -143,7 +158,8 @@
 
 > `v0.3.0` 是本仓库首个发布的 [GitHub Release](https://github.com/FelixJiashengFu/zao-workbench/releases/tag/v0.3.0)；`0.1.0` / `0.2.0` 只是本日志中的历史里程碑，当时未打 tag，其内容已并入 0.3.0 的发布说明。此后按 `vX.Y.Z` 打 tag。
 
-[Unreleased]: https://github.com/FelixJiashengFu/zao-workbench/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/FelixJiashengFu/zao-workbench/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/FelixJiashengFu/zao-workbench/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/FelixJiashengFu/zao-workbench/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/FelixJiashengFu/zao-workbench/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/FelixJiashengFu/zao-workbench/compare/v0.3.0...v0.4.0

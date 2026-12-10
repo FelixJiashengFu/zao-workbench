@@ -51,15 +51,9 @@ flowchart TD
 
 ### 1.3 Dual-Engine & Hardware Selection
 
-The workbench lets you switch between the **Windows Native Engine** and the **WSL2 `nvMolKit` Full-GPU Engine**:
+The local engine uses RDKit for CPU conformer generation and selects CUDA, Apple MPS, or CPU for inference. On Windows, you can also configure WSL2 Ubuntu and `nvMolKit` for GPU conformer generation. [Installation and platforms](../../README.en.md#installation-and-platforms)
 
-| Hardware Profile | Recommended Route | Safe Default Parameters |
-| :--- | :--- | :--- |
-| **RTX 2080 8GB (Turing, CC 7.5) + 16GB RAM** | **Windows Native** for small sets (`< 500` mols); **WSL2 Full-GPU** for ≥1k molecules | `batch_size=16`, `chunk_size=200` (WSL2) / `500` (Win), `n_jobs=4` (FP32) |
-| **RTX 3090 / 4090 / A100 / H100 (CC ≥ 8.0, 24GB+)** | **WSL2 / Linux native `zao[gpu]`** | Automatic `bfloat16`; `batch_size=128–256`, `chunk_size=2000–10000` |
-
-> [!TIP]
-> Switching to **WSL2 Full-GPU** in the top bar automatically unloads any cached Windows GPU model and clears CUDA memory so two processes never compete for 8GB VRAM. Click **`释放显存` (Unload VRAM)** anytime between runs.
+Start with the default `10` conformers and watch the runtime and memory on a small batch. The Workbench encode API accepts `batch_size` from 1 to 128 and `chunk_size` from 10 to 5000. Reduce the batch size first if you hit an out-of-memory error. The backend drops its cached local encoder before starting a WSL2 or EGMOF job that uses the model slot.
 
 ---
 
@@ -126,7 +120,7 @@ Recommended max CV folds (generic scaffold): 5
    - Or click **`导入 .csv / .smi 文件`** and select `examples/data/demo_library.smi`.
 3. **Live Structure & Domain Preview**: The preview grid automatically renders RDKit 2D structures (up to the first 36 molecules) alongside MW, explicit-H atom count, and eligibility badges.
 
-![Molecule Encoding & Structure Preview](../screenshots/01-encode-preview.png)
+![Molecule Encoding & Structure Preview](../screenshots/01-preview-en.png)
 
 4. **Select Engine & Run**:
    - Keep **`Windows 原生`** for small batches (`< 500` molecules), or switch to **`WSL2 全 GPU`** (`chunk_size` auto-adjusts to `200`).
@@ -135,8 +129,6 @@ Recommended max CV folds (generic scaffold): 5
    - Check the telemetry strip (`有效分子`, `总耗时`, `峰值显存`, `构象后端`).
    - Hover over cells in the **Cosine Similarity Heatmap** to inspect pairwise 4D cosine scores, and hover over points in the **2D PCA Plot** to inspect molecular clustering and explained variance.
    - Click **`下载 .npy`** (recommended float32 matrix for Python) or **`下载 .csv`** (`name, smiles, zao0..zao2047`).
-
-![WSL2 GPU Encoding Results & PCA](../screenshots/02-encode-results.png)
 
 ---
 
@@ -149,7 +141,7 @@ Recommended max CV folds (generic scaffold): 5
 1. Open Tab 2 (`性质预测建模`).
 2. **Load Training Data**:
    - Click **`载入 ESOL 水溶性示例 (24 分子)`** on the left card;
-   - Or click **`导入训练 CSV`** (e.g., `examples/data/cns_bbb_demo_30.csv`), map `SMILES 列` and `目标标签列 (y)`, and click **`确认列`**.
+   - Or click **`导入训练 CSV`** (e.g., `examples/data/cns_bbb_demo_30.csv`), map `SMILES 列` and `目标标签列 (y)`, and review the data audit as it updates.
 3. **Configure Parameters**:
    - **`模型保存名称`**: e.g. `esol_solubility_model` (saved as `models/<name>.joblib`).
    - **`任务类型`**: `回归 (ZAORegressor)` for continuous targets or `分类 (ZAOClassifier)` for discrete labels.
@@ -160,7 +152,9 @@ Recommended max CV folds (generic scaffold): 5
    - **`启用 Mordred 1,613 维描述符`**: Unchecked by default to save RAM and runtime on 16GB machines.
 4. Click **`开始训练模型`**.
 
-![Property Modeling & Prediction](../screenshots/03-train-predict.png)
+This screenshot shows a successful Linux CPU run on the bundled ESOL demo using classical descriptors. It used five trials, three folds, and one worker, with ZAO embeddings and feature block search disabled.
+
+![Measured ESOL classical-descriptor training on CPU](../screenshots/06-training-en.png)
 
 > [!IMPORTANT]
 > **Scientific Guardrail — Read CV Scores, Not Just the Parity Plot!**
@@ -187,7 +181,7 @@ Recommended max CV folds (generic scaffold): 5
    - If the largest cluster exceeds **25%**, scaffold CV folds may become unbalanced.
    - Click **`导出划分 CSV`** to save `name, smiles, scaffold, split` under `outputs/`.
 
-![Scaffold Splitting Tool](../screenshots/04-scaffold-split.png)
+![Scaffold Splitting Tool](../screenshots/02-scaffold-en.png)
 
 ---
 
@@ -395,12 +389,12 @@ Load `outputs/demo_lib_zao.npy` via `np.load(...)`, mask valid rows with `~np.is
 | Parameter | GUI Tab | CLI Flag | Default | Recommendation |
 | :--- | :--- | :--- | :--- | :--- |
 | `num_conformers` | Tab 1 | `--num-conformers` | `10` | Official pretrained setting is `10`; keep `10` unless testing conformer sensitivity |
-| `batch_size` | Tab 1 / 2 | `--batch-size` | `16` | **Keep `16` on 8GB VRAM**; `128–256` on 24GB+ CC ≥ 8.0 GPUs |
-| `chunk_size` | Tab 1 | `--chunk-size` | `200` / `500` | `200` for WSL2 GPU conformers; `500` for Windows CPU conformers |
+| `batch_size` | Tab 1 / 2 | `--batch-size` | `16` | Reduce it if memory runs low. The Workbench API accepts 1–128. |
+| `chunk_size` | Tab 1 | `--chunk-size` | `200` (API) | Adjust for the engine and workload. The Workbench API accepts 10–5000. |
 | `n_jobs` | Tab 1 / 2 | `--n-jobs` | `4` | **Keep `4` on 16GB RAM** to avoid RDKit/Mordred memory spikes |
 | `n_trials` | Tab 2 | `--n-trials` | `10` / `50` | `5–10` for smoke tests; `50–100` (with `--timeout`) for final models |
 | `cv` | Tab 2 / 3 | `--cv` | `5` | Must be `≤` unique generic scaffolds in training set |
-| `scoring` | *(CLI only)* | `--scoring` | `None` | Always set `roc_auc` or `average_precision` on imbalanced classification |
+| `scoring` | Train & Predict | `--scoring` | Auto | Choose a metric that fits the task and data distribution. |
 | `cache_dir` | *(CLI only)* | `--cache-dir` | `None` | Always set (e.g. `.zao_cache`) for ablations and repeated tuning |
 
 ### 9.2 Troubleshooting (Top 10 Issues)
