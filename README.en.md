@@ -86,6 +86,8 @@ One encode job running with another waiting behind it: the top-bar capsule shows
 
 ![Job queue and run history](docs/screenshots/12-queue-history.png)
 
+The current development version supports cancelling async jobs, viewing structured progress, and reconnecting after a page reload. Encode, search, cluster, and train results can be passed to downstream panels. History entries with replay data can be loaded back into a panel or rerun. Encode, train, and cluster panels show parameter suggestions, and training CSV preflight provides scaffold and scoring guidance.
+
 ### Day and Night
 
 | Day · paper glass | Night · starfield glass |

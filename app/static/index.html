@@ -30,13 +30,13 @@
         </div>
 
         <div class="engine-switch" role="group" aria-label="计算引擎切换" data-i18n-aria-label="engine.aria">
-          <button type="button" class="engine-btn active" id="eng-btn-windows" data-engine="windows">
+          <button type="button" class="engine-btn active" id="eng-btn-windows" data-engine="windows" aria-pressed="true">
             <span class="dot ok" id="dot-windows" aria-hidden="true"></span>
             <span data-i18n="engine.local">本机引擎</span>
             <span class="engine-state ok" id="state-windows" data-i18n="engine.status_ready">就绪</span>
             <small data-i18n="engine.local_sub">CPU 构象与本机推理</small>
           </button>
-          <button type="button" class="engine-btn" id="eng-btn-wsl2" data-engine="wsl2">
+          <button type="button" class="engine-btn" id="eng-btn-wsl2" data-engine="wsl2" aria-pressed="false">
             <span class="dot warn" id="dot-wsl2" aria-hidden="true"></span>
             <span data-i18n="engine.wsl2">WSL2 全 GPU</span>
             <span class="engine-state warn" id="state-wsl2" data-i18n="engine.status_unavailable">不可用</span>
@@ -56,10 +56,11 @@
           <span class="telemetry-pill" id="pill-ram" title="系统可用内存" data-i18n-title="ram.pill_title">内存可用: 检测中…</span>
         </div>
         <div class="capsule">
-          <button type="button" class="lang-toggle" id="btn-lang-toggle" aria-label="切换中英文" aria-pressed="false" title="切换到英文界面">
+          <button type="button" class="lang-toggle" id="btn-lang-toggle" aria-pressed="false" title="切换到英文界面">
             <span class="lang-opt" data-opt="zh">中</span>
             <span class="lang-sep" aria-hidden="true">/</span>
             <span class="lang-opt" data-opt="en">EN</span>
+            <span class="sr-only" data-i18n="lang.aria">切换中英文</span>
           </button>
           <button type="button" class="theme-toggle" id="btn-theme-toggle" aria-label="切换亮 / 暗主题" data-i18n-aria-label="theme.aria" aria-pressed="false" title="切换到暗色主题">
             <svg class="icon-moon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"></path></svg>
@@ -228,6 +229,23 @@
             <label for="encode-smiles-input" class="field-label" data-i18n-html="encode.smiles_label_html">SMILES 列表（每行一个，支持 <code>名称,SMILES</code> 或 <code>SMILES 名称</code>）</label>
             <textarea id="encode-smiles-input" class="code-textarea" rows="6" placeholder="例如：&#10;Aspirin,CC(=O)Oc1ccccc1C(=O)O&#10;Caffeine,Cn1cnc2c1c(=O)n(C)c(=O)n2C" data-i18n-placeholder="encode.smiles_placeholder"></textarea>
 
+            <div id="encode-rec-card" class="rec-card hidden" role="region" aria-live="polite">
+              <div class="rec-header">
+                <div class="rec-title-wrap">
+                  <svg class="rec-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/>
+                    <path d="M19 16l.9 2.1L22 19l-2.1.9L19 22l-.9-2.1L16 19l2.1-.9L19 16z"/>
+                  </svg>
+                  <span class="rec-title" id="encode-rec-title" data-i18n="rec.title">智能推荐</span>
+                </div>
+                <div class="rec-actions">
+                  <button type="button" class="btn btn-primary btn-sm" id="btn-apply-encode-rec" data-i18n="rec.apply">应用推荐</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btn-dismiss-encode-rec" data-i18n="rec.dismiss">忽略</button>
+                </div>
+              </div>
+              <ul class="rec-bullets" id="encode-rec-bullets"></ul>
+            </div>
+
             <div class="param-grid">
               <div class="param-field">
                 <label for="enc-conformers" data-i18n="encode.param_conformers">构象数 (num_conformers)</label>
@@ -259,7 +277,13 @@
           <div class="card">
             <div class="card-header-row">
               <h3 data-i18n="encode.preview_title">分子结构实时校验预览</h3>
-              <span class="muted-text" id="inspect-summary" role="status" aria-live="polite" data-i18n="encode.inspect_waiting">等待输入 SMILES…</span>
+              <div class="inspect-header-meta">
+                <span class="muted-text" id="inspect-summary" role="status" aria-live="polite" data-i18n="encode.inspect_waiting">等待输入 SMILES…</span>
+                <span class="inline-loading hidden" id="inspect-loading" role="status" aria-live="polite">
+                  <span class="btn-spinner" aria-hidden="true"></span>
+                  <span data-i18n="encode.inspect_loading">校验中… · 正在更新最新输入</span>
+                </span>
+              </div>
             </div>
             <div id="inspect-grid" class="mol-grid">
               <div class="empty-state" data-i18n="encode.inspect_empty">在上方输入 SMILES 或点击「载入示例」，将自动渲染 2D 结构并校验分子量 (100~1000 Da)、原子数 (≤100) 与 MMFF94 力场兼容性。</div>
@@ -293,6 +317,17 @@
               <div class="metric-actions">
                 <a id="dl-enc-npy" class="btn btn-secondary btn-sm" download data-i18n="common.download_npy">下载 .npy</a>
                 <a id="dl-enc-csv" class="btn btn-primary btn-sm" download data-i18n="common.download_csv">下载 .csv</a>
+              </div>
+            </div>
+
+            <div class="bridge-bar" id="encode-bridge-bar">
+              <div class="bridge-bar-left">
+                <span class="bridge-bar-title"><span class="bridge-bar-dot" aria-hidden="true"></span><strong data-i18n="encode.bridge_title">表征库下游探索</strong></span>
+                <span class="muted-text" id="encode-bridge-meta"></span>
+              </div>
+              <div class="toolbar-group">
+                <button type="button" class="btn btn-primary btn-sm" id="btn-encode-to-search" data-i18n="encode.send_search">在相似性检索中打开</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-encode-to-cluster" data-i18n="encode.send_cluster">在聚类与挑选打开</button>
               </div>
             </div>
 
@@ -372,6 +407,23 @@
                 </span>
               </div>
 
+              <div id="train-rec-card" class="rec-card hidden" role="region" aria-live="polite">
+                <div class="rec-header">
+                  <div class="rec-title-wrap">
+                    <svg class="rec-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/>
+                      <path d="M19 16l.9 2.1L22 19l-2.1.9L19 22l-.9-2.1L16 19l2.1-.9L19 16z"/>
+                    </svg>
+                    <span class="rec-title" id="train-rec-title" data-i18n="rec.title">智能推荐</span>
+                  </div>
+                  <div class="rec-actions">
+                    <button type="button" class="btn btn-primary btn-sm" id="btn-apply-train-rec" data-i18n="rec.apply">应用推荐</button>
+                    <button type="button" class="btn btn-secondary btn-sm" id="btn-dismiss-train-rec" data-i18n="rec.dismiss">忽略</button>
+                  </div>
+                </div>
+                <ul class="rec-bullets" id="train-rec-bullets"></ul>
+              </div>
+
               <div class="param-grid param-grid-2">
                 <div class="param-field">
                   <label for="tr-model-name" data-i18n="train.model_name">模型保存名称</label>
@@ -385,6 +437,17 @@
                   <select id="tr-task-type" class="input-select">
                     <option value="regression" data-i18n="train.task_reg">回归 (ZAORegressor)</option>
                     <option value="classification" data-i18n="train.task_clf">分类 (ZAOClassifier)</option>
+                  </select>
+                </div>
+                <div class="param-field span-2">
+                  <label for="tr-scoring" data-i18n="train.scoring">评估指标 (scoring)</label>
+                  <select id="tr-scoring" class="input-select">
+                    <option value="auto" data-i18n="train.scoring_auto">自动默认 (Auto)</option>
+                    <option value="roc_auc" data-i18n="train.scoring_roc_auc">ROC-AUC (roc_auc)</option>
+                    <option value="average_precision" data-i18n="train.scoring_pr_auc">Average Precision · PR-AUC (average_precision)</option>
+                    <option value="f1_macro" data-i18n="train.scoring_f1_macro">F1 Macro (f1_macro)</option>
+                    <option value="r2" data-i18n="train.scoring_r2">R² (r2)</option>
+                    <option value="neg_root_mean_squared_error" data-i18n="train.scoring_rmse">RMSE (neg_root_mean_squared_error)</option>
                   </select>
                 </div>
                 <div class="param-field">
@@ -405,11 +468,12 @@
                 </div>
               </div>
 
-              <div class="checkbox-row">
+              <fieldset class="checkbox-row">
+                <legend class="sr-only" data-i18n="train.features_legend">特征选项</legend>
                 <label class="check-item"><input type="checkbox" id="tr-use-zao" checked /> <span data-i18n="train.use_zao">启用 ZAO 4D 表征</span></label>
                 <label class="check-item"><input type="checkbox" id="tr-search-blocks" checked /> <span data-i18n="train.search_blocks">自动优选特征块</span></label>
                 <label class="check-item"><input type="checkbox" id="tr-use-mordred" /> <span data-i18n="train.use_mordred">启用 Mordred 1,613 维描述符（较慢且吃内存）</span></label>
-              </div>
+              </fieldset>
 
               <div class="action-row">
                 <button type="button" class="btn btn-primary" id="btn-run-train"><span data-i18n="train.run_btn">开始训练模型</span><kbd class="kbd-hint" aria-hidden="true">Ctrl+Enter</kbd></button>
@@ -432,6 +496,15 @@
 
               <div id="train-results" class="hidden" style="margin-top: 14px;">
                 <div class="metrics-strip compact" id="train-metrics-strip"></div>
+                <div class="bridge-bar" id="train-bridge-bar" style="margin-top: 12px;">
+                  <div class="bridge-bar-left">
+                    <span class="bridge-bar-title"><span class="bridge-bar-dot" aria-hidden="true"></span><strong data-i18n="train.bridge_title">模型已就绪</strong></span>
+                    <span class="muted-text" id="train-bridge-meta"></span>
+                  </div>
+                  <div class="toolbar-group">
+                    <button type="button" class="btn btn-primary btn-sm" id="btn-train-to-predict" data-i18n="train.send_predict">使用该模型预测</button>
+                  </div>
+                </div>
                 <div id="train-blocks-wrap" class="blocks-wrap"></div>
                 <div class="card-header-row" style="margin-top: 8px;">
                   <span class="muted-text" id="parity-hover-info" aria-live="polite" aria-atomic="true" data-i18n="train.parity_hover">悬停或聚焦散点查看实测与预测值</span>
@@ -734,6 +807,7 @@
                 </div>
               </div>
               <div id="egmof-cif-progress-wrap" class="hidden" style="margin-bottom: 10px;">
+                <span id="egmof-cif-status-badge" class="badge" role="status" aria-live="polite"></span>
                 <pre id="egmof-cif-log-box" class="log-box"></pre>
               </div>
               <div class="table-wrap" style="max-height: 240px;">
@@ -842,10 +916,10 @@
                 <span class="lib-meta" id="search-library-meta"></span>
               </div>
               <div class="control-stack span-2">
-                <label data-i18n="search.mode_label">查询方式</label>
-                <div class="segmented" role="group" aria-label="查询方式" data-i18n-aria-label="search.mode_aria">
-                  <button type="button" class="active" id="search-mode-lib" data-mode="library" data-i18n="search.mode_lib">库内分子</button>
-                  <button type="button" id="search-mode-new" data-mode="new" data-i18n="search.mode_new">新分子 SMILES</button>
+                <span id="search-mode-label" class="field-label" data-i18n="search.mode_label">查询方式</span>
+                <div class="segmented" role="group" aria-labelledby="search-mode-label">
+                  <button type="button" class="active" id="search-mode-lib" data-mode="library" aria-pressed="true" data-i18n="search.mode_lib">库内分子</button>
+                  <button type="button" id="search-mode-new" data-mode="new" aria-pressed="false" data-i18n="search.mode_new">新分子 SMILES</button>
                 </div>
               </div>
             </div>
@@ -873,14 +947,14 @@
               </div>
               <div class="control-stack">
                 <label for="search-min-score"><span data-i18n="search.min_score_label">最低相似度</span> <span class="range-val" id="search-min-score-val">不限</span></label>
-                <input id="search-min-score" type="range" min="-0.05" max="1" step="0.05" value="-0.05" class="slider" />
+                <input id="search-min-score" type="range" min="-0.05" max="1" step="0.05" value="-0.05" aria-valuetext="不限" class="slider" />
               </div>
             </div>
 
             <div class="control-row" style="margin-top: 16px;">
               <label class="switch-row" for="search-exclude-self" style="flex: 1;">
                 <span class="switch-text"><span data-i18n="search.exclude_self">排除查询分子自身</span><small data-i18n="search.exclude_self_sub">库内查询时，不把自己算作第 1 名</small></span>
-                <input type="checkbox" id="search-exclude-self" checked />
+                <input type="checkbox" id="search-exclude-self" role="switch" checked />
                 <span class="switch" aria-hidden="true"></span>
               </label>
               <button type="button" class="btn btn-primary" id="btn-run-search" data-i18n="search.run_btn">开始检索</button>
@@ -912,6 +986,16 @@
                 </div>
               </div>
               <div class="query-strip" id="search-query-strip"></div>
+              <div class="bridge-bar hidden" id="search-bridge-bar" style="margin-top: 14px; margin-bottom: 0;">
+                <div class="bridge-bar-left">
+                  <span class="bridge-bar-title"><span class="bridge-bar-dot" aria-hidden="true"></span><strong id="search-bridge-meta"></strong></span>
+                </div>
+                <div class="toolbar-group">
+                  <button type="button" class="btn btn-primary btn-sm" id="btn-search-to-predict" data-i18n="handoff.send_predict">送入性质预测</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btn-search-to-encode" data-i18n="handoff.send_encode">送入分子编码</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btn-search-to-scaffold" data-i18n="handoff.send_scaffold">送入骨架划分</button>
+                </div>
+              </div>
               <div class="hit-grid" id="search-hit-grid" style="margin-top: 16px;"></div>
             </div>
           </div>
@@ -928,6 +1012,23 @@
           </div>
 
           <div class="card">
+            <div id="cluster-rec-card" class="rec-card hidden" role="region" aria-live="polite">
+              <div class="rec-header">
+                <div class="rec-title-wrap">
+                  <svg class="rec-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/>
+                    <path d="M19 16l.9 2.1L22 19l-2.1.9L19 22l-.9-2.1L16 19l2.1-.9L19 16z"/>
+                  </svg>
+                  <span class="rec-title" id="cluster-rec-title" data-i18n="rec.title">智能推荐</span>
+                </div>
+                <div class="rec-actions">
+                  <button type="button" class="btn btn-primary btn-sm" id="btn-apply-cluster-rec" data-i18n="rec.apply">应用推荐</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btn-dismiss-cluster-rec" data-i18n="rec.dismiss">忽略</button>
+                </div>
+              </div>
+              <ul class="rec-bullets" id="cluster-rec-bullets"></ul>
+            </div>
+
             <div class="control-grid">
               <div class="control-stack span-2">
                 <label for="cluster-library" data-i18n="search.lib_label">表征库</label>
@@ -980,6 +1081,21 @@
               <div class="metric-box"><span class="metric-label" data-i18n="cluster.metric_spread">挑选集最小距离</span><strong id="res-cl-spread">-</strong></div>
               <div class="metric-actions">
                 <a id="dl-cluster-csv" class="btn btn-primary btn-sm hidden" download data-i18n="cluster.dl_csv">下载分簇 .csv</a>
+              </div>
+            </div>
+
+            <div class="bridge-bar" id="cluster-bridge-bar">
+              <div class="bridge-bar-left">
+                <span class="bridge-bar-title"><span class="bridge-bar-dot" aria-hidden="true"></span><strong id="cluster-bridge-meta"></strong></span>
+                <div class="segmented segmented-sm" role="group" aria-label="下游分子来源" data-i18n-aria-label="cluster.bridge_source_aria">
+                  <button type="button" class="active" id="cluster-bridge-src-picked" data-src="picked" data-i18n="cluster.bridge_src_picked">MaxMin 挑选</button>
+                  <button type="button" id="cluster-bridge-src-reps" data-src="reps" data-i18n="cluster.bridge_src_reps">簇代表分子</button>
+                </div>
+              </div>
+              <div class="toolbar-group">
+                <button type="button" class="btn btn-primary btn-sm" id="btn-cluster-to-predict" data-i18n="handoff.send_predict">送入性质预测</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-cluster-to-encode" data-i18n="handoff.send_encode">送入分子编码</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-cluster-to-scaffold" data-i18n="handoff.send_scaffold">送入骨架划分</button>
               </div>
             </div>
 

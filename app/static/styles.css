@@ -483,6 +483,56 @@ code {
   cursor: not-allowed;
 }
 
+@keyframes zao-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.btn-spinner {
+  display: inline-block;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  animation: zao-spin 0.75s linear infinite;
+  flex-shrink: 0;
+}
+
+.btn.is-busy,
+.file-label.is-busy {
+  opacity: 0.72;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+.inspect-header-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.inline-loading {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--accent);
+}
+
+.mol-grid {
+  transition: opacity 0.2s ease;
+}
+
+.mol-grid.is-loading {
+  opacity: 0.58;
+  pointer-events: none;
+}
+
 .btn-sm {
   padding: 5px 10px;
   font-size: var(--text-sm);
@@ -644,6 +694,13 @@ code {
   flex-wrap: wrap;
   gap: 14px;
   margin-top: 12px;
+}
+
+fieldset.checkbox-row {
+  border: 0;
+  margin: 12px 0 0;
+  padding: 0;
+  min-inline-size: 0;
 }
 
 .check-item {
@@ -1916,6 +1973,89 @@ math {
 
 .ref-list li {
   margin-bottom: 4px;
+}
+
+/* Inline Smart Recommendations Card */
+.param-field.span-2 {
+  grid-column: 1 / -1;
+}
+
+.rec-card {
+  margin: 12px 0;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-default);
+  border-left: 3px solid var(--warn);
+}
+
+.rec-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.rec-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.rec-icon {
+  color: var(--warn);
+  flex-shrink: 0;
+}
+
+.rec-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.rec-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.rec-bullets {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.rec-bullet {
+  position: relative;
+  padding-left: 14px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.rec-bullet::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 7px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--warn);
+}
+
+.rec-bullet.rec-bullet-warn {
+  color: var(--text-primary);
+}
+
+.rec-bullet.rec-bullet-warn::before {
+  background: var(--danger);
 }
 
 @media (max-width: 1080px) {

@@ -12,6 +12,7 @@ import math
 import os
 import platform
 import re
+import shutil
 import subprocess
 import threading
 import time
@@ -38,6 +39,12 @@ from zao.preprocess.standardize import standardize_smiles
 
 from . import history as job_history
 from . import similarity as sim
+from .advisor import (
+    audit_dataset,
+    build_hardware_profile,
+    infer_csv_target_profiles,
+    infer_target_profile,
+)
 from .csv_safety import sanitize_csv_row
 from .egmof_bridge import (
     CAPPING_MODES,
@@ -47,6 +54,7 @@ from .egmof_bridge import (
     build_egmof_rs_command,
     detect_egmof_environment,
     extract_organic_linkers,
+    kill_process_tree,
     parse_egmof_csv,
     parse_egmof_stdout_metrics,
     run_isolated_cif_build,
@@ -286,7 +294,65 @@ def get_ram_info() -> dict[str, float]:
         return {"total_gb": 0.0, "avail_gb": 0.0, "used_percent": 0.0}
 
 
-def get_gpu_info() -> dict[str, Any]:
+class _TTLCache:
+    """Thread-safe in-memory TTL cache for expensive system probes."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._entries: dict[Any, tuple[float, Any]] = {}
+
+    def get_or_set(self, key: Any, ttl_sec: float, loader, *, force: bool = False):
+        now = time.monotonic()
+        if not force:
+            with self._lock:
+                entry = self._entries.get(key)
+                if entry is not None and (now - entry[0]) < ttl_sec:
+                    return entry[1]
+        value = loader()
+        with self._lock:
+            self._entries[key] = (time.monotonic(), value)
+        return value
+
+    def invalidate(self, key: Any = None) -> None:
+        with self._lock:
+            if key is None:
+                self._entries.clear()
+            else:
+                self._entries.pop(key, None)
+
+    def invalidate_prefix(self, prefix: str) -> None:
+        with self._lock:
+            to_drop = [k for k in self._entries if isinstance(k, tuple) and k and k[0] == prefix]
+            for k in to_drop:
+                self._entries.pop(k, None)
+
+
+GPU_INFO_TTL_SEC = 5.0
+HF_WEIGHTS_TTL_SEC = 60.0
+EGMOF_ENV_TTL_SEC = 30.0
+
+_system_probe_cache = _TTLCache()
+_recent_files_cache_lock = threading.Lock()
+_recent_files_cache: dict[tuple[Path, int], tuple[tuple[Any, ...], list[dict[str, Any]]]] = {}
+_saved_models_cache_lock = threading.Lock()
+_saved_models_cache: dict[Path, tuple[tuple[Any, ...], list[dict[str, Any]]]] = {}
+_model_meta_cache: dict[Path, tuple[int, int, dict[str, Any]]] = {}
+
+
+def invalidate_egmof_environment_cache() -> None:
+    _system_probe_cache.invalidate_prefix("egmof_env")
+
+
+def invalidate_system_caches() -> None:
+    _system_probe_cache.invalidate(("gpu_info",))
+    _system_probe_cache.invalidate_prefix("hf_weights")
+    with _recent_files_cache_lock:
+        _recent_files_cache.clear()
+    with _saved_models_cache_lock:
+        _saved_models_cache.clear()
+
+
+def _probe_gpu_info() -> dict[str, Any]:
     creationflags = subprocess.CREATE_NO_WINDOW if IS_WINDOWS else 0
     try:
         out = subprocess.check_output(
@@ -316,6 +382,11 @@ def get_gpu_info() -> dict[str, Any]:
         if IS_MACOS and torch.backends.mps.is_available():
             return {"available": False, "apple_mps": True}
         return {"available": False}
+
+
+def get_gpu_info(force: bool = False) -> dict[str, Any]:
+    res = _system_probe_cache.get_or_set(("gpu_info",), GPU_INFO_TTL_SEC, _probe_gpu_info, force=force)
+    return dict(res)
 
 
 def check_wsl_status(force: bool = False) -> dict[str, Any]:
@@ -355,7 +426,7 @@ def check_wsl_status(force: bool = False) -> dict[str, Any]:
     return _wsl_status_cache
 
 
-def check_hf_weights_cached() -> bool:
+def check_hf_weights_cached(force: bool = False) -> bool:
     hub_env = os.environ.get("HF_HUB_CACHE", "").strip()
     home_env = os.environ.get("HF_HOME", "").strip()
     if hub_env:
@@ -365,9 +436,38 @@ def check_hf_weights_cached() -> bool:
     else:
         hub_root = Path.home() / ".cache" / "huggingface" / "hub"
     hub_dir = hub_root / "models--syntheticgestalt--zao"
-    if not hub_dir.exists():
-        return False
-    return any(p.name == "model.safetensors" for p in hub_dir.rglob("model.safetensors"))
+
+    def _probe() -> bool:
+        if not hub_dir.exists():
+            return False
+        return any(p.name == "model.safetensors" for p in hub_dir.rglob("model.safetensors"))
+
+    return bool(
+        _system_probe_cache.get_or_set(
+            ("hf_weights", str(hub_dir)),
+            HF_WEIGHTS_TTL_SEC,
+            _probe,
+            force=force,
+        )
+    )
+
+
+def get_egmof_environment(probe_binary: bool = False, force: bool = False) -> dict[str, Any]:
+    ws_resolved = WORKSPACE_DIR.resolve()
+    cfg_path = ws_resolved / "egmof_config.json"
+    try:
+        cfg_st = cfg_path.stat()
+        cfg_sig: tuple[int, int] | None = (cfg_st.st_mtime_ns, cfg_st.st_size)
+    except OSError:
+        cfg_sig = None
+    key = ("egmof_env", str(ws_resolved), bool(probe_binary), cfg_sig)
+    res = _system_probe_cache.get_or_set(
+        key,
+        EGMOF_ENV_TTL_SEC,
+        lambda: detect_egmof_environment(WORKSPACE_DIR, probe_binary=probe_binary),
+        force=force,
+    )
+    return dict(res)
 
 
 def unload_windows_model() -> bool:
@@ -511,54 +611,122 @@ def compute_cosine_matrix(valid_emb: np.ndarray) -> list[list[float]]:
 
 
 def list_recent_files(folder: Path, limit: int = 25) -> list[dict[str, Any]]:
-    entries: list[tuple[float, str, os.stat_result]] = []
-    with os.scandir(folder) as it:
-        for entry in it:
-            name = entry.name
-            if name.startswith("._") or name.endswith(".meta.json") or name.endswith(".sig"):
-                continue
-            try:
-                if not entry.is_file():
+    resolved = folder.resolve()
+    try:
+        dir_mtime_ns = folder.stat().st_mtime_ns
+    except OSError:
+        return []
+    entries: list[tuple[str, os.stat_result]] = []
+    try:
+        with os.scandir(folder) as it:
+            for entry in it:
+                name = entry.name
+                if name.startswith("._") or name.endswith(".meta.json") or name.endswith(".sig"):
                     continue
-                st = entry.stat()
-            except OSError:
-                continue
-            entries.append((st.st_mtime, name, st))
-    entries.sort(key=lambda item: item[0], reverse=True)
-    return [
+                try:
+                    if not entry.is_file():
+                        continue
+                    st = entry.stat()
+                except OSError:
+                    continue
+                entries.append((name, st))
+    except OSError:
+        return []
+
+    entries.sort(key=lambda item: item[1].st_mtime_ns, reverse=True)
+    top = entries[:limit]
+    sig = (dir_mtime_ns, tuple((name, st.st_mtime_ns, st.st_size) for name, st in top))
+    cache_key = (resolved, limit)
+    with _recent_files_cache_lock:
+        cached = _recent_files_cache.get(cache_key)
+        if cached is not None and cached[0] == sig:
+            return [dict(item) for item in cached[1]]
+
+    items = [
         {
             "name": name,
             "size_kb": round(st.st_size / 1024, 1),
             "mtime": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(st.st_mtime)),
         }
-        for _, name, st in entries[:limit]
+        for name, st in top
     ]
+    with _recent_files_cache_lock:
+        _recent_files_cache[cache_key] = (sig, [dict(item) for item in items])
+    return items
+
+
+def _read_model_meta_cached(meta_path: Path, meta_st: os.stat_result | None) -> dict[str, Any]:
+    if meta_st is None:
+        return {}
+    key = meta_path.resolve()
+    with _saved_models_cache_lock:
+        cached = _model_meta_cache.get(key)
+        if cached is not None and cached[0] == meta_st.st_mtime_ns and cached[1] == meta_st.st_size:
+            return cached[2]
+    try:
+        parsed = json.loads(meta_path.read_text(encoding="utf-8"))
+        meta = parsed if isinstance(parsed, dict) else {}
+    except Exception:
+        meta = {}
+    with _saved_models_cache_lock:
+        if len(_model_meta_cache) >= 512:
+            _model_meta_cache.clear()
+        _model_meta_cache[key] = (meta_st.st_mtime_ns, meta_st.st_size, meta)
+    return meta
 
 
 def list_saved_models() -> list[dict[str, Any]]:
-    entries: list[tuple[float, Path, os.stat_result]] = []
-    with os.scandir(MODELS_DIR) as it:
-        for entry in it:
-            name = entry.name
-            if name.startswith("._") or not name.endswith(".joblib"):
-                continue
-            try:
-                if not entry.is_file():
+    resolved_dir = MODELS_DIR.resolve()
+    try:
+        dir_mtime_ns = MODELS_DIR.stat().st_mtime_ns
+    except OSError:
+        return []
+
+    raw_entries: list[tuple[Path, os.stat_result, Path, os.stat_result | None]] = []
+    try:
+        with os.scandir(MODELS_DIR) as it:
+            for entry in it:
+                name = entry.name
+                if name.startswith("._") or not name.endswith(".joblib"):
                     continue
-                st = entry.stat()
-            except OSError:
-                continue
-            entries.append((st.st_mtime, Path(entry.path), st))
-    entries.sort(key=lambda item: item[0], reverse=True)
+                try:
+                    if not entry.is_file():
+                        continue
+                    st = entry.stat()
+                except OSError:
+                    continue
+                p = Path(entry.path)
+                meta_path = p.with_suffix(".meta.json")
+                try:
+                    meta_st: os.stat_result | None = meta_path.stat()
+                except OSError:
+                    meta_st = None
+                raw_entries.append((p, st, meta_path, meta_st))
+    except OSError:
+        return []
+
+    raw_entries.sort(key=lambda item: item[1].st_mtime_ns, reverse=True)
+    sig = (
+        dir_mtime_ns,
+        tuple(
+            (
+                p.name,
+                st.st_mtime_ns,
+                st.st_size,
+                meta_st.st_mtime_ns if meta_st else None,
+                meta_st.st_size if meta_st else None,
+            )
+            for p, st, _mp, meta_st in raw_entries
+        ),
+    )
+    with _saved_models_cache_lock:
+        cached = _saved_models_cache.get(resolved_dir)
+        if cached is not None and cached[0] == sig:
+            return [dict(item) for item in cached[1]]
+
     models = []
-    for _, p, st in entries:
-        meta_path = p.with_suffix(".meta.json")
-        meta = {}
-        if meta_path.exists():
-            try:
-                meta = json.loads(meta_path.read_text(encoding="utf-8"))
-            except Exception:
-                meta = {}
+    for p, st, meta_path, meta_st in raw_entries:
+        meta = _read_model_meta_cached(meta_path, meta_st)
         models.append(
             {
                 "name": p.stem,
@@ -575,6 +743,8 @@ def list_saved_models() -> list[dict[str, Any]]:
                 ),
             }
         )
+    with _saved_models_cache_lock:
+        _saved_models_cache[resolved_dir] = (sig, [dict(item) for item in models])
     return models
 
 
@@ -615,7 +785,11 @@ def summarize_result(kind: str, result: dict[str, Any] | None) -> tuple[dict[str
     elif kind == "predict":
         summary = {"预测分子": res.get("count"), "模型": res.get("model_name")}
     elif kind == "scaffold":
-        summary = {"分子数": res.get("total"), "骨架数": res.get("n_scaffolds"), "划分": res.get("mode")}
+        summary = {
+            "分子数": res.get("total") if res.get("total") is not None else res.get("total_molecules"),
+            "骨架数": res.get("n_scaffolds") if res.get("n_scaffolds") is not None else res.get("unique_scaffolds"),
+            "划分": res.get("mode") or res.get("split_mode"),
+        }
     elif kind == "search":
         summary = {
             "查询": res.get("query_label"),
@@ -645,6 +819,7 @@ def record_history(
     engine: str = "local",
     params: dict[str, Any] | None = None,
     result: dict[str, Any] | None = None,
+    replay: dict[str, Any] | None = None,
     error: str | None = None,
     started_at: float | None = None,
 ) -> None:
@@ -661,12 +836,14 @@ def record_history(
                 params=params or {},
                 summary=summary,
                 outputs=outputs,
+                replay=replay,
                 error=error,
                 started_at=started_at,
             ),
         )
     except Exception:  # pragma: no cover - history must never break a job
         pass
+    invalidate_system_caches()
 
 
 def get_library(stem: str) -> dict[str, Any]:
@@ -768,12 +945,7 @@ def run_wsl_job(
     seen_lines = 0
     while proc.poll() is None:
         if cancel_event is not None and cancel_event.is_set():
-            proc.terminate()
-            try:
-                proc.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-                proc.wait(timeout=5)
+            kill_process_tree(proc)
             raise ProcessCancelled("WSL2 计算任务已取消")
         if log_file.exists():
             lines = log_file.read_text(encoding="utf-8", errors="ignore").splitlines()
@@ -809,6 +981,13 @@ def run_wsl_job(
 class InspectRequest(BaseModel):
     smiles: list[str] = Field(max_length=MAX_SMILES_PER_REQUEST)
     names: list[str] | None = Field(default=None, max_length=MAX_SMILES_PER_REQUEST)
+
+
+class PreflightRequest(BaseModel):
+    smiles: list[str] = Field(max_length=MAX_SMILES_PER_REQUEST)
+    y: list[Any] | None = Field(default=None, max_length=MAX_SMILES_PER_REQUEST)
+    names: list[str] | None = Field(default=None, max_length=MAX_SMILES_PER_REQUEST)
+    max_rows: int = Field(default=500, ge=20, le=2000)
 
 
 class EncodeRequest(BaseModel):
@@ -1029,6 +1208,7 @@ def _register_cancellable_job(
     label: str = "",
     engine: str = "local",
     params: dict[str, Any] | None = None,
+    replay: dict[str, Any] | None = None,
     queue: bool = True,
 ) -> tuple[str, threading.Event, Any]:
     """Register a cancellable job, enforcing queue / active job capacity with HTTP 429."""
@@ -1077,6 +1257,7 @@ def _register_cancellable_job(
             "kind": kind,
             "engine": engine,
             "params": dict(params or {}),
+            "replay": replay,
             "history_recorded": False,
         }
     return job_id, event, ticket
@@ -1200,6 +1381,7 @@ def _finish_cancelled_job(
                 "kind": meta["kind"],
                 "engine": meta["engine"],
                 "params": meta["params"],
+                "replay": meta.get("replay"),
             }
         _prune_finished_jobs_locked()
     if record_args is not None:
@@ -1209,6 +1391,7 @@ def _finish_cancelled_job(
             "cancelled",
             engine=record_args["engine"],
             params=record_args["params"],
+            replay=record_args["replay"],
             error=reason,
             started_at=started_at,
         )
@@ -1362,10 +1545,14 @@ def system_telemetry():
 
 @app.get("/api/system")
 def system_status(refresh_wsl: bool = False):
+    gpu = get_gpu_info()
+    ram = get_ram_info()
+    wsl2 = check_wsl_status(force=refresh_wsl)
     return {
         "platform": platform.system(),
-        "gpu": get_gpu_info(),
-        "ram": get_ram_info(),
+        "gpu": gpu,
+        "ram": ram,
+        "hardware_profile": build_hardware_profile(gpu, ram, wsl2),
         "windows": {
             "torch": torch.__version__,
             "cuda": torch.version.cuda,
@@ -1374,8 +1561,8 @@ def system_status(refresh_wsl: bool = False):
             "model_loaded": _win_transformer is not None and getattr(_win_transformer, "_model", None) is not None,
             "weights_cached": check_hf_weights_cached(),
         },
-        "wsl2": check_wsl_status(force=refresh_wsl),
-        "egmof": detect_egmof_environment(WORKSPACE_DIR, probe_binary=False),
+        "wsl2": wsl2,
+        "egmof": get_egmof_environment(probe_binary=False),
         "outputs": list_recent_files(OUTPUTS_DIR),
         "models": list_saved_models(),
     }
@@ -1402,6 +1589,22 @@ def inspect_molecules(req: InspectRequest):
     }
 
 
+@app.post("/api/preflight")
+def preflight_audit(req: PreflightRequest):
+    if not req.smiles:
+        raise HTTPException(status_code=400, detail="请至少提供一个 SMILES")
+    result = audit_dataset(
+        req.smiles,
+        names=req.names,
+        targets=req.y,
+        max_rows=req.max_rows,
+        max_seconds=4.0,
+    )
+    if req.y is not None:
+        result["target_profile"] = infer_target_profile(req.y)
+    return result
+
+
 @app.post("/api/parse-csv")
 async def parse_csv(file: UploadFile = File(...)):
     raw_bytes = await _read_upload_limited(file)
@@ -1425,6 +1628,7 @@ async def parse_csv(file: UploadFile = File(...)):
             "row_count": len(rows),
             "smiles_col": "smiles",
             "target_candidates": [],
+            "target_profiles": {},
             "rows": rows,
         }
 
@@ -1439,11 +1643,13 @@ async def parse_csv(file: UploadFile = File(...)):
         columns[0],
     )
     target_candidates = [c for c in columns if c != smiles_col]
+    target_profiles = infer_csv_target_profiles(rows, target_candidates)
     return {
         "columns": columns,
         "row_count": len(rows),
         "smiles_col": smiles_col,
         "target_candidates": target_candidates,
+        "target_profiles": target_profiles,
         "rows": rows,
     }
 
@@ -1461,10 +1667,7 @@ def start_encode(req: EncodeRequest):
     if len(names) != len(req.smiles):
         names = [f"Mol_{i + 1}" for i in range(len(req.smiles))]
 
-    ts = time.strftime("%Y%m%d_%H%M%S")
     prefix = safe_filename(req.save_prefix, "zao_embeddings")
-    npy_path = OUTPUTS_DIR / f"{prefix}_{ts}.npy"
-    csv_path = OUTPUTS_DIR / f"{prefix}_{ts}.csv"
     params = {
         "分子数": len(req.smiles),
         "构象数": req.num_conformers,
@@ -1472,13 +1675,28 @@ def start_encode(req: EncodeRequest):
         "n_jobs": req.n_jobs,
         "前缀": prefix,
     }
+    replay = {
+        "engine": req.engine,
+        "smiles": req.smiles,
+        "names": names,
+        "num_conformers": req.num_conformers,
+        "batch_size": req.batch_size,
+        "chunk_size": req.chunk_size,
+        "n_jobs": req.n_jobs,
+        "save_prefix": prefix,
+    }
     job_id, cancel_event, ticket = _register_cancellable_job(
         "encode",
         label=f"编码 {len(req.smiles)} 个分子",
         engine=req.engine,
+        replay=replay,
         params=params,
         queue=True,
     )
+
+    ts = _egmof_output_stamp(job_id)
+    npy_path = OUTPUTS_DIR / f"{prefix}_{ts}.npy"
+    csv_path = OUTPUTS_DIR / f"{prefix}_{ts}.csv"
 
     def worker():
         with _job_lock(ticket):
@@ -1612,6 +1830,7 @@ def start_encode(req: EncodeRequest):
                     engine=req.engine,
                     params=params,
                     result=res,
+                    replay={**replay, "source_csv": res.get("output_csv_name")},
                     started_at=started,
                 )
             except ProcessCancelled as exc:
@@ -1628,6 +1847,7 @@ def start_encode(req: EncodeRequest):
                     "error",
                     engine=req.engine,
                     params={"分子数": len(req.smiles), "前缀": prefix},
+                    replay=replay,
                     error=str(exc),
                     started_at=started,
                 )
@@ -1668,19 +1888,42 @@ def start_train(req: TrainRequest):
         "n_trials": req.n_trials,
         "cv": req.cv,
     }
+    replay = {
+        "engine": req.engine,
+        "smiles": req.smiles,
+        "y": req.y,
+        "task_type": req.task_type,
+        "model_name": model_stem,
+        "n_trials": req.n_trials,
+        "cv": req.cv,
+        "scoring": req.scoring,
+        "search_blocks": req.search_blocks,
+        "use_zao": req.use_zao,
+        "use_mordred": req.use_mordred,
+        "num_conformers": req.num_conformers,
+        "batch_size": req.batch_size,
+        "chunk_size": req.chunk_size,
+        "n_jobs": req.n_jobs,
+    }
     job_id, cancel_event, ticket = _register_cancellable_job(
         "train",
         label=f"训练 {model_stem}",
         engine=req.engine,
+        replay=replay,
         params=params,
         queue=True,
     )
+
+    staging_dir = MODELS_DIR / ".pending" / job_id
+    staged_model = staging_dir / model_path.name
+    staged_meta = staging_dir / meta_path.name
 
     def worker():
         with _job_lock(ticket):
             if not _begin_running_job(job_id, cancel_event, ticket):
                 return
             started = time.time()
+            scoring_arg = None if (not req.scoring or req.scoring == "auto") else req.scoring
             try:
                 if req.engine == "wsl2":
                     _set_job_progress(job_id, "running_wsl", 0, 4, 10.0)
@@ -1693,7 +1936,7 @@ def start_train(req: TrainRequest):
                             "task_type": req.task_type,
                             "n_trials": req.n_trials,
                             "cv": req.cv,
-                            "scoring": req.scoring,
+                            "scoring": scoring_arg,
                             "search_blocks": req.search_blocks,
                             "use_zao": req.use_zao,
                             "use_mordred": req.use_mordred,
@@ -1701,7 +1944,7 @@ def start_train(req: TrainRequest):
                             "batch_size": req.batch_size,
                             "chunk_size": req.chunk_size,
                             "n_jobs": req.n_jobs,
-                            "model_path": to_wsl_path(model_path),
+                            "model_path": to_wsl_path(staged_model),
                         },
                         cancel_event=cancel_event,
                     )
@@ -1727,7 +1970,7 @@ def start_train(req: TrainRequest):
                         features=features,
                         n_trials=req.n_trials,
                         cv=req.cv,
-                        scoring=req.scoring or None,
+                        scoring=scoring_arg,
                         search_blocks=req.search_blocks,
                         n_jobs=req.n_jobs,
                     )
@@ -1749,7 +1992,7 @@ def start_train(req: TrainRequest):
                     _check_cancelled(cancel_event)
                     _set_job_progress(job_id, "saving", 3, 4, 90.0)
                     append_job_log(job_id, "阶段 3/3：保存模型与评估摘要…")
-                    save_signed_model(est, model_path)
+                    save_signed_model(est, staged_model)
                     cv_scores = {
                         name: round(float(learner.best_score_), 4)
                         for name, learner in zip(
@@ -1809,7 +2052,11 @@ def start_train(req: TrainRequest):
                     "metrics": res["metrics"],
                     "created_at": time.strftime("%Y-%m-%d %H:%M:%S"),
                 }
-                meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+                staged_meta.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+                _check_cancelled(cancel_event)
+                staged_model.replace(model_path)
+                signature_path_for(staged_model).replace(signature_path_for(model_path))
+                staged_meta.replace(meta_path)
                 _set_job_progress(job_id, "done", 4, 4, 100.0)
                 _finish_job(job_id, "done", result=res)
                 record_history(
@@ -1819,12 +2066,10 @@ def start_train(req: TrainRequest):
                     engine=req.engine,
                     params=params,
                     result={**res, "model_filename": model_path.name},
+                    replay=replay,
                     started_at=started,
                 )
             except ProcessCancelled as exc:
-                model_path.unlink(missing_ok=True)
-                signature_path_for(model_path).unlink(missing_ok=True)
-                meta_path.unlink(missing_ok=True)
                 append_job_log(job_id, str(exc))
                 _finish_cancelled_job(job_id, str(exc), started_at=started)
             except Exception as exc:
@@ -1836,9 +2081,13 @@ def start_train(req: TrainRequest):
                     "error",
                     engine=req.engine,
                     params={"模型": model_stem, "任务": req.task_type, "样本数": len(req.smiles)},
+                    replay=replay,
                     error=str(exc),
                     started_at=started,
                 )
+
+            finally:
+                shutil.rmtree(staging_dir, ignore_errors=True)
 
     threading.Thread(target=worker, daemon=True).start()
     return {"job_id": job_id}
@@ -1865,17 +2114,24 @@ def start_predict(req: PredictRequest):
     if len(names) != len(req.smiles):
         names = [f"Mol_{i + 1}" for i in range(len(req.smiles))]
 
-    ts = time.strftime("%Y%m%d_%H%M%S")
-    out_csv = OUTPUTS_DIR / f"pred_{model_stem}_{ts}.csv"
 
     params = {"模型": model_stem, "分子数": len(req.smiles)}
+    replay = {
+        "model_name": model_stem,
+        "smiles": req.smiles,
+        "names": names,
+    }
     job_id, cancel_event, ticket = _register_cancellable_job(
         "predict",
         label=f"预测 {len(req.smiles)} 个分子",
         engine=engine,
+        replay=replay,
         params=params,
         queue=True,
     )
+
+    ts = _egmof_output_stamp(job_id)
+    out_csv = OUTPUTS_DIR / f"pred_{model_stem}_{ts}.csv"
 
     def worker():
         with _job_lock(ticket):
@@ -1958,6 +2214,7 @@ def start_predict(req: PredictRequest):
                     engine=engine,
                     params=params,
                     result={**res, "count": len(req.smiles), "model_name": model_stem},
+                    replay={**replay, "source_csv": res.get("output_csv_name")},
                     started_at=started,
                 )
             except ProcessCancelled as exc:
@@ -1973,6 +2230,7 @@ def start_predict(req: PredictRequest):
                     "error",
                     engine=engine,
                     params=params,
+                    replay=replay,
                     error=str(exc),
                     started_at=started,
                 )
@@ -2020,6 +2278,7 @@ def cancel_job(job_id: str):
                     "kind": meta["kind"],
                     "engine": meta["engine"],
                     "params": meta["params"],
+                    "replay": meta.get("replay"),
                 }
             _prune_finished_jobs_locked()
             final_status = "cancelled"
@@ -2035,6 +2294,7 @@ def cancel_job(job_id: str):
             "cancelled",
             engine=record_args["engine"],
             params=record_args["params"],
+            replay=record_args["replay"],
             error="任务在排队时被取消",
             started_at=None,
         )
@@ -2043,6 +2303,7 @@ def cancel_job(job_id: str):
 
 @app.post("/api/scaffold")
 def split_scaffolds(req: ScaffoldRequest):
+    started = time.time()
     if not req.smiles:
         raise HTTPException(status_code=400, detail="请至少输入一个 SMILES")
     if req.scaffold_type not in VALID_SCAFFOLD_TYPES:
@@ -2108,7 +2369,7 @@ def split_scaffolds(req: ScaffoldRequest):
             writer.writerow(sanitize_csv_row([nm, smi, str(scaf), split_val]))
 
     max_cluster_pct = round(100.0 * sorted_scaffolds[0][1] / len(req.smiles), 1)
-    return {
+    res = {
         "total_molecules": len(req.smiles),
         "unique_scaffolds": n_unique,
         "max_cluster_count": sorted_scaffolds[0][1],
@@ -2126,6 +2387,36 @@ def split_scaffolds(req: ScaffoldRequest):
             for i in range(len(req.smiles))
         ],
     }
+    job_id = uuid.uuid4().hex[:10]
+    record_history(
+        job_id,
+        "scaffold",
+        "done",
+        engine="local",
+        params={
+            "分子数": len(req.smiles),
+            "骨架类型": req.scaffold_type,
+            "划分方式": req.split_mode,
+            "参数": req.n_splits if req.split_mode == "kfold" else req.test_size,
+        },
+        result={
+            "total": len(req.smiles),
+            "n_scaffolds": n_unique,
+            "mode": req.split_mode,
+            "output_csv_name": out_csv.name,
+        },
+        replay={
+            "smiles": req.smiles,
+            "names": names,
+            "scaffold_type": req.scaffold_type,
+            "split_mode": req.split_mode,
+            "n_splits": req.n_splits,
+            "test_size": req.test_size,
+            "source_csv": out_csv.name,
+        },
+        started_at=started,
+    )
+    return res
 
 
 # ---------------------------------------------------------------------------
@@ -2233,10 +2524,23 @@ def start_search(req: SearchRequest):
     }
     # Only a brand-new query molecule needs the shared model, so an in-library
     # lookup stays instant even while a long encode job holds the queue.
+    replay = {
+        "library": req.library,
+        "query_mode": "new" if needs_model else "library",
+        "query_smiles": req.query_smiles.strip() if needs_model else None,
+        "query_index": req.query_index if not needs_model else None,
+        "top_k": req.top_k,
+        "min_score": req.min_score,
+        "exclude_self": req.exclude_self,
+        "num_conformers": req.num_conformers,
+        "batch_size": req.batch_size,
+        "n_jobs": req.n_jobs,
+    }
     job_id, cancel_event, ticket = _register_cancellable_job(
         "search",
         label="检索（需编码查询分子）" if needs_model else f"检索 {req.library}",
         engine="local",
+        replay=replay,
         params=params,
         queue=needs_model,
     )
@@ -2322,14 +2626,14 @@ def start_search(req: SearchRequest):
                 started = time.time()
                 res = run()
             _finish_job(job_id, "done", result=res)
-            record_history(job_id, "search", "done", params=params, result=res, started_at=started)
+            record_history(job_id, "search", "done", params=params, result=res, replay=replay, started_at=started)
         except ProcessCancelled as exc:
             append_job_log(job_id, str(exc))
             _finish_cancelled_job(job_id, str(exc), started_at=started)
         except Exception as exc:
             append_job_log(job_id, f"检索失败：{exc}")
             _finish_job(job_id, "error", error=str(exc))
-            record_history(job_id, "search", "error", params=params, error=str(exc), started_at=started)
+            record_history(job_id, "search", "error", params=params, replay=replay, error=str(exc), started_at=started)
 
     threading.Thread(target=worker, daemon=True).start()
     return {"job_id": job_id}
@@ -2348,10 +2652,19 @@ def start_cluster(req: ClusterRequest):
         )
 
     params = {"库": req.library, "k": req.k, "挑选": req.pick_count, "seed": req.seed}
+    replay = {
+        "library": req.library,
+        "k": req.k,
+        "pick_count": req.pick_count,
+        "seed": req.seed,
+        "max_molecules": req.max_molecules,
+        "n_init": req.n_init,
+    }
     job_id, cancel_event, _ = _register_cancellable_job(
         "cluster",
         label=f"聚类 {req.library} (k={req.k})",
         engine="local",
+        replay=replay,
         params=params,
         queue=False,
     )
@@ -2472,14 +2785,14 @@ def start_cluster(req: ClusterRequest):
             _set_job_progress(job_id, "done", 4, 4, 100.0)
             append_job_log(job_id, f"聚类完成：{len(clusters)} 个非空簇，轮廓系数 {sil_text}")
             _finish_job(job_id, "done", result=res)
-            record_history(job_id, "cluster", "done", params=params, result=res, started_at=started)
+            record_history(job_id, "cluster", "done", params=params, result=res, replay=replay, started_at=started)
         except ProcessCancelled as exc:
             append_job_log(job_id, str(exc))
             _finish_cancelled_job(job_id, str(exc), started_at=started)
         except Exception as exc:
             append_job_log(job_id, f"聚类失败：{exc}")
             _finish_job(job_id, "error", error=str(exc))
-            record_history(job_id, "cluster", "error", params=params, error=str(exc), started_at=started)
+            record_history(job_id, "cluster", "error", params=params, replay=replay, error=str(exc), started_at=started)
 
     threading.Thread(target=worker, daemon=True).start()
     return {"job_id": job_id}
@@ -2577,7 +2890,8 @@ def open_folder(req: OpenFolderRequest):
 @app.post("/api/unload")
 def unload_gpu():
     was_loaded = unload_windows_model()
-    return {"ok": True, "was_loaded": was_loaded, "gpu": get_gpu_info()}
+    _system_probe_cache.invalidate(("gpu_info",))
+    return {"ok": True, "was_loaded": was_loaded, "gpu": get_gpu_info(force=True)}
 
 
 @app.post("/api/shutdown")
@@ -2599,7 +2913,7 @@ def shutdown_server():
 
 @app.get("/api/egmof/status")
 def egmof_status():
-    return detect_egmof_environment(WORKSPACE_DIR, probe_binary=True)
+    return get_egmof_environment(probe_binary=True, force=True)
 
 
 @app.post("/api/egmof/config")
@@ -2617,7 +2931,8 @@ def egmof_update_config(req: EgmofConfigRequest):
     if errors:
         raise HTTPException(status_code=400, detail="；".join(f"{k}: {v}" for k, v in errors.items()))
     save_egmof_config(WORKSPACE_DIR, cfg)
-    return detect_egmof_environment(WORKSPACE_DIR, probe_binary=True)
+    invalidate_egmof_environment_cache()
+    return get_egmof_environment(probe_binary=True, force=True)
 
 
 @app.get("/api/egmof/demo")
@@ -2676,7 +2991,7 @@ def egmof_start_generate(req: EgmofGenerateRequest):
     if req.capping_mode not in CAPPING_MODES:
         raise HTTPException(status_code=400, detail=f"capping_mode 必须为 {', '.join(CAPPING_MODES)}")
 
-    env_info = detect_egmof_environment(WORKSPACE_DIR, probe_binary=False)
+    env_info = get_egmof_environment(probe_binary=False)
     if not env_info["binary_found"] or not env_info["binary_path"]:
         raise HTTPException(
             status_code=400,
@@ -2690,10 +3005,26 @@ def egmof_start_generate(req: EgmofGenerateRequest):
         )
 
     params = {"target": req.target, "样本数": req.num_samples, "sampler": req.sampler}
+    replay = {
+        "target": req.target,
+        "num_samples": req.num_samples,
+        "sampler": req.sampler,
+        "steps": req.steps,
+        "topk": req.topk,
+        "temperature": req.temperature,
+        "max_len": req.max_len,
+        "wmse_target": req.wmse_target,
+        "device": req.device,
+        "seed": req.seed,
+        "capping_mode": req.capping_mode,
+        "deduplicate": req.deduplicate,
+        "timeout_sec": req.timeout_sec,
+    }
     job_id, cancel_event, ticket = _register_cancellable_job(
         "egmof_generate",
         label=f"生成 {req.num_samples} 个 MOF",
         engine=req.device,
+        replay=replay,
         params=params,
         queue=True,
     )
@@ -2787,6 +3118,7 @@ def egmof_start_generate(req: EgmofGenerateRequest):
                         "通过 ZAO 校验": extracted["summary"]["zao_eligible_count"],
                         "output_csv_name": linkers_csv_name,
                     },
+                    replay=replay,
                     started_at=started,
                 )
             except ProcessCancelled as exc:
@@ -2803,6 +3135,7 @@ def egmof_start_generate(req: EgmofGenerateRequest):
                     "error",
                     engine=req.device,
                     params={"target": req.target, "样本数": req.num_samples},
+                    replay=replay,
                     error=str(exc),
                     started_at=started,
                 )
@@ -2820,7 +3153,7 @@ def egmof_build_cif(req: EgmofBuildCifRequest):
     if any(len(name) > MAX_EGMOF_NAME_LEN for name in req.mof_names):
         raise HTTPException(status_code=400, detail=f"MOF 序列长度不能超过 {MAX_EGMOF_NAME_LEN} 个字符")
 
-    env_info = detect_egmof_environment(WORKSPACE_DIR, probe_binary=False)
+    env_info = get_egmof_environment(probe_binary=False)
     if not env_info["cif_builder_ready"]:
         raise HTTPException(
             status_code=400,
@@ -2828,10 +3161,16 @@ def egmof_build_cif(req: EgmofBuildCifRequest):
         )
 
     params = {"MOF 数": len(req.mof_names), "opt_engine": req.opt_engine}
+    replay = {
+        "mof_names": req.mof_names,
+        "opt_engine": req.opt_engine,
+        "timeout_sec": req.timeout_sec,
+    }
     job_id, cancel_event, ticket = _register_cancellable_job(
         "egmof_cif",
         label=f"组装 {len(req.mof_names)} 个 CIF",
         engine=req.opt_engine,
+        replay=replay,
         params=params,
         queue=True,
     )
@@ -2871,6 +3210,7 @@ def egmof_build_cif(req: EgmofBuildCifRequest):
                         "成功": f"{res['success_count']} / {res['requested_count']}",
                         "output_csv_name": res.get("zip_filename"),
                     },
+                    replay=replay,
                     started_at=started,
                 )
             except ProcessCancelled as exc:
@@ -2886,6 +3226,7 @@ def egmof_build_cif(req: EgmofBuildCifRequest):
                     "error",
                     engine=req.opt_engine,
                     params=params,
+                    replay=replay,
                     error=str(exc),
                     started_at=started,
                 )

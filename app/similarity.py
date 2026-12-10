@@ -20,6 +20,7 @@ import json
 import math
 import re
 import struct
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -108,10 +109,35 @@ def find_index_csv(npy_path: Path) -> tuple[Path | None, str | None]:
     return None, None
 
 
+_DESCRIBE_CACHE_LOCK = threading.Lock()
+_DESCRIBE_CACHE: dict[Path, tuple[tuple[Any, ...], dict[str, Any]]] = {}
+_DESCRIBE_CACHE_MAX_ENTRIES = 512
+
+
+def clear_library_description_cache() -> None:
+    """Clear cached ``describe_library`` metadata."""
+    with _DESCRIBE_CACHE_LOCK:
+        _DESCRIBE_CACHE.clear()
+
+
 def describe_library(npy_path: Path) -> dict[str, Any]:
     """Metadata for one ``.npy`` matrix and its molecule index CSV."""
     csv_path, layout = find_index_csv(npy_path)
     stat = npy_path.stat()
+    csv_sig: tuple[Any, ...] = (None, None, None, None)
+    if csv_path is not None:
+        try:
+            csv_stat = csv_path.stat()
+            csv_sig = (str(csv_path), layout, csv_stat.st_mtime_ns, csv_stat.st_size)
+        except OSError:
+            csv_path, layout = None, None
+    cache_key = npy_path.resolve()
+    cache_sig = (stat.st_mtime_ns, stat.st_size, csv_sig)
+    with _DESCRIBE_CACHE_LOCK:
+        cached = _DESCRIBE_CACHE.get(cache_key)
+        if cached is not None and cached[0] == cache_sig:
+            return dict(cached[1])
+
     info: dict[str, Any] = {
         "stem": npy_path.stem,
         "npy_name": npy_path.name,
@@ -126,6 +152,10 @@ def describe_library(npy_path: Path) -> dict[str, Any]:
         "reason": "缺少同名 .csv 或 _index.csv 索引（名称与 SMILES），无法回溯分子",
     }
     if csv_path is None:
+        with _DESCRIBE_CACHE_LOCK:
+            if len(_DESCRIBE_CACHE) >= _DESCRIBE_CACHE_MAX_ENTRIES:
+                _DESCRIBE_CACHE.clear()
+            _DESCRIBE_CACHE[cache_key] = (cache_sig, dict(info))
         return info
 
     header = read_library_header(csv_path)
@@ -136,18 +166,34 @@ def describe_library(npy_path: Path) -> dict[str, Any]:
         info.update({"n_molecules": rows, "dim": dim or None})
         if len(header) < 2 or header[0] != "name" or header[1] != "smiles":
             info["reason"] = "CSV 表头不是 name,smiles,zao0…，可能不是编码输出"
+            with _DESCRIBE_CACHE_LOCK:
+                if len(_DESCRIBE_CACHE) >= _DESCRIBE_CACHE_MAX_ENTRIES:
+                    _DESCRIBE_CACHE.clear()
+                _DESCRIBE_CACHE[cache_key] = (cache_sig, dict(info))
             return info
         if dim == 0:
             info["reason"] = "CSV 中没有 zao* 向量列"
+            with _DESCRIBE_CACHE_LOCK:
+                if len(_DESCRIBE_CACHE) >= _DESCRIBE_CACHE_MAX_ENTRIES:
+                    _DESCRIBE_CACHE.clear()
+                _DESCRIBE_CACHE[cache_key] = (cache_sig, dict(info))
             return info
     else:
         dim = shape[1] if shape and len(shape) == 2 else 0
         info.update({"n_molecules": rows, "dim": dim or None})
         if "name" not in header or "smiles" not in header:
             info["reason"] = "_index.csv 缺少 name / smiles 列"
+            with _DESCRIBE_CACHE_LOCK:
+                if len(_DESCRIBE_CACHE) >= _DESCRIBE_CACHE_MAX_ENTRIES:
+                    _DESCRIBE_CACHE.clear()
+                _DESCRIBE_CACHE[cache_key] = (cache_sig, dict(info))
             return info
         if not dim:
             info["reason"] = ".npy 不是二维矩阵"
+            with _DESCRIBE_CACHE_LOCK:
+                if len(_DESCRIBE_CACHE) >= _DESCRIBE_CACHE_MAX_ENTRIES:
+                    _DESCRIBE_CACHE.clear()
+                _DESCRIBE_CACHE[cache_key] = (cache_sig, dict(info))
             return info
     if rows == 0:
         info["reason"] = "CSV 中没有数据行"
@@ -155,6 +201,10 @@ def describe_library(npy_path: Path) -> dict[str, Any]:
         info["reason"] = f".npy 有 {shape[0]} 行，索引有 {rows} 行，两者不匹配"
     else:
         info.update({"usable": True, "reason": "可用"})
+    with _DESCRIBE_CACHE_LOCK:
+        if len(_DESCRIBE_CACHE) >= _DESCRIBE_CACHE_MAX_ENTRIES:
+            _DESCRIBE_CACHE.clear()
+        _DESCRIBE_CACHE[cache_key] = (cache_sig, dict(info))
     return info
 
 

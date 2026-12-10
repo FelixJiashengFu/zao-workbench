@@ -11,6 +11,7 @@ import threading
 import time
 import types
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -71,7 +72,7 @@ def _import_server_with_stubs():
             saved[name] = None
             sys.modules[name] = mod
 
-    if importlib.util.find_spec("numpy") is None:
+    if "numpy" not in sys.modules and importlib.util.find_spec("numpy") is None:
         np_mod = types.ModuleType("numpy")
         np_mod.floating = float
         np_mod.isnan = lambda x: x != x
@@ -82,13 +83,13 @@ def _import_server_with_stubs():
         np_mod.linalg = types.SimpleNamespace(norm=lambda row: 1.0)
         _stub("numpy", np_mod)
 
-    if importlib.util.find_spec("joblib") is None:
+    if "joblib" not in sys.modules and importlib.util.find_spec("joblib") is None:
         jb = types.ModuleType("joblib")
         jb.dump = lambda obj, path: Path(path).write_bytes(b"JOBLIB")
         jb.load = lambda path: None
         _stub("joblib", jb)
 
-    if importlib.util.find_spec("torch") is None:
+    if "torch" not in sys.modules and importlib.util.find_spec("torch") is None:
         torch = types.ModuleType("torch")
         torch.__version__ = "0.0-test"
         torch.version = types.SimpleNamespace(cuda=None)
@@ -101,7 +102,7 @@ def _import_server_with_stubs():
         torch.backends = types.SimpleNamespace(mps=types.SimpleNamespace(is_available=lambda: False))
         _stub("torch", torch)
 
-    if importlib.util.find_spec("rdkit") is None:
+    if "rdkit" not in sys.modules and importlib.util.find_spec("rdkit") is None:
         rdkit = types.ModuleType("rdkit")
         chem = types.ModuleType("rdkit.Chem")
         chem.MolFromSmiles = lambda s: None
@@ -116,7 +117,7 @@ def _import_server_with_stubs():
         _stub("rdkit.Chem", chem)
         _stub("rdkit.Chem.Draw", draw)
 
-    if importlib.util.find_spec("sklearn") is None:
+    if "sklearn" not in sys.modules and importlib.util.find_spec("sklearn") is None:
         sk = types.ModuleType("sklearn")
         sk_metrics = types.ModuleType("sklearn.metrics")
         for fn in ("accuracy_score", "f1_score", "mean_absolute_error", "r2_score", "root_mean_squared_error"):
@@ -128,7 +129,7 @@ def _import_server_with_stubs():
         _stub("sklearn.metrics", sk_metrics)
         _stub("sklearn.model_selection", sk_ms)
 
-    if importlib.util.find_spec("zao") is None:
+    if "zao" not in sys.modules and importlib.util.find_spec("zao") is None:
         zao = types.ModuleType("zao")
         zao.__version__ = "0.0-test"
         zao.ZAOClassifier = object
@@ -181,7 +182,10 @@ class ServerJobCancellationTests(unittest.TestCase):
     def test_cancel_queued_job_drops_immediately_and_records_history(self):
         srv = self.server
         j1, ev1, t1 = srv._register_cancellable_job("encode", label="Job 1", engine="windows", params={"分子数": 10})
-        j2, ev2, t2 = srv._register_cancellable_job("train", label="Job 2", engine="windows", params={"模型": "m1"})
+        j2, ev2, t2 = srv._register_cancellable_job(
+            "train", label="Job 2", engine="windows", params={"模型": "m1"},
+            replay={"model_name": "m1", "smiles": ["CCO"]},
+        )
         j3, ev3, t3 = srv._register_cancellable_job("predict", label="Job 3", engine="windows", params={"分子数": 5})
 
         release_j1 = threading.Event()
@@ -243,6 +247,7 @@ class ServerJobCancellationTests(unittest.TestCase):
         hist = srv.job_history.load_record(srv.JOBS_DIR, j2)
         self.assertIsNotNone(hist)
         self.assertEqual(hist["status"], "cancelled")
+        self.assertEqual(hist["replay"], {"model_name": "m1", "smiles": ["CCO"]})
 
         # Cancel idempotency on already-cancelled job.
         self.assertEqual(srv.cancel_job(j2), {"ok": True, "status": "cancelled"})
@@ -303,6 +308,47 @@ class ServerJobCancellationTests(unittest.TestCase):
             self.assertEqual(list(srv.OUTPUTS_DIR.glob("cancel_test*")), [])
         finally:
             srv.get_windows_transformer = orig_get_tf
+
+
+    def test_cancel_training_preserves_an_existing_model(self):
+        srv = self.server
+        model_dir = Path(self.tmp.name) / "models"
+        model_dir.mkdir()
+        model = model_dir / "existing.joblib"
+        signature = srv.signature_path_for(model)
+        metadata = model_dir / "existing.meta.json"
+        old_files = {model: b"model", signature: b"signature", metadata: b"metadata"}
+        for path, contents in old_files.items():
+            path.write_bytes(contents)
+        fit_started = threading.Event()
+        fit_release = threading.Event()
+
+        class BlockingEstimator:
+            def fit(self, smiles, targets):
+                fit_started.set()
+                fit_release.wait(3)
+
+        with (
+            mock.patch.object(srv, "MODELS_DIR", model_dir),
+            mock.patch.object(srv, "scaffold_groups", return_value=[0, 1]),
+            mock.patch.object(srv, "ZAORegressor", return_value=BlockingEstimator()),
+            mock.patch.object(srv, "default_features", return_value=[]),
+        ):
+            req = srv.TrainRequest(
+                smiles=["CCO", "c1ccccc1"], y=[1.0, 2.0], cv=2,
+                use_zao=False, use_mordred=False, model_name="existing",
+            )
+            job_id = srv.start_train(req)["job_id"]
+            try:
+                self.assertTrue(fit_started.wait(2))
+                self.assertEqual(srv.cancel_job(job_id)["status"], "cancelling")
+            finally:
+                fit_release.set()
+            deadline = time.monotonic() + 3
+            while srv.get_job(job_id)["status"] != "cancelled" and time.monotonic() < deadline:
+                time.sleep(0.02)
+            self.assertEqual(srv.get_job(job_id)["status"], "cancelled")
+            self.assertEqual({path: path.read_bytes() for path in old_files}, old_files)
 
 
 if __name__ == "__main__":

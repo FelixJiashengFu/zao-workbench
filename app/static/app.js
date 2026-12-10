@@ -9,16 +9,25 @@
     systemTimer: null,
     queueTimer: null,
     isShutdown: false,
+    activeTab: "tab-btn-encode",
+    librariesLoaded: false,
+    librariesLoadedAt: 0,
+    librariesStale: false,
+    lastOutputsSig: null,
+    domSigs: {
+      systemCards: null,
+      systemModels: null,
+      systemOutputs: null,
+      modelsDropdown: null,
+      queuePanel: null,
+    },
+    manualSystemRefreshPending: false,
     egmofStatus: null,
     egmofMofs: [],
     egmofExtracted: null,
     egmofMofCsvName: null,
     lastSystem: null,
     lastSystemOk: null,
-    lastSystemCardsKey: null,
-    lastSystemModelsKey: null,
-    lastSystemOutputsKey: null,
-    lastModelsDropdownKey: null,
     lastInspect: null,
     lastEncodeCsvInfo: null,
     lastEncodeStatus: null,
@@ -41,10 +50,28 @@
     lastSearchResult: null,
     lastClusterStatus: null,
     lastClusterResult: null,
+    clusterBridgeSource: "picked",
     lastQueue: null,
     lastQueueNowKey: "idle",
     lastHistory: null,
     encodePage: 1,
+    hardwareProfile: null,
+    trainCsvFileName: null,
+    trainTargetProfile: null,
+    trainPreflight: null,
+    trainPreflightLoading: false,
+    trainPreflightSeq: 0,
+    clusterRec: null,
+    dirtyFields: {
+      encode: new Set(),
+      train: new Set(),
+      cluster: new Set(),
+    },
+    dismissedRecs: {
+      encode: false,
+      train: false,
+      cluster: false,
+    },
     storageAvailable: true,
     savedPredModel: null,
     saveTimer: null,
@@ -62,6 +89,7 @@
     "enc-prefix",
     "tr-model-name",
     "tr-task-type",
+    "tr-scoring",
     "tr-trials",
     "tr-cv",
     "tr-jobs",
@@ -198,6 +226,18 @@
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;");
+  }
+
+  function syncToggleGroupPressed(container, selector, isPressedFn) {
+    if (!container) return;
+    container.querySelectorAll(selector).forEach((el) => {
+      el.setAttribute("aria-pressed", isPressedFn(el) ? "true" : "false");
+    });
+  }
+
+  function setRangeValueText(input, text) {
+    if (!input) return;
+    input.setAttribute("aria-valuetext", text);
   }
 
   // ---------------------------------------------------------------------------
@@ -443,9 +483,16 @@
     return { smiles, names };
   }
 
+  function isAbortError(err) {
+    return Boolean(err && (err.name === "AbortError" || err.code === 20));
+  }
+
   async function apiJson(url, opts = {}) {
     const res = await fetch(url, opts);
-    const data = await res.json().catch(() => ({}));
+    const data = await res.json().catch((err) => {
+      if (isAbortError(err)) throw err;
+      return {};
+    });
     if (!res.ok) {
       const err = new Error(data.detail || data.error || `HTTP ${res.status}`);
       err.status = res.status;
@@ -453,6 +500,192 @@
     }
     return data;
   }
+
+  // ---------------------------------------------------------------------------
+  // Shared pending-action & latest-request race guards
+  // ---------------------------------------------------------------------------
+
+  const activePendingControls = new Map();
+  const latestScopes = new Map();
+
+  function renderBusyControlContent(controlEl, label, entry) {
+    if (entry && entry.preserveInput && entry.inputEl) {
+      let busyWrap = controlEl.querySelector(":scope > .btn-busy-content");
+      if (!busyWrap) {
+        busyWrap = document.createElement("span");
+        busyWrap.className = "btn-busy-content";
+        busyWrap.style.display = "inline-flex";
+        busyWrap.style.alignItems = "center";
+        busyWrap.style.gap = "6px";
+        controlEl.insertBefore(busyWrap, entry.inputEl);
+      }
+      busyWrap.innerHTML = `<span class="btn-spinner" aria-hidden="true"></span><span>${escapeHtml(label)}</span>`;
+      return;
+    }
+    controlEl.innerHTML = `<span class="btn-spinner" aria-hidden="true"></span><span>${escapeHtml(label)}</span>`;
+  }
+
+  function resolveBusyLabel(entry) {
+    if (entry.busyKey) return t(entry.busyKey);
+    if (entry.busyLabel) return entry.busyLabel;
+    return t("pending.working");
+  }
+
+  function setControlBusy(controlEl, busy, options = {}) {
+    if (!controlEl) return;
+    if (busy) {
+      if (activePendingControls.has(controlEl)) return;
+      const inputEl =
+        options.inputEl ||
+        (controlEl.tagName === "LABEL" && controlEl.htmlFor ? $(controlEl.htmlFor) : null);
+      const preserveInput = Boolean(inputEl && controlEl.contains(inputEl));
+      const originalNodes = preserveInput
+        ? Array.from(controlEl.childNodes).filter((node) => node !== inputEl)
+        : null;
+      const entry = {
+        busyKey: options.busyKey || "pending.working",
+        busyLabel: options.busyLabel || null,
+        idleKey: options.idleKey || controlEl.getAttribute("data-i18n") || null,
+        originalHtml: preserveInput ? null : controlEl.innerHTML,
+        originalNodes,
+        preserveInput,
+        inputEl,
+        hasDisabledProp: "disabled" in controlEl,
+        prevDisabled: "disabled" in controlEl ? Boolean(controlEl.disabled) : false,
+        prevAriaDisabled: controlEl.getAttribute("aria-disabled"),
+        prevInputDisabled: inputEl ? Boolean(inputEl.disabled) : false,
+      };
+      activePendingControls.set(controlEl, entry);
+      if (entry.hasDisabledProp) {
+        controlEl.disabled = true;
+      } else {
+        controlEl.setAttribute("aria-disabled", "true");
+      }
+      if (inputEl) {
+        inputEl.disabled = true;
+      }
+      controlEl.setAttribute("aria-busy", "true");
+      controlEl.classList.add("is-busy");
+      if (preserveInput && originalNodes) {
+        originalNodes.forEach((node) => {
+          if (node.parentNode === controlEl) controlEl.removeChild(node);
+        });
+      }
+      renderBusyControlContent(controlEl, resolveBusyLabel(entry), entry);
+      return;
+    }
+
+    const entry = activePendingControls.get(controlEl);
+    if (!entry) return;
+    activePendingControls.delete(controlEl);
+    controlEl.classList.remove("is-busy");
+    controlEl.removeAttribute("aria-busy");
+    if (entry.hasDisabledProp) {
+      controlEl.disabled = entry.prevDisabled;
+    } else if (entry.prevAriaDisabled === null) {
+      controlEl.removeAttribute("aria-disabled");
+    } else {
+      controlEl.setAttribute("aria-disabled", entry.prevAriaDisabled);
+    }
+    if (entry.inputEl) {
+      entry.inputEl.disabled = entry.prevInputDisabled;
+    }
+    if (entry.preserveInput && entry.originalNodes) {
+      const busyWrap = controlEl.querySelector(":scope > .btn-busy-content");
+      if (busyWrap) busyWrap.remove();
+      const anchor = entry.inputEl && entry.inputEl.parentNode === controlEl ? entry.inputEl : null;
+      entry.originalNodes.forEach((node) => {
+        controlEl.insertBefore(node, anchor);
+      });
+      controlEl.querySelectorAll("[data-i18n]").forEach((child) => {
+        const key = child.getAttribute("data-i18n");
+        if (key) child.textContent = t(key);
+      });
+    } else if (entry.idleKey) {
+      controlEl.textContent = t(entry.idleKey);
+    } else {
+      controlEl.innerHTML = entry.originalHtml;
+      controlEl.querySelectorAll("[data-i18n]").forEach((child) => {
+        const key = child.getAttribute("data-i18n");
+        if (key) child.textContent = t(key);
+      });
+    }
+  }
+
+  function refreshBusyControlsOnLangChange() {
+    activePendingControls.forEach((entry, controlEl) => {
+      if (controlEl.isConnected) {
+        renderBusyControlContent(controlEl, resolveBusyLabel(entry), entry);
+      }
+    });
+  }
+
+  async function runPendingAction(controlEl, actionFn, options = {}) {
+    if (!controlEl) {
+      return await actionFn();
+    }
+    if (activePendingControls.has(controlEl)) {
+      return undefined;
+    }
+    setControlBusy(controlEl, true, options);
+    try {
+      return await actionFn();
+    } finally {
+      setControlBusy(controlEl, false);
+    }
+  }
+
+  function createLatestRunner(scopeKey) {
+    let seq = 0;
+    let activeController = null;
+
+    const runner = {
+      scopeKey,
+      abort() {
+        seq += 1;
+        if (activeController) {
+          activeController.abort();
+          activeController = null;
+        }
+      },
+      isPending() {
+        return activeController !== null;
+      },
+      async run(taskFn) {
+        const token = ++seq;
+        if (activeController) {
+          activeController.abort();
+        }
+        const controller = new AbortController();
+        activeController = controller;
+        const isCurrent = () => token === seq && !controller.signal.aborted;
+        try {
+          const result = await taskFn({ signal: controller.signal, token, isCurrent });
+          return { stale: !isCurrent(), aborted: false, result };
+        } catch (err) {
+          if (isAbortError(err) || !isCurrent()) {
+            return { stale: true, aborted: isAbortError(err), error: err };
+          }
+          throw err;
+        } finally {
+          if (activeController === controller) {
+            activeController = null;
+          }
+        }
+      },
+    };
+
+    latestScopes.set(scopeKey, runner);
+    return runner;
+  }
+
+  const systemRunner = createLatestRunner("system");
+  const inspectRunner = createLatestRunner("inspect");
+  const egmofStatusRunner = createLatestRunner("egmof-status");
+  const extractLinkersRunner = createLatestRunner("extract-linkers");
+  const librariesRunner = createLatestRunner("libraries");
+  const libraryMoleculesRunner = createLatestRunner("library-molecules");
+  const historyRunner = createLatestRunner("history");
 
   // ---------------------------------------------------------------------------
   // Navigation, Engine Switcher & Workbench Persistence
@@ -478,6 +711,67 @@
     return document.querySelector(".tab-panel.active")?.id || "panel-encode";
   }
 
+  const SYSTEM_POLL_MS = 5000;
+  const QUEUE_POLL_BUSY_MS = 2000;
+  const QUEUE_POLL_IDLE_MS = 10000;
+  const LIBRARIES_TTL_MS = 30000;
+
+  function clearDomSignatures() {
+    state.domSigs.systemCards = null;
+    state.domSigs.systemModels = null;
+    state.domSigs.systemOutputs = null;
+    state.domSigs.modelsDropdown = null;
+    state.domSigs.queuePanel = null;
+  }
+
+  function stopPolling() {
+    if (state.systemTimer !== null) {
+      clearInterval(state.systemTimer);
+      state.systemTimer = null;
+    }
+    if (state.queueTimer !== null) {
+      clearTimeout(state.queueTimer);
+      state.queueTimer = null;
+    }
+  }
+
+  function scheduleQueuePoll(isBusy) {
+    if (state.queueTimer !== null) {
+      clearTimeout(state.queueTimer);
+      state.queueTimer = null;
+    }
+    if (document.hidden || state.isShutdown) return;
+    const delay = isBusy ? QUEUE_POLL_BUSY_MS : QUEUE_POLL_IDLE_MS;
+    state.queueTimer = setTimeout(() => {
+      state.queueTimer = null;
+      if (!document.hidden && !state.isShutdown) {
+        refreshQueue();
+      }
+    }, delay);
+  }
+
+  function startPolling() {
+    if (document.hidden || state.isShutdown) return;
+    if (state.systemTimer === null) {
+      state.systemTimer = setInterval(() => {
+        if (!document.hidden && !state.isShutdown) {
+          refreshTelemetry();
+        }
+      }, SYSTEM_POLL_MS);
+    }
+  }
+
+  function handleVisibilityChange() {
+    if (state.isShutdown) return;
+    if (document.hidden) {
+      stopPolling();
+    } else {
+      startPolling();
+      refreshTelemetry();
+      refreshQueue();
+    }
+  }
+
   const tabLoaderInFlight = {
     libraries: false,
     history: false,
@@ -486,12 +780,7 @@
 
   function runTabLazyLoaders(tabBtnId) {
     if (tabBtnId === "tab-btn-search" || tabBtnId === "tab-btn-cluster") {
-      if (!tabLoaderInFlight.libraries) {
-        tabLoaderInFlight.libraries = true;
-        Promise.resolve(loadLibraries()).finally(() => {
-          tabLoaderInFlight.libraries = false;
-        });
-      }
+      ensureLibrariesLoaded({ loadMolecules: tabBtnId === "tab-btn-search" });
     } else if (tabBtnId === "tab-btn-history") {
       if (!tabLoaderInFlight.queue) {
         tabLoaderInFlight.queue = true;
@@ -691,8 +980,17 @@
       }
     }
 
-    if (panelId === "panel-system" && persist !== false) {
-      refreshSystem(false);
+    state.activeTab = tabBtnId;
+
+    if (panelId === "panel-system") {
+      if (state.lastSystem && state.lastSystemOk) {
+        renderSystemTab(state.lastSystem);
+      }
+      if (persist !== false) {
+        refreshSystem(false);
+      }
+    } else if (panelId === "panel-history" && state.lastQueue) {
+      renderQueue(state.lastQueue);
     }
     runTabLazyLoaders(tabBtnId);
     if (persist !== false) {
@@ -745,7 +1043,11 @@
     state.engine = eng;
     $("eng-btn-windows").classList.toggle("active", eng === "windows");
     $("eng-btn-wsl2").classList.toggle("active", eng === "wsl2");
-    $("enc-chunk").value = eng === "wsl2" ? "200" : "500";
+    syncToggleGroupPressed(document.querySelector(".engine-switch"), ".engine-btn", (btn) => btn.dataset.engine === eng);
+    if (!opts.fromSystem && !state.dirtyFields.encode.has("enc-chunk")) {
+      $("enc-chunk").value = eng === "wsl2" ? "200" : "500";
+    }
+    renderEncodeRecommendations();
     if (opts.persist !== false) {
       saveWorkbenchState();
     }
@@ -782,13 +1084,343 @@
     }
   }
 
+  // ---------------------------------------------------------------------------
+  // Smart Recommendations & Dirty-Field Tracking
+  // ---------------------------------------------------------------------------
+
+  function bindDirtyTracking(panel, ids) {
+    ids.forEach((id) => {
+      const el = $(id);
+      if (!el) return;
+      const mark = () => state.dirtyFields[panel].add(id);
+      el.addEventListener("input", mark);
+      el.addEventListener("change", mark);
+    });
+  }
+
+  bindDirtyTracking("encode", ["enc-batch", "enc-chunk", "enc-jobs"]);
+  bindDirtyTracking("train", ["tr-task-type", "tr-scoring", "tr-cv", "tr-jobs", "tr-batch"]);
+  bindDirtyTracking("cluster", ["cluster-k", "cluster-pick", "cluster-max"]);
+
+  function formatTierLabel(hw) {
+    if (!hw) return "";
+    const gpuName = hw.gpu_name || `${hw.vram_gb || ""} GB GPU`.trim();
+    if (hw.tier === "gpu_high") return t("rec.tier_gpu_high", { gpu: gpuName });
+    if (hw.tier === "gpu_8gb") return t("rec.tier_gpu_8gb", { gpu: gpuName });
+    if (hw.tier === "apple_mps") return t("rec.tier_apple_mps");
+    return t("rec.tier_cpu_only");
+  }
+
+  function formatBalanceRatio(ratio) {
+    if (ratio === null || ratio === undefined || ratio <= 0) return "";
+    const inv = Math.max(1, Math.round(1 / ratio));
+    return `1:${inv}`;
+  }
+
+  function computeClusterRecommendation(nMolecules) {
+    const n = Math.max(0, Number(nMolecules) || 0);
+    if (n <= 0) return null;
+    const maxMolecules = Math.min(Math.max(10, n), 4000);
+    const eff = Math.min(n, maxMolecules);
+    let k = 2;
+    if (eff > 4) {
+      const rawK = Math.round(Math.sqrt(eff / 2));
+      const maxK = Math.min(20, Math.max(2, Math.floor(eff / 3)));
+      k = Math.max(2, Math.min(maxK, rawK));
+    }
+    const rawPick = Math.round(eff * 0.1);
+    const pickCount = Math.max(1, Math.min(50, eff, Math.max(k, rawPick)));
+    return { k, pick_count: pickCount, max_molecules: maxMolecules };
+  }
+
+  function setRecBullets(listId, items) {
+    const ul = $(listId);
+    if (!ul) return;
+    ul.innerHTML = items
+      .map((item) => {
+        const cls = item.warn ? "rec-bullet rec-bullet-warn" : "rec-bullet";
+        return `<li class="${cls}">${escapeHtml(item.text)}</li>`;
+      })
+      .join("");
+  }
+
+  function flashAppliedButton(btnId) {
+    const btn = $(btnId);
+    if (!btn) return;
+    btn.textContent = t("rec.applied");
+    clearTimeout(btn._appliedTimer);
+    btn._appliedTimer = setTimeout(() => {
+      btn.textContent = t("rec.apply");
+    }, 1800);
+  }
+
+  function applyPanelRecommendations(panel, updates, applyBtnId) {
+    const entries = Object.entries(updates).filter(([, val]) => val !== undefined && val !== null);
+    if (!entries.length) return;
+    const dirtySet = state.dirtyFields[panel];
+    const cleanEntries = entries.filter(([id]) => !dirtySet.has(id));
+    const toApply = cleanEntries.length > 0 ? cleanEntries : entries;
+    const keptCount = cleanEntries.length > 0 ? entries.length - cleanEntries.length : 0;
+
+    toApply.forEach(([id, val]) => {
+      const el = $(id);
+      if (el) el.value = String(val);
+      if (cleanEntries.length === 0) dirtySet.delete(id);
+    });
+
+    flashAppliedButton(applyBtnId);
+    saveWorkbenchState();
+    if (keptCount > 0) {
+      showToast(t("rec.toast_applied_kept", { kept: keptCount }));
+    } else {
+      showToast(t("rec.toast_applied"));
+    }
+  }
+
+  function renderEncodeRecommendations() {
+    const card = $("encode-rec-card");
+    const hw = state.hardwareProfile;
+    if (!card || !hw || state.dismissedRecs.encode) {
+      if (card) card.classList.add("hidden");
+      return;
+    }
+    const ctx = hw.gpu_name || formatTierLabel(hw);
+    $("encode-rec-title").textContent = t("rec.title_ctx", { ctx });
+    const bullets = [
+      {
+        text: t("rec.hw_encode", {
+          tier: formatTierLabel(hw),
+          batch: hw.batch_size,
+          chunk: hw.chunk_size,
+          jobs: hw.n_jobs,
+        }),
+      },
+    ];
+    if (hw.engine === "wsl2" && state.engine !== "wsl2") {
+      bullets.push({ text: t("rec.hw_wsl_tip") });
+    }
+    setRecBullets("encode-rec-bullets", bullets);
+    card.classList.remove("hidden");
+  }
+
+  function renderTrainRecommendations() {
+    const card = $("train-rec-card");
+    const hw = state.hardwareProfile;
+    const tp = state.trainTargetProfile;
+    const pf = state.trainPreflight;
+    if (!card || state.dismissedRecs.train || (!hw && !tp && !pf && !state.trainPreflightLoading)) {
+      if (card) card.classList.add("hidden");
+      return;
+    }
+
+    const ctxParts = [];
+    if (hw) ctxParts.push(hw.gpu_name || formatTierLabel(hw));
+    if (state.trainCsvFileName) ctxParts.push(state.trainCsvFileName);
+    $("train-rec-title").textContent = ctxParts.length
+      ? t("rec.title_ctx", { ctx: ctxParts.join(" & ") })
+      : t("rec.title");
+
+    const bullets = [];
+    if (tp && tp.non_empty_count > 0) {
+      if (tp.inferred_task === "classification") {
+        if (tp.is_binary && tp.imbalanced) {
+          bullets.push({
+            text: t("rec.task_binary_imb", { ratio: formatBalanceRatio(tp.class_balance_ratio) }),
+            warn: true,
+          });
+        } else if (tp.is_binary) {
+          bullets.push({ text: t("rec.task_binary_bal", { n: tp.non_empty_count }) });
+        } else {
+          bullets.push({ text: t("rec.task_multiclass", { k: tp.unique_count }) });
+        }
+      } else {
+        bullets.push({ text: t("rec.task_regression", { u: tp.unique_count }) });
+      }
+    }
+
+    if (state.trainPreflightLoading) {
+      bullets.push({ text: t("rec.preflight_loading") });
+    } else if (pf) {
+      if (pf.salt_collision_groups > 0) {
+        if (pf.target_conflicts > 0) {
+          bullets.push({
+            text: t("rec.preflight_salt_conflict", {
+              groups: pf.salt_collision_groups,
+              conflicts: pf.target_conflicts,
+            }),
+            warn: true,
+          });
+        } else {
+          bullets.push({
+            text: t("rec.preflight_salt_only", {
+              groups: pf.salt_collision_groups,
+              rows: pf.salt_collision_rows,
+            }),
+            warn: true,
+          });
+        }
+      }
+      if (!pf.cv_feasible) {
+        bullets.push({
+          text: t("rec.preflight_cv_low", { scaf: pf.generic_scaffolds }),
+          warn: true,
+        });
+      } else if (pf.dominant_scaffold_warning) {
+        bullets.push({
+          text: t("rec.preflight_scaffold_dom", {
+            pct: pf.max_scaffold_pct,
+            scaf: pf.generic_scaffolds,
+            cv: pf.recommended_cv,
+          }),
+          warn: true,
+        });
+      } else if (pf.generic_scaffolds > 0) {
+        bullets.push({
+          text: t("rec.preflight_scaffold_ok", {
+            scaf: pf.generic_scaffolds,
+            pct: pf.max_scaffold_pct,
+            cv: pf.recommended_cv,
+          }),
+        });
+      }
+      if (pf.pass_rate < 100) {
+        bullets.push({
+          text: t("rec.preflight_domain_drop", {
+            rate: pf.pass_rate,
+            ok: pf.eligible_count,
+            total: pf.evaluated_rows,
+          }),
+          warn: pf.pass_rate < 80,
+        });
+      }
+      if (pf.sampled) {
+        bullets.push({
+          text: t("rec.preflight_sampled", {
+            eval: pf.evaluated_rows,
+            total: pf.total_rows,
+          }),
+        });
+      }
+    }
+
+    if (hw) {
+      bullets.push({
+        text: t("rec.hw_train", {
+          tier: formatTierLabel(hw),
+          batch: hw.batch_size,
+          jobs: hw.n_jobs,
+        }),
+      });
+    }
+
+    if (!bullets.length) {
+      card.classList.add("hidden");
+      return;
+    }
+    setRecBullets("train-rec-bullets", bullets);
+    card.classList.remove("hidden");
+  }
+
+  function renderClusterRecommendations() {
+    const card = $("cluster-rec-card");
+    const rec = state.clusterRec;
+    if (!card || !rec || state.dismissedRecs.cluster) {
+      if (card) card.classList.add("hidden");
+      return;
+    }
+    $("cluster-rec-title").textContent = t("rec.title_ctx", { ctx: rec.stem });
+    setRecBullets("cluster-rec-bullets", [
+      {
+        text: t("rec.cluster_bullet", {
+          stem: rec.stem,
+          n: rec.n_molecules,
+          k: rec.k,
+          pick: rec.pick_count,
+          max: rec.max_molecules,
+        }),
+      },
+    ]);
+    card.classList.remove("hidden");
+  }
+
+  $("btn-apply-encode-rec").addEventListener("click", () => {
+    const hw = state.hardwareProfile;
+    if (!hw) return;
+    applyPanelRecommendations(
+      "encode",
+      {
+        "enc-batch": hw.batch_size,
+        "enc-chunk": hw.chunk_size,
+        "enc-jobs": hw.n_jobs,
+      },
+      "btn-apply-encode-rec"
+    );
+  });
+
+  $("btn-dismiss-encode-rec").addEventListener("click", () => {
+    state.dismissedRecs.encode = true;
+    $("encode-rec-card").classList.add("hidden");
+  });
+
+  $("btn-apply-train-rec").addEventListener("click", () => {
+    const updates = {};
+    const tp = state.trainTargetProfile;
+    const pf = state.trainPreflight;
+    const hw = state.hardwareProfile;
+    if (tp && tp.non_empty_count > 0) {
+      updates["tr-task-type"] = tp.inferred_task;
+      updates["tr-scoring"] = tp.recommended_scoring || "auto";
+    }
+    if (pf && pf.cv_feasible && pf.recommended_cv >= 2) {
+      updates["tr-cv"] = pf.recommended_cv;
+    }
+    if (hw) {
+      updates["tr-batch"] = hw.batch_size;
+      updates["tr-jobs"] = hw.n_jobs;
+    }
+    applyPanelRecommendations("train", updates, "btn-apply-train-rec");
+    const autodetectEl = $("tr-task-autodetect");
+    if (autodetectEl && updates["tr-task-type"]) {
+      autodetectEl.classList.add("hidden");
+    }
+    if (state.trainCsvData) {
+      rebuildTrainDataset({ autoDetectTask: false, notify: false });
+    }
+  });
+
+  $("btn-dismiss-train-rec").addEventListener("click", () => {
+    state.dismissedRecs.train = true;
+    $("train-rec-card").classList.add("hidden");
+  });
+
+  $("btn-apply-cluster-rec").addEventListener("click", () => {
+    const rec = state.clusterRec;
+    if (!rec) return;
+    applyPanelRecommendations(
+      "cluster",
+      {
+        "cluster-k": rec.k,
+        "cluster-pick": rec.pick_count,
+        "cluster-max": rec.max_molecules,
+      },
+      "btn-apply-cluster-rec"
+    );
+  });
+
+  $("btn-dismiss-cluster-rec").addEventListener("click", () => {
+    state.dismissedRecs.cluster = true;
+    $("cluster-rec-card").classList.add("hidden");
+  });
+
   async function refreshTelemetry() {
-    if (state.isShutdown || document.hidden) return;
+    if (state.isShutdown || document.hidden || systemRunner.isPending()) return;
     if (!state.lastSystem) {
       return refreshSystem(false);
     }
     try {
-      const data = await apiJson("/api/system/telemetry");
+      const outcome = await systemRunner.run(({ signal }) => apiJson("/api/system/telemetry", { signal }));
+      if (outcome.stale) return;
+      const data = outcome.result;
       state.lastSystem = {
         ...state.lastSystem,
         gpu: data.gpu,
@@ -804,6 +1436,7 @@
         renderSystemCards(state.lastSystem);
       }
     } catch (err) {
+      if (isAbortError(err)) return;
       const wasDisconnected = state.lastSystemOk === false;
       state.lastSystemOk = false;
       const msg = t("gpu.disconnected");
@@ -814,11 +1447,18 @@
     }
   }
 
-  async function refreshSystem(refreshWsl = false) {
+  async function refreshSystem(refreshWsl = false, { preferredModelName = null, notifyError = false } = {}) {
+    if (state.isShutdown || state.manualSystemRefreshPending) return;
+    if (refreshWsl) state.manualSystemRefreshPending = true;
     try {
-      const data = await apiJson(`/api/system?refresh_wsl=${refreshWsl ? "true" : "false"}`);
+      const outcome = await systemRunner.run(({ signal }) =>
+        apiJson(`/api/system?refresh_wsl=${refreshWsl ? "true" : "false"}`, { signal })
+      );
+      if (outcome.stale) return;
+      const data = outcome.result;
       state.lastSystem = data;
       state.lastSystemOk = true;
+      state.hardwareProfile = data.hardware_profile || null;
       renderSystemTelemetry(data);
 
       const wslOk = Boolean(data.wsl2 && data.wsl2.available);
@@ -832,24 +1472,39 @@
       }
       $("eng-btn-wsl2").disabled = !wslOk;
       if (!wslOk && state.engine === "wsl2") {
-        setEngine("windows");
+        setEngine("windows", { fromSystem: true });
       }
 
+      const outputsSig = JSON.stringify(data.outputs || []);
+      if (state.lastOutputsSig !== null && outputsSig !== state.lastOutputsSig) {
+        state.librariesStale = true;
+      }
+      state.lastOutputsSig = outputsSig;
+
       renderSystemTab(data);
-      renderModelsDropdown(data.models || []);
+      renderModelsDropdown(data.models || [], preferredModelName);
+      renderEncodeRecommendations();
+      renderTrainRecommendations();
     } catch (err) {
       const wasDisconnected = state.lastSystemOk === false;
       state.lastSystemOk = false;
       const msg = t("gpu.disconnected");
       $("pill-vram").textContent = msg;
-      if (!wasDisconnected) {
+      if (notifyError) {
+        showToast(err.message, "error");
+      } else if (!wasDisconnected) {
         ZAO_ANNOUNCE.alert(msg);
       }
+    } finally {
+      if (refreshWsl) state.manualSystemRefreshPending = false;
     }
   }
 
   function renderSystemCards(data, force = false) {
-    const cardsKey = JSON.stringify({
+    const panel = $("panel-system");
+    if (!panel || !panel.classList.contains("active")) return;
+
+    const cardsSig = JSON.stringify({
       lang: currentLang(),
       gpu: data.gpu,
       ram: data.ram,
@@ -857,8 +1512,7 @@
       wsl2: data.wsl2,
       egmof: data.egmof,
     });
-    if (!force && cardsKey === state.lastSystemCardsKey) return;
-    state.lastSystemCardsKey = cardsKey;
+    if (!force && cardsSig === state.domSigs.systemCards) return;
 
     let gpuStr = t("system.gpu_none");
     if (data.gpu?.apple_mps === true) {
@@ -881,16 +1535,19 @@
       <div class="sys-kv"><span>${escapeHtml(t("system.kv_egmof"))}</span><span>${escapeHtml(egStr)}</span></div>
       <div class="sys-kv"><span>${escapeHtml(t("system.kv_hf"))}</span><span>${escapeHtml(data.windows.weights_cached ? t("system.hf_cached") : t("system.hf_uncached"))}</span></div>
     `;
+    state.domSigs.systemCards = cardsSig;
   }
 
   function renderSystemTab(data, force = false) {
+    const panel = $("panel-system");
+    if (!panel || !panel.classList.contains("active")) return;
+
     renderSystemCards(data, force);
 
     const lang = currentLang();
     const models = data.models || [];
-    const modelsKey = JSON.stringify({ lang, models });
-    if (force || modelsKey !== state.lastSystemModelsKey) {
-      state.lastSystemModelsKey = modelsKey;
+    const modelsSig = JSON.stringify({ lang, models });
+    if (force || modelsSig !== state.domSigs.systemModels) {
       $("sys-models-tbody").innerHTML = models.length
         ? models
             .map((m) => {
@@ -898,48 +1555,54 @@
                 .map(([k, v]) => `${k}=${v}`)
                 .join(", ") || "-";
               return `<tr>
-                <td><strong>${escapeHtml(m.name)}</strong></td>
-                <td>${escapeHtml(m.task_type)}</td>
-                <td><code>${escapeHtml(engineLabel(m.engine))}</code></td>
-                <td class="mono-cell">${escapeHtml(metricTxt)}</td>
-                <td><a class="btn btn-secondary btn-sm" href="/api/download/models/${encodeURIComponent(m.filename)}" download>${escapeHtml(t("common.download"))}</a></td>
-              </tr>`;
+              <td><strong>${escapeHtml(m.name)}</strong></td>
+              <td>${escapeHtml(m.task_type)}</td>
+              <td><code>${escapeHtml(engineLabel(m.engine))}</code></td>
+              <td class="mono-cell">${escapeHtml(metricTxt)}</td>
+              <td><a class="btn btn-secondary btn-sm" href="/api/download/models/${encodeURIComponent(m.filename)}" download>${escapeHtml(t("common.download"))}</a></td>
+            </tr>`;
             })
             .join("")
         : `<tr><td colspan="5" class="muted-text">${escapeHtml(t("system.no_models"))}</td></tr>`;
+      state.domSigs.systemModels = modelsSig;
     }
 
     const outputs = data.outputs || [];
-    const outputsKey = JSON.stringify({ lang, outputs });
-    if (force || outputsKey !== state.lastSystemOutputsKey) {
-      state.lastSystemOutputsKey = outputsKey;
+    const outputsSig = JSON.stringify({ lang, outputs });
+    if (force || outputsSig !== state.domSigs.systemOutputs) {
       $("sys-outputs-tbody").innerHTML = outputs.length
         ? outputs
             .map(
               (f) => `<tr>
-                <td class="mono-cell">${escapeHtml(f.name)}</td>
-                <td>${f.size_kb} KB</td>
-                <td>${escapeHtml(f.mtime)}</td>
-                <td><a class="btn btn-secondary btn-sm" href="/api/download/outputs/${encodeURIComponent(f.name)}" download>${escapeHtml(t("common.download"))}</a></td>
-              </tr>`
+              <td class="mono-cell">${escapeHtml(f.name)}</td>
+              <td>${f.size_kb} KB</td>
+              <td>${escapeHtml(f.mtime)}</td>
+              <td><a class="btn btn-secondary btn-sm" href="/api/download/outputs/${encodeURIComponent(f.name)}" download>${escapeHtml(t("common.download"))}</a></td>
+            </tr>`
             )
             .join("")
         : `<tr><td colspan="4" class="muted-text">${escapeHtml(t("system.no_outputs"))}</td></tr>`;
+      state.domSigs.systemOutputs = outputsSig;
     }
   }
 
-  function renderModelsDropdown(models, force = false) {
-    const dropdownKey = JSON.stringify({
-      lang: currentLang(),
-      models: models.map((m) => ({ name: m.name, task_type: m.task_type, engine: m.engine })),
-    });
-    if (!force && dropdownKey === state.lastModelsDropdownKey) return;
-    state.lastModelsDropdownKey = dropdownKey;
-
+  function renderModelsDropdown(models, preferredName = null, force = false) {
     const sel = $("pred-model-select");
+    const sig = JSON.stringify({
+      lang: currentLang(),
+      models: models.map((m) => [m.name, m.task_type, m.engine]),
+    });
+    if (!force && sig === state.domSigs.modelsDropdown) {
+      if (preferredName && models.some((m) => m.name === preferredName)) {
+        sel.value = preferredName;
+      }
+      return;
+    }
+
     const prev = sel.value;
     if (!models.length) {
       sel.innerHTML = `<option value="">${escapeHtml(t("predict.no_models"))}</option>`;
+      state.domSigs.modelsDropdown = sig;
       return;
     }
     sel.innerHTML = models
@@ -948,76 +1611,92 @@
           `<option value="${escapeHtml(m.name)}">${escapeHtml(m.name)} (${escapeHtml(m.task_type)} · ${escapeHtml(engineLabel(m.engine))})</option>`
       )
       .join("");
-    const targetModel = prev || state.savedPredModel;
+    const targetModel =
+      preferredName && models.some((m) => m.name === preferredName)
+        ? preferredName
+        : prev || state.savedPredModel;
     if (targetModel && models.some((m) => m.name === targetModel)) {
       sel.value = targetModel;
     }
+    state.domSigs.modelsDropdown = sig;
     state.savedPredModel = null;
   }
 
-  function stopPolling() {
-    if (state.systemTimer) {
-      clearInterval(state.systemTimer);
-      state.systemTimer = null;
-    }
-    if (state.queueTimer) {
-      clearInterval(state.queueTimer);
-      state.queueTimer = null;
-    }
-  }
+  $("btn-unload-vram").addEventListener("click", () =>
+    runPendingAction(
+      $("btn-unload-vram"),
+      async () => {
+        try {
+          const res = await apiJson("/api/unload", { method: "POST" });
+          showToast(res.was_loaded ? t("toast.unloaded") : t("toast.no_model_loaded"));
+          refreshSystem();
+        } catch (err) {
+          showToast(err.message, "error");
+        }
+      },
+      { busyKey: "pending.unloading" }
+    )
+  );
 
-  function startPolling() {
-    if (state.isShutdown || document.hidden) return;
-    stopPolling();
-    state.systemTimer = setInterval(refreshTelemetry, 5000);
-    state.queueTimer = setInterval(refreshQueue, 2000);
-  }
-
-  function handleVisibilityChange() {
-    if (state.isShutdown) return;
-    if (document.hidden) {
-      stopPolling();
-    } else {
-      refreshTelemetry();
-      refreshQueue();
-      startPolling();
-    }
-  }
-
-  $("btn-unload-vram").addEventListener("click", async () => {
-    try {
-      const res = await apiJson("/api/unload", { method: "POST" });
-      showToast(res.was_loaded ? t("toast.unloaded") : t("toast.no_model_loaded"));
-      refreshSystem();
-    } catch (err) {
-      showToast(err.message, "error");
-    }
-  });
-
-  $("btn-shutdown").addEventListener("click", async () => {
+  $("btn-shutdown").addEventListener("click", () => {
     if (!confirm(t("confirm.shutdown"))) return;
-    try {
-      await apiJson("/api/shutdown", { method: "POST" });
-      state.isShutdown = true;
-      stopPolling();
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
-      document.body.innerHTML = `
-        <div style="display:flex;align-items:center;justify-content:center;height:100vh;background:var(--bg-canvas,#f6f8fa);font-family:var(--font-sans,'Segoe UI',sans-serif);">
-          <div style="background:var(--bg-surface,#fff);border:1px solid var(--border-default,#dde3ea);border-radius:12px;padding:28px 36px;text-align:center;max-width:420px;">
-            <h2 style="margin:0 0 8px;color:var(--text-primary,#111827);">${escapeHtml(t("shutdown.title"))}</h2>
-            <p style="margin:0;color:var(--text-secondary,#556275);">${escapeHtml(t("shutdown.desc"))}</p>
-          </div>
-        </div>`;
-    } catch (err) {
-      showToast(err.message, "error");
-    }
+    return runPendingAction(
+      $("btn-shutdown"),
+      async () => {
+        try {
+          await apiJson("/api/shutdown", { method: "POST" });
+          state.isShutdown = true;
+          stopPolling();
+          systemRunner.abort();
+          document.removeEventListener("visibilitychange", handleVisibilityChange);
+          document.body.innerHTML = `
+            <div style="display:flex;align-items:center;justify-content:center;height:100vh;background:var(--bg-canvas,#f6f8fa);font-family:var(--font-sans,'Segoe UI',sans-serif);">
+              <div style="background:var(--bg-surface,#fff);border:1px solid var(--border-default,#dde3ea);border-radius:12px;padding:28px 36px;text-align:center;max-width:420px;">
+                <h2 style="margin:0 0 8px;color:var(--text-primary,#111827);">${escapeHtml(t("shutdown.title"))}</h2>
+                <p style="margin:0;color:var(--text-secondary,#556275);">${escapeHtml(t("shutdown.desc"))}</p>
+              </div>
+            </div>`;
+        } catch (err) {
+          showToast(err.message, "error");
+        }
+      },
+      { busyKey: "pending.shutting_down" }
+    );
   });
 
-  $("btn-open-outputs").addEventListener("click", () => apiJson("/api/open-folder", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ folder: "outputs" }) }));
-  $("btn-open-outputs-dir").addEventListener("click", () => apiJson("/api/open-folder", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ folder: "outputs" }) }));
-  $("btn-open-models-dir").addEventListener("click", () => apiJson("/api/open-folder", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ folder: "models" }) }));
-  $("btn-refresh-system").addEventListener("click", () => refreshSystem(true));
-  $("btn-refresh-models").addEventListener("click", () => refreshSystem(false));
+  function openFolderAction(folder, controlEl) {
+    return runPendingAction(
+      controlEl,
+      async () => {
+        try {
+          await apiJson("/api/open-folder", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ folder }),
+          });
+        } catch (err) {
+          if (!isAbortError(err)) {
+            showToast(err.message, "error");
+          }
+        }
+      },
+      { busyKey: "pending.opening" }
+    );
+  }
+
+  $("btn-open-outputs").addEventListener("click", () => openFolderAction("outputs", $("btn-open-outputs")));
+  $("btn-open-outputs-dir").addEventListener("click", () => openFolderAction("outputs", $("btn-open-outputs-dir")));
+  $("btn-open-models-dir").addEventListener("click", () => openFolderAction("models", $("btn-open-models-dir")));
+  $("btn-refresh-system").addEventListener("click", () =>
+    runPendingAction($("btn-refresh-system"), () => refreshSystem(true, { notifyError: true }), {
+      busyKey: "pending.refreshing",
+    })
+  );
+  $("btn-refresh-models").addEventListener("click", () =>
+    runPendingAction($("btn-refresh-models"), () => refreshSystem(false, { notifyError: true }), {
+      busyKey: "pending.refreshing",
+    })
+  );
 
   // ---------------------------------------------------------------------------
   // Polling, cancellation & reload reattach helpers
@@ -1235,6 +1914,7 @@
       setPanelCancelButton(opts.cancelBtn, jobId, job.status);
 
       if (job.status === "done") {
+        state.librariesStale = true;
         handle.stop();
         if (slot) clearActiveJob(slot);
         refreshSystem();
@@ -1339,23 +2019,42 @@
       .join("");
   }
 
+  function setInspectLoading(loading) {
+    const ind = $("inspect-loading");
+    if (ind) ind.classList.toggle("hidden", !loading);
+    const grid = $("inspect-grid");
+    if (grid) grid.classList.toggle("is-loading", loading);
+  }
+
   async function runInspect() {
     const { smiles, names } = parseSmilesLines($("encode-smiles-input").value);
     if (!smiles.length) {
+      inspectRunner.abort();
+      setInspectLoading(false);
       state.lastInspect = null;
       $("inspect-summary").textContent = t("encode.inspect_waiting");
       $("inspect-grid").innerHTML = `<div class="empty-state">${escapeHtml(t("encode.inspect_empty"))}</div>`;
       return;
     }
+    setInspectLoading(true);
     try {
-      const res = await apiJson("/api/inspect", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ smiles, names }),
-      });
-      renderInspectResult(res);
+      const outcome = await inspectRunner.run(({ signal }) =>
+        apiJson("/api/inspect", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ smiles, names }),
+          signal,
+        })
+      );
+      if (outcome.stale) return;
+      renderInspectResult(outcome.result);
     } catch (err) {
+      if (isAbortError(err)) return;
       $("inspect-summary").textContent = t("encode.inspect_err", { msg: err.message });
+    } finally {
+      if (!inspectRunner.isPending()) {
+        setInspectLoading(false);
+      }
     }
   }
 
@@ -1420,36 +2119,43 @@
       }
     }
 
-    fileInput.addEventListener("change", async (e) => {
+    fileInput.addEventListener("change", (e) => {
       const file = e.target.files?.[0];
       if (!file) return;
-      const fd = new FormData();
-      fd.append("file", file);
-      try {
-        const data = await apiJson("/api/parse-csv", { method: "POST", body: fd });
-        ctx.data = data;
-        ctx.fileName = file.name;
-        smilesSel.innerHTML = data.columns
-          .map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`)
-          .join("");
-        smilesSel.value = data.smiles_col;
-        const nameOpts = [`<option value="">${escapeHtml(t("encode.auto_number"))}</option>`].concat(
-          data.columns.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`)
-        );
-        nameSel.innerHTML = nameOpts.join("");
-        const guessName = data.columns.find((c) => /name|id|compound|mol/i.test(c) && c !== data.smiles_col) || "";
-        nameSel.value = guessName;
-        if (alwaysShowMapper || data.columns.length > 1) {
-          mapper.classList.remove("hidden");
-        } else {
-          mapper.classList.add("hidden");
-        }
-        applyColumns(true);
-      } catch (err) {
-        showToast(err.message, "error");
-      } finally {
-        e.target.value = "";
-      }
+      const labelEl = document.querySelector(`label[for="${fileInputId}"]`);
+      return runPendingAction(
+        labelEl,
+        async () => {
+          const fd = new FormData();
+          fd.append("file", file);
+          try {
+            const data = await apiJson("/api/parse-csv", { method: "POST", body: fd });
+            ctx.data = data;
+            ctx.fileName = file.name;
+            smilesSel.innerHTML = data.columns
+              .map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`)
+              .join("");
+            smilesSel.value = data.smiles_col;
+            const nameOpts = [`<option value="">${escapeHtml(t("encode.auto_number"))}</option>`].concat(
+              data.columns.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`)
+            );
+            nameSel.innerHTML = nameOpts.join("");
+            const guessName = data.columns.find((c) => /name|id|compound|mol/i.test(c) && c !== data.smiles_col) || "";
+            nameSel.value = guessName;
+            if (alwaysShowMapper || data.columns.length > 1) {
+              mapper.classList.remove("hidden");
+            } else {
+              mapper.classList.add("hidden");
+            }
+            applyColumns(true);
+          } catch (err) {
+            showToast(err.message, "error");
+          } finally {
+            e.target.value = "";
+          }
+        },
+        { busyKey: "pending.importing", inputEl: e.target }
+      );
     });
 
     smilesSel.addEventListener("change", () => applyColumns(false));
@@ -1496,7 +2202,7 @@
 
   function attachEncodeJob(jobId, initialJob = null) {
     const btn = $("btn-run-encode");
-    btn.disabled = true;
+    setControlBusy(btn, true, { busyKey: "pending.running" });
     $("encode-progress-card").classList.remove("hidden");
     $("encode-results").classList.add("hidden");
     pollJob(jobId, {
@@ -1513,13 +2219,13 @@
         state.lastEncodeQueuePos = job.queue_position || 0;
       },
       onDone: (res) => {
-        btn.disabled = false;
+        setControlBusy(btn, false);
         state.lastEncodeStatus = "done";
         renderEncodeResults(res);
         showToast(t("encode.toast_done", { valid: res.valid_count, total: res.total_count }));
       },
       onError: (errMsg, info) => {
-        btn.disabled = false;
+        setControlBusy(btn, false);
         const cancelled = Boolean(info && info.cancelled);
         state.lastEncodeStatus = cancelled ? "cancelled" : "error";
         showToast(errMsg, cancelled ? "info" : "error");
@@ -1537,7 +2243,7 @@
     }
 
     const btn = $("btn-run-encode");
-    btn.disabled = true;
+    setControlBusy(btn, true, { busyKey: "pending.running" });
     state.lastEncodeStatus = "queued";
     $("encode-progress-card").classList.remove("hidden");
     $("encode-results").classList.add("hidden");
@@ -1562,7 +2268,7 @@
       refreshQueue();
       attachEncodeJob(job_id);
     } catch (err) {
-      btn.disabled = false;
+      setControlBusy(btn, false);
       state.lastEncodeStatus = "error";
       applyJobBadge($("encode-status-badge"), "error", 0);
       showToast(err.message, "error");
@@ -1623,7 +2329,7 @@
     }
   });
 
-  function renderEncodeResults(res, { resetPage = true } = {}) {
+  function renderEncodeResults(res, { resetPage = true, refreshLibraries = true } = {}) {
     $("encode-results").classList.remove("hidden");
     $("res-enc-valid").textContent = `${res.valid_count} / ${res.total_count}`;
     $("res-enc-dim").textContent = String(res.dim);
@@ -1635,6 +2341,19 @@
 
     state.lastEncodeResult = res;
     if (resetPage) state.encodePage = 1;
+    const stem = (res.output_npy_name || "").replace(/\.npy$/i, "");
+    const bridgeBar = $("encode-bridge-bar");
+    if (bridgeBar) {
+      const hasLib = Boolean(stem && res.valid_count > 0);
+      bridgeBar.classList.toggle("hidden", !hasLib);
+      if (hasLib) {
+        $("encode-bridge-meta").textContent = t("encode.bridge_meta", { stem, valid: res.valid_count });
+      }
+    }
+    if (refreshLibraries && stem) {
+      loadLibraries(stem).catch((err) => showToast(err.message, "error"));
+    }
+
     renderCosineHeatmap(res.cosine);
     renderPcaPlot(res.pca);
     renderEncodeTablePage();
@@ -1775,6 +2494,36 @@
       } else {
         statusEl.textContent = t("train.data_ready", { n: info.count, sCol: info.sCol, tCol: info.tCol });
       }
+    } else if (info.mode === "replay") {
+      statusEl.textContent = t("train.replay_loaded", { n: info.count });
+    }
+  }
+
+  async function runTrainPreflight(smiles, y, names) {
+    if (!smiles || !smiles.length) return;
+    const seq = ++state.trainPreflightSeq;
+    state.trainPreflightLoading = true;
+    state.dismissedRecs.train = false;
+    renderTrainRecommendations();
+    try {
+      const res = await apiJson("/api/preflight", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ smiles, y: y || null, names: names || null }),
+      });
+      if (seq !== state.trainPreflightSeq) return;
+      state.trainPreflight = res;
+      if (!state.trainTargetProfile && res.target_profile) {
+        state.trainTargetProfile = res.target_profile;
+      }
+    } catch {
+      if (seq !== state.trainPreflightSeq) return;
+      state.trainPreflight = null;
+    } finally {
+      if (seq === state.trainPreflightSeq) {
+        state.trainPreflightLoading = false;
+        renderTrainRecommendations();
+      }
     }
   }
 
@@ -1782,6 +2531,7 @@
     if (!state.trainCsvData) return;
     const sCol = $("train-smiles-col").value;
     const tCol = $("train-target-col").value;
+    state.trainTargetProfile = state.trainCsvData.target_profiles?.[tCol] || null;
     const autodetectEl = $("tr-task-autodetect");
     let autoSwitched = false;
 
@@ -1838,16 +2588,40 @@
     }
   }
 
+  function triggerTrainCsvPreflight({ autoDetectTask = false, notify = false } = {}) {
+    if (!state.trainCsvData) return;
+    const sCol = $("train-smiles-col").value;
+    const tCol = $("train-target-col").value;
+    state.trainTargetProfile = state.trainCsvData.target_profiles?.[tCol] || null;
+    const rawSmiles = [];
+    const rawY = [];
+    const rawNames = [];
+    state.trainCsvData.rows.forEach((r, idx) => {
+      const smi = String(r[sCol] ?? "").trim();
+      const val = String(r[tCol] ?? "").trim();
+      if (!smi) return;
+      rawSmiles.push(smi);
+      rawY.push(val);
+      rawNames.push(`Row_${idx + 1}`);
+    });
+    rebuildTrainDataset({ autoDetectTask, notify });
+    runTrainPreflight(rawSmiles, rawY, rawNames);
+  }
+
   $("btn-load-esol-demo").addEventListener("click", () => {
     if (!state.presets) return;
     const rows = state.presets.train_demo_esol;
     state.trainCsvData = null;
+    state.trainCsvFileName = "esol_demo_24.csv";
+    state.trainTargetProfile = null;
+    state.trainPreflight = null;
     state.trainDataset = {
       smiles: rows.map((r) => r.smiles),
       y: rows.map((r) => r.logS),
       names: rows.map((r) => r.name),
     };
     $("tr-task-type").value = "regression";
+    $("tr-scoring").value = "auto";
     $("tr-model-name").value = "esol_solubility_model";
     $("tr-cv").value = "5";
     $("train-csv-mapper").classList.add("hidden");
@@ -1857,33 +2631,44 @@
     renderTrainDatasetStatus();
     saveWorkbenchState();
     showToast(t("train.esol_toast"));
+    runTrainPreflight(state.trainDataset.smiles, state.trainDataset.y, state.trainDataset.names);
   });
 
-  $("train-file-input").addEventListener("change", async (e) => {
+  $("train-file-input").addEventListener("change", (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const fd = new FormData();
-    fd.append("file", file);
-    try {
-      const data = await apiJson("/api/parse-csv", { method: "POST", body: fd });
-      state.trainCsvData = data;
-      $("train-smiles-col").innerHTML = data.columns.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
-      $("train-smiles-col").value = data.smiles_col;
-      $("train-target-col").innerHTML = data.columns.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
-      if (data.target_candidates.length) {
-        $("train-target-col").value = data.target_candidates[0];
-      }
-      $("train-csv-mapper").classList.remove("hidden");
-      rebuildTrainDataset({ autoDetectTask: true, notify: true });
-    } catch (err) {
-      showToast(err.message, "error");
-    } finally {
-      e.target.value = "";
-    }
+    const labelEl = document.querySelector('label[for="train-file-input"]');
+    return runPendingAction(
+      labelEl,
+      async () => {
+        const fd = new FormData();
+        fd.append("file", file);
+        try {
+          const data = await apiJson("/api/parse-csv", { method: "POST", body: fd });
+          state.trainCsvData = data;
+          state.trainCsvFileName = file.name;
+          state.trainPreflight = null;
+          state.dismissedRecs.train = false;
+          $("train-smiles-col").innerHTML = data.columns.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
+          $("train-smiles-col").value = data.smiles_col;
+          $("train-target-col").innerHTML = data.columns.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
+          if (data.target_candidates.length) {
+            $("train-target-col").value = data.target_candidates[0];
+          }
+          $("train-csv-mapper").classList.remove("hidden");
+          triggerTrainCsvPreflight({ autoDetectTask: true, notify: true });
+        } catch (err) {
+          showToast(err.message, "error");
+        } finally {
+          e.target.value = "";
+        }
+      },
+      { busyKey: "pending.importing", inputEl: e.target }
+    );
   });
 
-  $("train-smiles-col").addEventListener("change", () => rebuildTrainDataset({ autoDetectTask: false, notify: false }));
-  $("train-target-col").addEventListener("change", () => rebuildTrainDataset({ autoDetectTask: true, notify: false }));
+  $("train-smiles-col").addEventListener("change", () => triggerTrainCsvPreflight({ autoDetectTask: false, notify: false }));
+  $("train-target-col").addEventListener("change", () => triggerTrainCsvPreflight({ autoDetectTask: true, notify: false }));
   $("tr-task-type").addEventListener("change", () => {
     const autodetectEl = $("tr-task-autodetect");
     if (autodetectEl) autodetectEl.classList.add("hidden");
@@ -1893,7 +2678,7 @@
 
   function attachTrainJob(jobId, initialJob = null) {
     const btn = $("btn-run-train");
-    btn.disabled = true;
+    setControlBusy(btn, true, { busyKey: "pending.running" });
     $("train-progress-wrap").classList.remove("hidden");
     $("train-results").classList.add("hidden");
     pollJob(jobId, {
@@ -1912,13 +2697,14 @@
         state.lastTrainQueuePos = job.queue_position || 0;
       },
       onDone: (res) => {
-        btn.disabled = false;
+        setControlBusy(btn, false);
         state.lastTrainStatus = "done";
         renderTrainResults(res);
+        refreshSystem(false, { preferredModelName: res.model_name });
         showToast(t("train.toast_saved", { name: res.model_name }));
       },
       onError: (errMsg, info) => {
-        btn.disabled = false;
+        setControlBusy(btn, false);
         const cancelled = Boolean(info && info.cancelled);
         state.lastTrainStatus = cancelled ? "cancelled" : "error";
         showToast(errMsg, cancelled ? "info" : "error");
@@ -1934,13 +2720,14 @@
       return;
     }
     const btn = $("btn-run-train");
-    btn.disabled = true;
+    setControlBusy(btn, true, { busyKey: "pending.running" });
     state.lastTrainStatus = "queued";
     $("train-progress-wrap").classList.remove("hidden");
     $("train-results").classList.add("hidden");
     applyJobBadge($("train-status-badge"), "queued", 0);
     $("train-log-box").textContent = t("train.log_start");
 
+    const scoringVal = $("tr-scoring").value;
     try {
       const { job_id } = await apiJson("/api/train", {
         method: "POST",
@@ -1953,6 +2740,7 @@
           model_name: $("tr-model-name").value || "zao_model",
           n_trials: Number($("tr-trials").value) || 10,
           cv: Number($("tr-cv").value) || 5,
+          scoring: scoringVal && scoringVal !== "auto" ? scoringVal : null,
           search_blocks: $("tr-search-blocks").checked,
           use_zao: $("tr-use-zao").checked,
           use_mordred: $("tr-use-mordred").checked,
@@ -1964,7 +2752,7 @@
       refreshQueue();
       attachTrainJob(job_id);
     } catch (err) {
-      btn.disabled = false;
+      setControlBusy(btn, false);
       state.lastTrainStatus = "error";
       applyJobBadge($("train-status-badge"), "error", 0);
       showToast(err.message, "error");
@@ -1974,6 +2762,10 @@
   function renderTrainResults(res) {
     state.lastTrainResult = res;
     $("train-results").classList.remove("hidden");
+    const trainBridgeMeta = $("train-bridge-meta");
+    if (trainBridgeMeta) {
+      trainBridgeMeta.textContent = t("train.bridge_meta", { name: res.model_name || "-" });
+    }
     const metricItems = [
       `<div class="metric-box"><span class="metric-label">${escapeHtml(t("train.metric_elapsed"))}</span><strong>${res.elapsed_sec}s</strong></div>`,
       `<div class="metric-box"><span class="metric-label">CV (SVM / LGB)</span><strong>${res.cv_scores?.kernel ?? "-"} / ${res.cv_scores?.trees ?? "-"}</strong></div>`,
@@ -2060,7 +2852,7 @@
 
   function attachPredictJob(jobId, initialJob = null) {
     const btn = $("btn-run-predict");
-    btn.disabled = true;
+    setControlBusy(btn, true, { busyKey: "pending.running" });
     $("pred-progress-wrap").classList.remove("hidden");
     $("pred-results").classList.add("hidden");
     pollJob(jobId, {
@@ -2077,13 +2869,13 @@
         state.lastPredictQueuePos = job.queue_position || 0;
       },
       onDone: (res) => {
-        btn.disabled = false;
+        setControlBusy(btn, false);
         state.lastPredictStatus = "done";
         renderPredictResults(res);
         showToast(t("predict.toast_done", { sec: res.elapsed_sec }));
       },
       onError: (errMsg, info) => {
-        btn.disabled = false;
+        setControlBusy(btn, false);
         const cancelled = Boolean(info && info.cancelled);
         state.lastPredictStatus = cancelled ? "cancelled" : "error";
         showToast(errMsg, cancelled ? "info" : "error");
@@ -2105,7 +2897,7 @@
       return;
     }
     const btn = $("btn-run-predict");
-    btn.disabled = true;
+    setControlBusy(btn, true, { busyKey: "pending.running" });
     state.lastPredictStatus = "queued";
     $("pred-progress-wrap").classList.remove("hidden");
     $("pred-results").classList.add("hidden");
@@ -2121,7 +2913,7 @@
       refreshQueue();
       attachPredictJob(job_id);
     } catch (err) {
-      btn.disabled = false;
+      setControlBusy(btn, false);
       state.lastPredictStatus = "error";
       applyJobBadge($("pred-status-badge"), "error", 0);
       showToast(err.message, "error");
@@ -2209,7 +3001,7 @@
       .join("");
   }
 
-  $("btn-run-scaffold").addEventListener("click", async () => {
+  $("btn-run-scaffold").addEventListener("click", () => {
     const { smiles, names } = parseSmilesLines($("scaffold-smiles-input").value);
     if (!smiles.length) {
       showToast(t("scaffold.toast_no_smiles"), "error");
@@ -2217,25 +3009,31 @@
     }
     const mode = $("scaf-mode").value;
     const paramVal = Number($("scaf-param").value);
-    try {
-      const res = await apiJson("/api/scaffold", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          smiles,
-          names,
-          scaffold_type: $("scaf-type").value,
-          split_mode: mode,
-          n_splits: mode === "kfold" ? Math.round(paramVal) : 5,
-          test_size: mode === "shuffle" ? paramVal : 0.2,
-        }),
-      });
-      renderScaffoldResults(res);
-      showToast(t("scaffold.toast_done", { total: res.total_molecules, unique: res.unique_scaffolds }));
-      refreshSystem();
-    } catch (err) {
-      showToast(err.message, "error");
-    }
+    return runPendingAction(
+      $("btn-run-scaffold"),
+      async () => {
+        try {
+          const res = await apiJson("/api/scaffold", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              smiles,
+              names,
+              scaffold_type: $("scaf-type").value,
+              split_mode: mode,
+              n_splits: mode === "kfold" ? Math.round(paramVal) : 5,
+              test_size: mode === "shuffle" ? paramVal : 0.2,
+            }),
+          });
+          renderScaffoldResults(res);
+          showToast(t("scaffold.toast_done", { total: res.total_molecules, unique: res.unique_scaffolds }));
+          refreshSystem();
+        } catch (err) {
+          showToast(err.message, "error");
+        }
+      },
+      { busyKey: "pending.splitting" }
+    );
   });
 
   // ---------------------------------------------------------------------------
@@ -2303,46 +3101,78 @@
     devSel.innerHTML = devs.map((d) => `<option value="${escapeHtml(d)}">${escapeHtml(d)}</option>`).join("");
     devSel.value = devs.includes(prevDev) ? prevDev : status.default_device || "auto";
 
-    $("btn-run-egmof-gen").disabled = !(status.binary_found && status.models_ready);
-    $("btn-run-egmof-gen").title =
+    const genBtn = $("btn-run-egmof-gen");
+    if (!activePendingControls.has(genBtn)) {
+      genBtn.disabled = !(status.binary_found && status.models_ready);
+    }
+    genBtn.title =
       status.binary_found && status.models_ready ? t("egmof.gen_title_ok") : t("egmof.gen_title_no");
 
-    $("btn-egmof-build-cif").disabled = !status.cif_builder_ready;
-    $("btn-egmof-build-cif").title = status.cif_builder_ready ? t("egmof.cif_title_ok") : t("egmof.cif_title_no");
-  }
-
-  async function refreshEgmofStatus() {
-    try {
-      const status = await apiJson("/api/egmof/status");
-      renderEgmofStatus(status);
-    } catch {
-      // ignore if backend starting
+    const cifBtn = $("btn-egmof-build-cif");
+    if (!activePendingControls.has(cifBtn)) {
+      cifBtn.disabled = !status.cif_builder_ready;
     }
+    cifBtn.title = status.cif_builder_ready ? t("egmof.cif_title_ok") : t("egmof.cif_title_no");
   }
 
-  $("btn-egmof-refresh").addEventListener("click", async () => {
-    await refreshEgmofStatus();
-    showToast(t("egmof.toast_refreshed"));
-  });
-
-  $("btn-save-egmof-config").addEventListener("click", async () => {
+  async function refreshEgmofStatus({ silent = true } = {}) {
     try {
-      const status = await apiJson("/api/egmof/config", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          egmof_rs_bin: $("cfg-egmof-bin").value.trim(),
-          models_dir: $("cfg-egmof-models").value.trim(),
-          egmof_repo_dir: $("cfg-egmof-repo").value.trim(),
-          egmof_python_bin: $("cfg-egmof-python").value.trim(),
-        }),
-      });
-      renderEgmofStatus(status);
-      showToast(t("egmof.toast_saved"));
+      const outcome = await egmofStatusRunner.run(({ signal }) =>
+        apiJson("/api/egmof/status", { signal })
+      );
+      if (outcome.stale) return false;
+      renderEgmofStatus(outcome.result);
+      return true;
     } catch (err) {
-      showToast(err.message, "error");
+      if (isAbortError(err)) return false;
+      if (!silent) throw err;
+      return false;
     }
-  });
+  }
+
+  $("btn-egmof-refresh").addEventListener("click", () =>
+    runPendingAction(
+      $("btn-egmof-refresh"),
+      async () => {
+        try {
+          const updated = await refreshEgmofStatus({ silent: false });
+          if (updated) {
+            showToast(t("egmof.toast_refreshed"));
+          }
+        } catch (err) {
+          if (!isAbortError(err)) {
+            showToast(err.message, "error");
+          }
+        }
+      },
+      { busyKey: "pending.checking" }
+    )
+  );
+
+  $("btn-save-egmof-config").addEventListener("click", () =>
+    runPendingAction(
+      $("btn-save-egmof-config"),
+      async () => {
+        try {
+          const status = await apiJson("/api/egmof/config", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              egmof_rs_bin: $("cfg-egmof-bin").value.trim(),
+              models_dir: $("cfg-egmof-models").value.trim(),
+              egmof_repo_dir: $("cfg-egmof-repo").value.trim(),
+              egmof_python_bin: $("cfg-egmof-python").value.trim(),
+            }),
+          });
+          renderEgmofStatus(status);
+          showToast(t("egmof.toast_saved"));
+        } catch (err) {
+          showToast(err.message, "error");
+        }
+      },
+      { busyKey: "pending.saving" }
+    )
+  );
 
   function renderEgmofMofs(mofs, metrics = null, mofCsvName = null) {
     state.egmofMofs = mofs || [];
@@ -2383,7 +3213,7 @@
         const wmseTxt = m.wmse === null || m.wmse === undefined ? "-" : Number(m.wmse).toFixed(4);
         const predTxt = m.pred_value === null || m.pred_value === undefined ? "-" : Number(m.pred_value).toFixed(2);
         return `<tr>
-          <td><input type="checkbox" class="egmof-mof-check" data-filename="${escapeHtml(m.filename)}" checked /></td>
+          <td><input type="checkbox" class="egmof-mof-check" data-filename="${escapeHtml(m.filename)}" aria-label="${escapeHtml(t("egmof.select_mof_aria", { name: m.filename }))}" checked /></td>
           <td>${m.index + 1}</td>
           <td class="mono-cell" title="${escapeHtml(m.filename)}">${escapeHtml(m.filename)}</td>
           <td><code>${escapeHtml(m.topology || "-")}</code></td>
@@ -2499,20 +3329,28 @@
   async function runExtractLinkers(metrics = null, mofCsvName = null) {
     const mofs = parseMofTextarea($("egmof-mof-input").value);
     if (!mofs.length) {
+      extractLinkersRunner.abort();
+      $("egmof-linker-grid")?.classList.remove("is-loading");
       showToast(t("egmof.toast_need_mofs"), "error");
       return;
     }
+    $("egmof-linker-grid")?.classList.add("is-loading");
     try {
-      const data = await apiJson("/api/egmof/extract-linkers", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          mofs,
-          capping_mode: $("egmof-cap-mode").value,
-          deduplicate: $("egmof-dedup").checked,
-          save_csv: true,
-        }),
-      });
+      const outcome = await extractLinkersRunner.run(({ signal }) =>
+        apiJson("/api/egmof/extract-linkers", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            mofs,
+            capping_mode: $("egmof-cap-mode").value,
+            deduplicate: $("egmof-dedup").checked,
+            save_csv: true,
+          }),
+          signal,
+        })
+      );
+      if (outcome.stale) return;
+      const data = outcome.result;
       renderEgmofExtraction(data, metrics, mofCsvName);
       refreshSystem();
       showToast(
@@ -2522,37 +3360,59 @@
         })
       );
     } catch (err) {
+      if (isAbortError(err)) return;
       showToast(err.message, "error");
+    } finally {
+      if (!extractLinkersRunner.isPending()) {
+        $("egmof-linker-grid")?.classList.remove("is-loading");
+      }
     }
   }
 
-  $("btn-load-egmof-demo").addEventListener("click", async () => {
-    try {
-      const data = await apiJson("/api/egmof/demo");
-      $("egmof-mof-input").value = formatMofTextarea(data.mofs || []);
-      await runExtractLinkers();
-    } catch (err) {
-      showToast(err.message, "error");
-    }
-  });
+  $("btn-load-egmof-demo").addEventListener("click", () =>
+    runPendingAction(
+      $("btn-load-egmof-demo"),
+      async () => {
+        try {
+          const data = await apiJson("/api/egmof/demo");
+          $("egmof-mof-input").value = formatMofTextarea(data.mofs || []);
+          await runExtractLinkers();
+        } catch (err) {
+          if (!isAbortError(err)) showToast(err.message, "error");
+        }
+      },
+      { busyKey: "pending.loading" }
+    )
+  );
 
-  $("egmof-file-input").addEventListener("change", async (e) => {
+  $("egmof-file-input").addEventListener("change", (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const fd = new FormData();
-    fd.append("file", file);
-    try {
-      const data = await apiJson("/api/egmof/parse-mof-csv", { method: "POST", body: fd });
-      $("egmof-mof-input").value = formatMofTextarea(data.mofs || []);
-      await runExtractLinkers();
-    } catch (err) {
-      showToast(err.message, "error");
-    } finally {
-      e.target.value = "";
-    }
+    const labelEl = document.querySelector('label[for="egmof-file-input"]');
+    return runPendingAction(
+      labelEl,
+      async () => {
+        const fd = new FormData();
+        fd.append("file", file);
+        try {
+          const data = await apiJson("/api/egmof/parse-mof-csv", { method: "POST", body: fd });
+          $("egmof-mof-input").value = formatMofTextarea(data.mofs || []);
+          await runExtractLinkers();
+        } catch (err) {
+          if (!isAbortError(err)) showToast(err.message, "error");
+        } finally {
+          e.target.value = "";
+        }
+      },
+      { busyKey: "pending.importing", inputEl: e.target }
+    );
   });
 
-  $("btn-extract-linkers").addEventListener("click", () => runExtractLinkers());
+  $("btn-extract-linkers").addEventListener("click", () =>
+    runPendingAction($("btn-extract-linkers"), () => runExtractLinkers(), {
+      busyKey: "pending.extracting",
+    })
+  );
   $("egmof-cap-mode").addEventListener("change", () => {
     if ($("egmof-mof-input").value.trim()) {
       runExtractLinkers(null, state.egmofMofCsvName);
@@ -2581,7 +3441,7 @@
 
   function attachEgmofGenJob(jobId, initialJob = null) {
     const btn = $("btn-run-egmof-gen");
-    btn.disabled = true;
+    setControlBusy(btn, true, { busyKey: "pending.running" });
     $("egmof-gen-progress-wrap").classList.remove("hidden");
     pollJob(jobId, {
       slot: "egmof_generate",
@@ -2594,7 +3454,7 @@
         state.lastEgmofGenQueuePos = job.queue_position || 0;
       },
       onDone: (res) => {
-        btn.disabled = false;
+        setControlBusy(btn, false);
         state.lastEgmofGenStatus = "done";
         $("egmof-mof-input").value = formatMofTextarea(res.raw_mofs || []);
         renderEgmofExtraction(res, res.metrics || null, res.mof_csv_name || null);
@@ -2606,7 +3466,7 @@
         );
       },
       onError: (errMsg, info) => {
-        btn.disabled = false;
+        setControlBusy(btn, false);
         const cancelled = Boolean(info && info.cancelled);
         state.lastEgmofGenStatus = cancelled ? "cancelled" : "error";
         showToast(errMsg, cancelled ? "info" : "error");
@@ -2616,21 +3476,27 @@
 
   function attachEgmofCifJob(jobId, initialJob = null) {
     const btn = $("btn-egmof-build-cif");
-    btn.disabled = true;
+    setControlBusy(btn, true, { busyKey: "pending.running" });
     $("egmof-cif-progress-wrap").classList.remove("hidden");
     pollJob(jobId, {
       slot: "egmof_cif",
       logEl: $("egmof-cif-log-box"),
+      badgeEl: $("egmof-cif-status-badge"),
       cancelBtn: $("btn-cancel-egmof-cif"),
       initialJob,
+      onStatus: (status, job) => {
+        state.lastEgmofCifStatus = status;
+        state.lastEgmofCifQueuePos = job.queue_position || 0;
+      },
       onDone: (res) => {
-        btn.disabled = false;
+        setControlBusy(btn, false);
         $("dl-egmof-cif-zip").href = `/api/download/outputs/${encodeURIComponent(res.zip_filename)}`;
         $("dl-egmof-cif-zip").classList.remove("hidden");
         showToast(t("egmof.toast_cif_done", { ok: res.success_count, req: res.requested_count }));
       },
       onError: (errMsg, info) => {
-        btn.disabled = false;
+        setControlBusy(btn, false);
+        state.lastEgmofCifStatus = info?.cancelled ? "cancelled" : "error";
         showToast(errMsg, info && info.cancelled ? "info" : "error");
       },
     });
@@ -2638,7 +3504,7 @@
 
   $("btn-run-egmof-gen").addEventListener("click", async () => {
     const btn = $("btn-run-egmof-gen");
-    btn.disabled = true;
+    setControlBusy(btn, true, { busyKey: "pending.running" });
     state.lastEgmofGenStatus = "queued";
     $("egmof-gen-progress-wrap").classList.remove("hidden");
     applyJobBadge($("egmof-gen-status-badge"), "queued", 0);
@@ -2666,7 +3532,7 @@
       refreshQueue();
       attachEgmofGenJob(job_id);
     } catch (err) {
-      btn.disabled = false;
+      setControlBusy(btn, false);
       state.lastEgmofGenStatus = "error";
       applyJobBadge($("egmof-gen-status-badge"), "error", 0);
       showToast(err.message, "error");
@@ -2683,8 +3549,11 @@
     }
 
     const btn = $("btn-egmof-build-cif");
-    btn.disabled = true;
+    setControlBusy(btn, true, { busyKey: "pending.running" });
     $("egmof-cif-progress-wrap").classList.remove("hidden");
+    state.lastEgmofCifStatus = "queued";
+    state.lastEgmofCifQueuePos = 0;
+    applyJobBadge($("egmof-cif-status-badge"), "queued", 0);
     $("egmof-cif-log-box").textContent = t("egmof.cif_log_start", { n: selected.length });
     $("dl-egmof-cif-zip").classList.add("hidden");
 
@@ -2701,10 +3570,139 @@
       refreshQueue();
       attachEgmofCifJob(job_id);
     } catch (err) {
-      btn.disabled = false;
+      setControlBusy(btn, false);
+      state.lastEgmofCifStatus = "error";
+      applyJobBadge($("egmof-cif-status-badge"), "error", 0);
       showToast(err.message, "error");
     }
   });
+
+  // ---------------------------------------------------------------------------
+  // Shared: cross-panel handoff router
+  // ---------------------------------------------------------------------------
+
+  function formatMoleculeLines(molecules) {
+    return (molecules || [])
+      .filter((m) => m && m.smiles)
+      .map((m, idx) => `${m.name || `Mol_${idx + 1}`},${m.smiles}`)
+      .join("\n");
+  }
+
+  async function handoffToPanel(target, payload = {}) {
+    const molecules = (payload.molecules || []).filter((m) => m && m.smiles);
+    const lines = typeof payload.lines === "string" ? payload.lines : formatMoleculeLines(molecules);
+    const count = payload.count ?? molecules.length;
+
+    if (target === "encode") {
+      if (!lines.trim()) {
+        showToast(t("handoff.toast_empty"), "error");
+        return false;
+      }
+      $("encode-smiles-input").value = lines;
+      $("encode-csv-mapper").classList.add("hidden");
+      if (payload.prefix) $("enc-prefix").value = payload.prefix;
+      activateTab("tab-btn-encode", { focusTarget: "panel" });
+      runInspect();
+      if (!payload.silent) {
+        showToast(payload.toast || t("handoff.toast_encode", { n: count }));
+      }
+      return true;
+    }
+
+    if (target === "predict") {
+      if (lines.trim()) {
+        $("pred-smiles-input").value = lines;
+      } else if (!payload.modelName) {
+        showToast(t("handoff.toast_empty"), "error");
+        return false;
+      }
+      activateTab("tab-btn-train", { focusTarget: payload.focusInput ? "none" : "panel" });
+      if (payload.modelName) {
+        const sel = $("pred-model-select");
+        if (Array.from(sel.options).some((o) => o.value === payload.modelName)) {
+          sel.value = payload.modelName;
+        } else {
+          await refreshSystem(false, { preferredModelName: payload.modelName });
+        }
+      }
+      const predCard = $("card-predict");
+      if (predCard && typeof predCard.scrollIntoView === "function") {
+        predCard.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
+      if (payload.focusInput) {
+        $("pred-smiles-input").focus();
+      }
+      if (!payload.silent) {
+        showToast(
+          payload.toast ||
+            (payload.modelName && !lines.trim()
+              ? t("handoff.toast_predict_model", { name: payload.modelName })
+              : t("handoff.toast_predict", { n: count }))
+        );
+      }
+      return true;
+    }
+
+    if (target === "scaffold") {
+      if (!lines.trim()) {
+        showToast(t("handoff.toast_empty"), "error");
+        return false;
+      }
+      $("scaffold-smiles-input").value = lines;
+      activateTab("tab-btn-scaffold", { focusTarget: "panel" });
+      if (!payload.silent) {
+        showToast(payload.toast || t("handoff.toast_scaffold", { n: count }));
+      }
+      return true;
+    }
+
+    if (target === "search") {
+      activateTab("tab-btn-search", { focusTarget: "panel" });
+      if (payload.library) {
+        await loadLibraries(payload.library);
+      } else if (!state.libraries || !state.libraries.length) {
+        await loadLibraries();
+      }
+      const hasIndex = payload.queryIndex !== undefined && payload.queryIndex !== null && payload.queryIndex !== "";
+      if (payload.library && hasIndex) {
+        setSearchMode("library");
+        const sel = $("search-query-index");
+        if (Array.from(sel.options).some((o) => o.value === String(payload.queryIndex) && !o.disabled)) {
+          sel.value = String(payload.queryIndex);
+        } else if (payload.querySmiles) {
+          setSearchMode("new");
+          $("search-query-smiles").value = payload.querySmiles;
+        }
+      } else if (payload.querySmiles) {
+        setSearchMode("new");
+        $("search-query-smiles").value = payload.querySmiles;
+      }
+      if (!payload.silent) {
+        const msg =
+          payload.toast ||
+          (payload.queryName || payload.querySmiles
+            ? t("handoff.toast_search_mol", { name: payload.queryName || payload.querySmiles })
+            : t("handoff.toast_search_lib", { stem: payload.library || $("search-library").value || "" }));
+        showToast(msg);
+      }
+      return true;
+    }
+
+    if (target === "cluster") {
+      activateTab("tab-btn-cluster", { focusTarget: "panel" });
+      if (payload.library) {
+        await loadLibraries(payload.library);
+      } else if (!state.libraries || !state.libraries.length) {
+        await loadLibraries();
+      }
+      if (!payload.silent) {
+        showToast(payload.toast || t("handoff.toast_cluster_lib", { stem: payload.library || $("cluster-library").value || "" }));
+      }
+      return true;
+    }
+
+    return false;
+  }
 
   function sendLinkersToZao(targetMode) {
     const linkers = state.egmofExtracted?.linkers || [];
@@ -2720,29 +3718,38 @@
       showToast(t("egmof.toast_none_eligible"), "error");
       return;
     }
-    const lines = filtered.map((item) => `${item.linker_id},${item.capped_smiles}`).join("\n");
-
-    if (targetMode === "encode") {
-      $("encode-smiles-input").value = lines;
-      $("encode-csv-mapper").classList.add("hidden");
-      $("enc-prefix").value = "egmof_linkers_zao";
-      window.ZaoNav.activateTab("tab-btn-encode", { focusTarget: "panel" });
-      runInspect();
-      showToast(t("egmof.toast_sent_encode", { n: filtered.length }));
-    } else if (targetMode === "predict") {
-      $("pred-smiles-input").value = lines;
-      window.ZaoNav.activateTab("tab-btn-train", { focusTarget: "panel" });
-      showToast(t("egmof.toast_sent_predict", { n: filtered.length }));
-    } else if (targetMode === "scaffold") {
-      $("scaffold-smiles-input").value = lines;
-      window.ZaoNav.activateTab("tab-btn-scaffold", { focusTarget: "panel" });
-      showToast(t("egmof.toast_sent_scaffold", { n: filtered.length }));
-    }
+    const molecules = filtered.map((item) => ({ name: item.linker_id, smiles: item.capped_smiles }));
+    const toastKey =
+      targetMode === "encode"
+        ? "egmof.toast_sent_encode"
+        : targetMode === "predict"
+          ? "egmof.toast_sent_predict"
+          : "egmof.toast_sent_scaffold";
+    handoffToPanel(targetMode, {
+      molecules,
+      prefix: targetMode === "encode" ? "egmof_linkers_zao" : undefined,
+      toast: t(toastKey, { n: filtered.length }),
+    });
   }
 
   $("btn-send-zao-encode").addEventListener("click", () => sendLinkersToZao("encode"));
   $("btn-send-zao-predict").addEventListener("click", () => sendLinkersToZao("predict"));
   $("btn-send-zao-scaffold").addEventListener("click", () => sendLinkersToZao("scaffold"));
+
+  $("btn-encode-to-search").addEventListener("click", () => {
+    const stem = (state.lastEncodeResult?.output_npy_name || "").replace(/\.npy$/i, "");
+    if (!stem) return;
+    handoffToPanel("search", { library: stem });
+  });
+  $("btn-encode-to-cluster").addEventListener("click", () => {
+    const stem = (state.lastEncodeResult?.output_npy_name || "").replace(/\.npy$/i, "");
+    if (!stem) return;
+    handoffToPanel("cluster", { library: stem });
+  });
+  $("btn-train-to-predict").addEventListener("click", () => {
+    const modelName = state.lastTrainResult?.model_name || $("pred-model-select").value;
+    handoffToPanel("predict", { modelName, focusInput: true });
+  });
 
   // ---------------------------------------------------------------------------
   // Shared: embedding libraries
@@ -2858,16 +3865,39 @@
   }
 
   async function loadLibraries(selectedStem, { loadMolecules = true } = {}) {
-    let data;
+    let outcome;
     try {
-      data = await apiJson("/api/libraries");
+      outcome = await librariesRunner.run(({ signal }) => apiJson("/api/libraries", { signal }));
     } catch (err) {
+      if (isAbortError(err)) return;
       showToast(t("search.err_read_libs", { msg: err.message }), "error");
       return;
     }
-    state.libraries = data.libraries || [];
+    if (outcome.stale) return;
+    state.libraries = outcome.result.libraries || [];
+    state.librariesLoaded = true;
+    state.librariesLoadedAt = Date.now();
+    state.librariesStale = false;
     renderLibraryDropdowns(selectedStem);
-    if (loadMolecules) {
+    if (loadMolecules || activePanelId() === "panel-search") {
+      await loadLibraryMolecules();
+    }
+  }
+
+  async function ensureLibrariesLoaded({ loadMolecules = true } = {}) {
+    if (tabLoaderInFlight.libraries) return;
+    const needsLibs =
+      !state.librariesLoaded ||
+      state.librariesStale ||
+      Date.now() - state.librariesLoadedAt > LIBRARIES_TTL_MS;
+    if (needsLibs) {
+      tabLoaderInFlight.libraries = true;
+      try {
+        await loadLibraries(undefined, { loadMolecules });
+      } finally {
+        tabLoaderInFlight.libraries = false;
+      }
+    } else if (loadMolecules && !state.lastLibraryMolecules && $("search-library").value) {
       await loadLibraryMolecules();
     }
   }
@@ -2878,6 +3908,15 @@
     $(`${prefix}-library-meta`).textContent = lib
       ? t("search.lib_meta", { n: lib.n_molecules, dim: lib.dim, size: lib.size_kb, mtime: lib.mtime })
       : "";
+    if (prefix === "cluster") {
+      if (lib && lib.usable && lib.n_molecules > 0) {
+        const rec = computeClusterRecommendation(lib.n_molecules);
+        state.clusterRec = rec ? { stem: lib.stem, n_molecules: lib.n_molecules, ...rec } : null;
+      } else {
+        state.clusterRec = null;
+      }
+      renderClusterRecommendations();
+    }
   }
 
   function updateMoleculePager(data) {
@@ -2944,19 +3983,13 @@
     if (resetOffset) state.molOffset = 0;
     const stem = $("search-library").value;
     const sel = $("search-query-index");
-    if (state.molAbortController) {
-      state.molAbortController.abort();
-      state.molAbortController = null;
-    }
-    const reqId = ++state.molRequestSeq;
     if (!stem) {
+      libraryMoleculesRunner.abort();
       state.lastLibraryMolecules = null;
       sel.innerHTML = "";
       updateMoleculePager(null);
       return;
     }
-    const controller = new AbortController();
-    state.molAbortController = controller;
     const params = new URLSearchParams({
       offset: String(state.molOffset),
       limit: String(state.molLimit),
@@ -2965,13 +3998,11 @@
       params.set("q", state.molQuery);
     }
     try {
-      const data = await apiJson(
-        `/api/libraries/${encodeURIComponent(stem)}/molecules?${params.toString()}`,
-        { signal: controller.signal }
+      const outcome = await libraryMoleculesRunner.run(({ signal }) =>
+        apiJson(`/api/libraries/${encodeURIComponent(stem)}/molecules?${params.toString()}`, { signal })
       );
-      if (reqId !== state.molRequestSeq || stem !== $("search-library").value) {
-        return;
-      }
+      if (outcome.stale || stem !== $("search-library").value) return;
+      const data = outcome.result;
       if (data.molecules.length === 0 && data.offset > 0 && data.filtered_total > 0) {
         state.molOffset = 0;
         await loadLibraryMolecules();
@@ -2980,14 +4011,9 @@
       state.molOffset = Number(data.offset ?? state.molOffset);
       renderLibraryMolecules(data);
     } catch (err) {
-      if (err && err.name === "AbortError") return;
-      if (reqId !== state.molRequestSeq) return;
+      if (isAbortError(err)) return;
       sel.innerHTML = `<option value="">${escapeHtml(err.message)}</option>`;
       updateMoleculePager(null);
-    } finally {
-      if (state.molAbortController === controller) {
-        state.molAbortController = null;
-      }
     }
   }
 
@@ -3001,14 +4027,18 @@
     state.searchMode = mode;
     $("search-mode-lib").classList.toggle("active", mode === "library");
     $("search-mode-new").classList.toggle("active", mode === "new");
+    syncToggleGroupPressed($("search-mode-lib").closest(".segmented"), "button", (btn) => btn.dataset.mode === mode);
     $("search-query-lib-wrap").classList.toggle("hidden", mode !== "library");
     $("search-query-new-wrap").classList.toggle("hidden", mode !== "new");
     $("search-exclude-self").closest(".switch-row").classList.toggle("hidden", mode !== "library");
   }
 
   function updateSearchMinScoreVal() {
-    const v = Number($("search-min-score").value);
-    $("search-min-score-val").textContent = v < 0 ? t("search.min_score_any") : `≥ ${v.toFixed(2)}`;
+    const input = $("search-min-score");
+    const v = Number(input.value);
+    const text = v < 0 ? t("search.min_score_any") : `≥ ${v.toFixed(2)}`;
+    $("search-min-score-val").textContent = text;
+    setRangeValueText(input, text);
   }
 
   $("search-mode-lib").addEventListener("click", () => setSearchMode("library"));
@@ -3046,8 +4076,15 @@
     state.molOffset = state.molOffset + state.molLimit;
     loadLibraryMolecules();
   });
-  $("cluster-library").addEventListener("change", () => updateLibraryMeta("cluster"));
-  $("btn-refresh-libraries").addEventListener("click", () => loadLibraries());
+  $("cluster-library").addEventListener("change", () => {
+    state.dismissedRecs.cluster = false;
+    updateLibraryMeta("cluster");
+  });
+  $("btn-refresh-libraries").addEventListener("click", () =>
+    runPendingAction($("btn-refresh-libraries"), () => loadLibraries(), {
+      busyKey: "pending.refreshing",
+    })
+  );
 
   $("search-min-score").addEventListener("input", updateSearchMinScoreVal);
 
@@ -3061,6 +4098,14 @@
     const bar = opts.hideScore
       ? `<div class="muted-text" style="font-size:12px;">${opts.extra || ""}</div>`
       : `<div class="sim-bar"><div class="track"><div class="fill" style="width:${pct.toFixed(1)}%"></div></div><span class="val">${fmtScore(h.score)}</span></div>`;
+    const libAttr = opts.library ? ` data-library="${escapeHtml(opts.library)}"` : "";
+    const idxAttr = h.index !== undefined && h.index !== null ? ` data-index="${escapeHtml(h.index)}"` : "";
+    const actions = h.smiles
+      ? `<div class="hit-card-actions">
+          <button type="button" class="hit-card-action" data-card-action="search" data-smiles="${escapeHtml(h.smiles)}" data-name="${escapeHtml(h.name || "")}"${libAttr}${idxAttr} title="${escapeHtml(t("handoff.card_search_title"))}">${escapeHtml(t("handoff.card_search"))}</button>
+          <button type="button" class="hit-card-action" data-card-action="predict" data-smiles="${escapeHtml(h.smiles)}" data-name="${escapeHtml(h.name || "")}" title="${escapeHtml(t("handoff.card_predict_title"))}">${escapeHtml(t("handoff.card_predict"))}</button>
+        </div>`
+      : "";
     return `
       <div class="mol-card hit-card" title="${escapeHtml(h.smiles)}">
         <span class="hit-rank">#${h.rank}</span>
@@ -3068,8 +4113,35 @@
         <div class="hit-name">${escapeHtml(h.name)}</div>
         <div class="hit-smiles">${escapeHtml(h.smiles)}</div>
         ${bar}
+        ${actions}
       </div>`;
   }
+
+  function handleMoleculeCardAction(e) {
+    const btn = e.target.closest("[data-card-action]");
+    if (!btn) return;
+    const action = btn.dataset.cardAction;
+    const smiles = btn.dataset.smiles || "";
+    const name = btn.dataset.name || "";
+    if (!smiles) return;
+    if (action === "search") {
+      handoffToPanel("search", {
+        library: btn.dataset.library || undefined,
+        queryIndex: btn.dataset.index !== undefined && btn.dataset.index !== "" ? Number(btn.dataset.index) : undefined,
+        querySmiles: smiles,
+        queryName: name || smiles,
+      });
+    } else if (action === "predict") {
+      handoffToPanel("predict", {
+        molecules: [{ name: name || "Mol_1", smiles }],
+        focusInput: false,
+      });
+    }
+  }
+
+  $("search-hit-grid").addEventListener("click", handleMoleculeCardAction);
+  $("cluster-pick-grid").addEventListener("click", handleMoleculeCardAction);
+  $("cluster-list").addEventListener("click", handleMoleculeCardAction);
 
   function renderSearchResults(res) {
     state.lastSearchResult = res;
@@ -3082,8 +4154,16 @@
         <div class="muted-text" style="margin-top:4px;">${escapeHtml(t("search.result_summary", { lib: res.library, size: res.library_size, returned: res.returned }))}</div>
       </div>`;
     $("search-result-meta").textContent = res.top_score !== null ? t("search.top_score", { score: fmtScore(res.top_score) }) : "";
+    const searchBridge = $("search-bridge-bar");
+    if (searchBridge) {
+      const hasHits = Boolean(res.hits && res.hits.length);
+      searchBridge.classList.toggle("hidden", !hasHits);
+      if (hasHits) {
+        $("search-bridge-meta").textContent = t("search.bridge_meta", { n: res.hits.length });
+      }
+    }
     $("search-hit-grid").innerHTML = res.hits.length
-      ? res.hits.map((h) => hitCard(h)).join("")
+      ? res.hits.map((h) => hitCard(h, { library: res.library })).join("")
       : `<div class="empty-state">${escapeHtml(t("search.no_hits"))}</div>`;
     const dl = $("dl-search-csv");
     if (res.output_csv_name) {
@@ -3094,9 +4174,22 @@
     }
   }
 
+  function sendSearchHitsTo(target) {
+    const hits = state.lastSearchResult?.hits || [];
+    const molecules = hits.filter((h) => h.smiles).map((h) => ({ name: h.name, smiles: h.smiles }));
+    handoffToPanel(target, {
+      molecules,
+      prefix: target === "encode" ? `${state.lastSearchResult?.library || "search"}_hits` : undefined,
+    });
+  }
+
+  $("btn-search-to-predict").addEventListener("click", () => sendSearchHitsTo("predict"));
+  $("btn-search-to-encode").addEventListener("click", () => sendSearchHitsTo("encode"));
+  $("btn-search-to-scaffold").addEventListener("click", () => sendSearchHitsTo("scaffold"));
+
   function attachSearchJob(jobId, initialJob = null) {
     const btn = $("btn-run-search");
-    btn.disabled = true;
+    setControlBusy(btn, true, { busyKey: "pending.running" });
     $("search-progress-card").classList.remove("hidden");
     pollJob(jobId, {
       slot: "search",
@@ -3113,13 +4206,13 @@
         state.lastSearchQueuePos = job.queue_position || 0;
       },
       onDone: (res) => {
-        btn.disabled = false;
+        setControlBusy(btn, false);
         state.lastSearchStatus = "done";
         renderSearchResults(res);
         showToast(t("search.toast_done", { returned: res.returned }));
       },
       onError: (msg, info) => {
-        btn.disabled = false;
+        setControlBusy(btn, false);
         const cancelled = Boolean(info && info.cancelled);
         state.lastSearchStatus = cancelled ? "cancelled" : "error";
         showToast(msg, cancelled ? "info" : "error");
@@ -3159,7 +4252,7 @@
     if (payload.min_score < 0) payload.min_score = -1;
 
     const btn = $("btn-run-search");
-    btn.disabled = true;
+    setControlBusy(btn, true, { busyKey: "pending.running" });
     state.lastSearchStatus = "queued";
     $("search-progress-card").classList.remove("hidden");
     applyJobBadge($("search-status-badge"), "queued", 0);
@@ -3173,7 +4266,7 @@
       refreshQueue();
       attachSearchJob(job_id);
     } catch (err) {
-      btn.disabled = false;
+      setControlBusy(btn, false);
       state.lastSearchStatus = "error";
       $("search-progress-card").classList.add("hidden");
       showToast(err.message, "error");
@@ -3355,19 +4448,22 @@
     const named = ids.filter((id) => id < CAT_SLOTS);
     const otherIds = ids.filter((id) => id >= CAT_SLOTS);
     let legend = named
-      .map((id) => `<button type="button" data-c="${id}">${catSwatchHtml(id)}${escapeHtml(t("cluster.name", { num: id + 1 }))} <small class="muted-text">${sizes[id]}</small></button>`)
+      .map((id) => `<button type="button" data-c="${id}" aria-pressed="false">${catSwatchHtml(id)}${escapeHtml(t("cluster.name", { num: id + 1 }))} <small class="muted-text">${sizes[id]}</small></button>`)
       .join("");
     if (otherIds.length) {
       const n = otherIds.reduce((s, id) => s + sizes[id], 0);
-      legend += `<button type="button" data-c="other">${catSwatchHtml(CAT_SLOTS)}${escapeHtml(t("cluster.legend_other", { count: otherIds.length }))} <small class="muted-text">${n}</small></button>`;
+      legend += `<button type="button" data-c="other" aria-pressed="false">${catSwatchHtml(CAT_SLOTS)}${escapeHtml(t("cluster.legend_other", { count: otherIds.length }))} <small class="muted-text">${n}</small></button>`;
     }
-    $("cluster-legend").innerHTML = legend;
+    const legendEl = $("cluster-legend");
+    legendEl.innerHTML = legend;
     let focused = null;
-    $("cluster-legend").querySelectorAll("button").forEach((b) => {
+    syncToggleGroupPressed(legendEl, "button", () => false);
+    legendEl.querySelectorAll("button").forEach((b) => {
       b.addEventListener("click", () => {
         const key = b.dataset.c;
         focused = focused === key ? null : key;
-        $("cluster-legend").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x.dataset.c === focused));
+        legendEl.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x.dataset.c === focused));
+        syncToggleGroupPressed(legendEl, "button", (x) => x.dataset.c === focused);
         svg.classList.toggle("focus", focused !== null);
         svg.querySelectorAll(".scatter-mark").forEach((c) => {
           const cid = Number(c.dataset.c);
@@ -3383,6 +4479,59 @@
     });
   }
 
+  function getClusterBridgeMolecules(source) {
+    const res = state.lastClusterResult;
+    if (!res) return [];
+    if (source === "reps") {
+      return (res.clusters || [])
+        .map((c) => c.representative)
+        .filter((rep) => rep && rep.smiles)
+        .map((rep) => ({ name: rep.name, smiles: rep.smiles }));
+    }
+    return (res.picked || [])
+      .filter((p) => p && p.smiles)
+      .map((p) => ({ name: p.name, smiles: p.smiles }));
+  }
+
+  function updateClusterBridgeBar() {
+    const res = state.lastClusterResult;
+    const bar = $("cluster-bridge-bar");
+    if (!bar || !res) return;
+    const src = state.clusterBridgeSource || "picked";
+    const mols = getClusterBridgeMolecules(src);
+    $("cluster-bridge-src-picked").classList.toggle("active", src === "picked");
+    $("cluster-bridge-src-reps").classList.toggle("active", src === "reps");
+    $("cluster-bridge-meta").textContent =
+      src === "reps"
+        ? t("cluster.bridge_meta_reps", { n: mols.length })
+        : t("cluster.bridge_meta_picked", { n: mols.length });
+  }
+
+  $("cluster-bridge-src-picked").addEventListener("click", () => {
+    state.clusterBridgeSource = "picked";
+    updateClusterBridgeBar();
+  });
+  $("cluster-bridge-src-reps").addEventListener("click", () => {
+    state.clusterBridgeSource = "reps";
+    updateClusterBridgeBar();
+  });
+
+  function sendClusterMoleculesTo(target) {
+    const src = state.clusterBridgeSource || "picked";
+    const molecules = getClusterBridgeMolecules(src);
+    handoffToPanel(target, {
+      molecules,
+      prefix:
+        target === "encode"
+          ? `${state.lastClusterResult?.library || "cluster"}_${src === "reps" ? "reps" : "picks"}`
+          : undefined,
+    });
+  }
+
+  $("btn-cluster-to-predict").addEventListener("click", () => sendClusterMoleculesTo("predict"));
+  $("btn-cluster-to-encode").addEventListener("click", () => sendClusterMoleculesTo("encode"));
+  $("btn-cluster-to-scaffold").addEventListener("click", () => sendClusterMoleculesTo("scaffold"));
+
   function renderClusterResults(res) {
     state.lastClusterResult = res;
     $("cluster-results").classList.remove("hidden");
@@ -3392,11 +4541,19 @@
     $("res-cl-sil").title = res.silhouette === null ? t("cluster.sil_na_title") : t("cluster.sil_ok_title");
     $("res-cl-spread").textContent = res.pick_spread?.min_distance === null ? "-" : res.pick_spread.min_distance.toFixed(3);
 
+    updateClusterBridgeBar();
     renderClusterScatter(res);
 
     $("cluster-list").innerHTML = res.clusters
       .map((c) => {
         const rep = c.representative;
+        const repIdxAttr = rep && rep.index !== undefined && rep.index !== null ? ` data-index="${escapeHtml(rep.index)}"` : "";
+        const repActions = rep?.smiles
+          ? `<div class="cluster-row-actions">
+              <button type="button" class="hit-card-action" data-card-action="search" data-smiles="${escapeHtml(rep.smiles)}" data-name="${escapeHtml(rep.name || "")}" data-library="${escapeHtml(res.library || "")}"${repIdxAttr} title="${escapeHtml(t("handoff.card_search_title"))}">${escapeHtml(t("handoff.card_search"))}</button>
+              <button type="button" class="hit-card-action" data-card-action="predict" data-smiles="${escapeHtml(rep.smiles)}" data-name="${escapeHtml(rep.name || "")}" title="${escapeHtml(t("handoff.card_predict_title"))}">${escapeHtml(t("handoff.card_predict"))}</button>
+            </div>`
+          : "";
         return `
           <div class="cluster-row" data-c="${c.id}">
             <div class="paper-plate">${renderMoleculeSvg(rep?.svg, t("a11y.mol_structure", { name: rep?.name || clusterName(c.id) }), "")}</div>
@@ -3404,6 +4561,7 @@
               <div class="c-head">${catSwatchHtml(c.id)}${escapeHtml(clusterName(c.id))}<span class="muted-text" style="font-weight:400;">${escapeHtml(t("cluster.row_size", { size: c.size, pct: (c.share * 100).toFixed(1) }))}</span></div>
               <div class="c-sub" title="${escapeHtml(rep?.smiles || "")}">${escapeHtml(t("cluster.row_rep", { name: rep?.name || "-", sim: fmtScore(c.mean_similarity) }))}</div>
               <div class="share-bar"><span style="width:${(c.share * 100).toFixed(1)}%;background:${catVar(c.id)}"></span></div>
+              ${repActions}
             </div>
           </div>`;
       })
@@ -3415,7 +4573,7 @@
       mean: fmtScore(res.pick_spread?.mean_distance),
     });
     $("cluster-pick-grid").innerHTML = res.picked
-      .map((p) => hitCard(p, { hideScore: true, extra: `${catSwatchHtml(p.cluster)} ${escapeHtml(clusterName(p.cluster))}` }))
+      .map((p) => hitCard(p, { hideScore: true, library: res.library, extra: `${catSwatchHtml(p.cluster)} ${escapeHtml(clusterName(p.cluster))}` }))
       .join("");
 
     const dl = $("dl-cluster-csv");
@@ -3429,7 +4587,7 @@
 
   function attachClusterJob(jobId, initialJob = null) {
     const btn = $("btn-run-cluster");
-    btn.disabled = true;
+    setControlBusy(btn, true, { busyKey: "pending.running" });
     $("cluster-progress-card").classList.remove("hidden");
     pollJob(jobId, {
       slot: "cluster",
@@ -3446,13 +4604,13 @@
         state.lastClusterQueuePos = job.queue_position || 0;
       },
       onDone: (res) => {
-        btn.disabled = false;
+        setControlBusy(btn, false);
         state.lastClusterStatus = "done";
         renderClusterResults(res);
         showToast(t("cluster.toast_done", { k: res.clusters.length, picked: res.n_picked }));
       },
       onError: (msg, info) => {
-        btn.disabled = false;
+        setControlBusy(btn, false);
         const cancelled = Boolean(info && info.cancelled);
         state.lastClusterStatus = cancelled ? "cancelled" : "error";
         showToast(msg, cancelled ? "info" : "error");
@@ -3469,7 +4627,7 @@
       return;
     }
     const btn = $("btn-run-cluster");
-    btn.disabled = true;
+    setControlBusy(btn, true, { busyKey: "pending.running" });
     state.lastClusterStatus = "queued";
     $("cluster-progress-card").classList.remove("hidden");
     applyJobBadge($("cluster-status-badge"), "queued", 0);
@@ -3489,7 +4647,7 @@
       refreshQueue();
       attachClusterJob(job_id);
     } catch (err) {
-      btn.disabled = false;
+      setControlBusy(btn, false);
       state.lastClusterStatus = "error";
       $("cluster-progress-card").classList.add("hidden");
       showToast(err.message, "error");
@@ -3580,6 +4738,12 @@
     const busy = Boolean(snap.running);
     const waiting = snap.queued.length;
 
+    const historyPanel = $("panel-history");
+    if (!historyPanel || !historyPanel.classList.contains("active")) return;
+
+    const queueSig = JSON.stringify({ running: snap.running, queued: snap.queued });
+    if (queueSig === state.domSigs.queuePanel && !options.forceStatusUpdate) return;
+
     $("queue-meta").textContent = busy ? t("history.queue_busy", { waiting }) : t("history.idle");
     const now = $("queue-now");
     now.classList.toggle("busy", busy);
@@ -3648,10 +4812,8 @@
         if (toggleBtn) {
           toggleBtn.addEventListener("click", () => {
             state.queueLogOpenJobId = state.queueLogOpenJobId === r.job_id ? null : r.job_id;
+            state.domSigs.queuePanel = null;
             renderQueue(state.lastQueue);
-            if (state.queueLogOpenJobId === r.job_id) {
-              loadQueueRunningLog(r.job_id);
-            }
           });
         }
         const cancelRunBtn = $("btn-queue-cancel-running");
@@ -3707,6 +4869,8 @@
           )
           .join("")
       : `<div class="empty-state">${escapeHtml(t("history.queue_empty"))}</div>`;
+    state.domSigs.queuePanel = queueSig;
+
 
     listEl.querySelectorAll("[data-queue-cancel]").forEach((btn) =>
       btn.addEventListener("click", () => cancelJob(btn.dataset.queueCancel, btn))
@@ -3717,20 +4881,29 @@
   }
 
   async function refreshQueue() {
+    if (state.queueTimer !== null) {
+      clearTimeout(state.queueTimer);
+      state.queueTimer = null;
+    }
     if (state.isShutdown || document.hidden) return;
     let snap;
     try {
       snap = await apiJson("/api/queue");
     } catch {
+      scheduleQueuePoll(false);
       return;
     }
     renderQueue(snap);
 
-    // A job just left the queue → the history probably has a new row.
-    if (state.lastQueueTotal !== undefined && snap.total < state.lastQueueTotal && $("panel-history").classList.contains("active")) {
-      loadHistory();
+    // A job just left the queue → the history probably has a new row and outputs may have changed.
+    if (state.lastQueueTotal !== undefined && snap.total < state.lastQueueTotal) {
+      state.librariesStale = true;
+      if ($("panel-history").classList.contains("active")) {
+        loadHistory();
+      }
     }
     state.lastQueueTotal = snap.total;
+    scheduleQueuePoll(snap.total > 0);
   }
 
   function historyItem(rec) {
@@ -3744,6 +4917,11 @@
     const files = (rec.outputs || [])
       .map((o) => `<a class="btn btn-secondary btn-sm" href="/api/download/${encodeURIComponent(o.folder)}/${encodeURIComponent(o.name)}" download>${escapeHtml(o.name)}</a>`)
       .join("");
+    const hasReplay = Boolean(rec.replay && typeof rec.replay === "object" && Object.keys(rec.replay).length);
+    const replayBtns = hasReplay
+      ? `<button type="button" class="btn btn-secondary btn-sm" data-replay-load="${escapeHtml(rec.job_id)}">${escapeHtml(t("history.replay_load"))}</button>
+         <button type="button" class="btn btn-primary btn-sm" data-replay-run="${escapeHtml(rec.job_id)}">${escapeHtml(t("history.replay_run"))}</button>`
+      : "";
     return `
       <details class="history-item" data-id="${escapeHtml(rec.job_id)}">
         <summary>
@@ -3761,13 +4939,244 @@
           <div>
             <div class="eyebrow" style="margin-top:12px;">${escapeHtml(t("history.outputs_hdr"))}</div>
             <div class="file-links">${files || `<span class="muted-text">${escapeHtml(t("history.no_outputs"))}</span>`}</div>
-            <div class="control-row" style="margin-top:14px;">
+            <div class="history-actions">
+              ${replayBtns}
               <button type="button" class="btn btn-danger-outline btn-sm" data-del="${escapeHtml(rec.job_id)}">${escapeHtml(t("history.delete_one"))}</button>
             </div>
           </div>
           ${rec.error ? `<div class="history-err">${escapeHtml(rec.error)}</div>` : ""}
         </div>
       </details>`;
+  }
+
+  function parseCsvNameSmiles(csvText) {
+    const lines = String(csvText || "").split(/\r?\n/).filter((l) => l.trim());
+    if (lines.length < 2) return [];
+    const header = lines[0].split(",").map((c) => c.trim().replace(/^"|"$/g, "").toLowerCase());
+    const nameIdx = header.indexOf("name");
+    const smiIdx = header.indexOf("smiles");
+    if (smiIdx < 0) return [];
+    const molecules = [];
+    for (let i = 1; i < lines.length; i++) {
+      // Parse only up to the needed columns (handles wide encode CSVs efficiently).
+      const cols = [];
+      let cur = "";
+      let inQuotes = false;
+      const maxCol = Math.max(nameIdx, smiIdx);
+      for (let j = 0; j < lines[i].length; j++) {
+        const ch = lines[i][j];
+        if (ch === '"') {
+          if (inQuotes && lines[i][j + 1] === '"') {
+            cur += '"';
+            j++;
+          } else {
+            inQuotes = !inQuotes;
+          }
+        } else if (ch === "," && !inQuotes) {
+          cols.push(cur.trim());
+          cur = "";
+          if (cols.length > maxCol) break;
+        } else {
+          cur += ch;
+        }
+      }
+      if (cols.length <= maxCol) cols.push(cur.trim());
+      const smiles = cols[smiIdx] || "";
+      if (!smiles) continue;
+      const name = nameIdx >= 0 && cols[nameIdx] ? cols[nameIdx] : `Mol_${molecules.length + 1}`;
+      molecules.push({ name, smiles });
+    }
+    return molecules;
+  }
+
+  async function resolveReplayMolecules(replay) {
+    if (Array.isArray(replay.smiles) && replay.smiles.length) {
+      const names = Array.isArray(replay.names) ? replay.names : [];
+      return {
+        molecules: replay.smiles.map((smi, idx) => ({ name: names[idx] || `Mol_${idx + 1}`, smiles: smi })),
+        error: null,
+      };
+    }
+    if (replay.source_csv) {
+      try {
+        const resp = await fetch(`/api/download/outputs/${encodeURIComponent(replay.source_csv)}`);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const text = await resp.text();
+        return { molecules: parseCsvNameSmiles(text), error: null };
+      } catch (err) {
+        return { molecules: [], error: err.message };
+      }
+    }
+    return { molecules: [], error: null };
+  }
+
+  async function replayHistoryRecord(rec, opts = {}) {
+    const autoRun = Boolean(opts.autoRun);
+    const replay = rec?.replay;
+    if (!replay || typeof replay !== "object") return;
+    const kind = rec.kind;
+    const panelName = kindLabel(kind);
+
+    if (replay.engine === "windows" || (replay.engine === "wsl2" && !$("eng-btn-wsl2").disabled)) {
+      setEngine(replay.engine);
+    }
+
+    if (kind === "encode") {
+      if (replay.num_conformers !== undefined) $("enc-conformers").value = String(replay.num_conformers);
+      if (replay.batch_size !== undefined) $("enc-batch").value = String(replay.batch_size);
+      if (replay.chunk_size !== undefined) $("enc-chunk").value = String(replay.chunk_size);
+      if (replay.n_jobs !== undefined) $("enc-jobs").value = String(replay.n_jobs);
+      if (replay.save_prefix) $("enc-prefix").value = String(replay.save_prefix);
+      const { molecules, error } = await resolveReplayMolecules(replay);
+      if (molecules.length) {
+        await handoffToPanel("encode", { molecules, prefix: replay.save_prefix, silent: true });
+      } else {
+        activateTab("tab-btn-encode");
+      }
+      if (error) {
+        showToast(t("history.toast_csv_fallback_err", { file: replay.source_csv, msg: error }), "error");
+        return;
+      }
+      showToast(t(autoRun ? "history.toast_rerun" : "history.toast_loaded", { panel: panelName }));
+      if (autoRun && molecules.length) $("btn-run-encode").click();
+      return;
+    }
+
+    if (kind === "train") {
+      if (replay.model_name) $("tr-model-name").value = String(replay.model_name);
+      if (replay.task_type) $("tr-task-type").value = String(replay.task_type);
+      if (replay.n_trials !== undefined) $("tr-trials").value = String(replay.n_trials);
+      if (replay.cv !== undefined) $("tr-cv").value = String(replay.cv);
+      if (replay.n_jobs !== undefined) $("tr-jobs").value = String(replay.n_jobs);
+      if (replay.batch_size !== undefined) $("tr-batch").value = String(replay.batch_size);
+      if (replay.use_zao !== undefined) $("tr-use-zao").checked = Boolean(replay.use_zao);
+      if (replay.search_blocks !== undefined) $("tr-search-blocks").checked = Boolean(replay.search_blocks);
+      if (replay.use_mordred !== undefined) $("tr-use-mordred").checked = Boolean(replay.use_mordred);
+      activateTab("tab-btn-train");
+      const hasData = Array.isArray(replay.smiles) && Array.isArray(replay.y) && replay.smiles.length === replay.y.length && replay.smiles.length > 0;
+      if (hasData) {
+        state.trainDataset = {
+          smiles: replay.smiles,
+          y: replay.y,
+          names: replay.smiles.map((_, i) => `Mol_${i + 1}`),
+        };
+        state.lastTrainDatasetInfo = { mode: "replay", count: replay.smiles.length };
+        renderTrainDatasetStatus();
+        $("train-csv-mapper").classList.add("hidden");
+        showToast(t(autoRun ? "history.toast_rerun" : "history.toast_loaded", { panel: panelName }));
+        if (autoRun) $("btn-run-train").click();
+      } else {
+        showToast(t("history.toast_truncated_train", { n: replay.total_rows || "?" }), "info");
+      }
+      return;
+    }
+
+    if (kind === "predict") {
+      const { molecules, error } = await resolveReplayMolecules(replay);
+      await handoffToPanel("predict", {
+        molecules,
+        modelName: replay.model_name,
+        silent: true,
+      });
+      if (error) {
+        showToast(t("history.toast_csv_fallback_err", { file: replay.source_csv, msg: error }), "error");
+        return;
+      }
+      showToast(t(autoRun ? "history.toast_rerun" : "history.toast_loaded", { panel: panelName }));
+      if (autoRun && molecules.length) $("btn-run-predict").click();
+      return;
+    }
+
+    if (kind === "scaffold") {
+      if (replay.scaffold_type) $("scaf-type").value = String(replay.scaffold_type);
+      if (replay.split_mode) {
+        $("scaf-mode").value = String(replay.split_mode);
+        $("scaf-mode").dispatchEvent(new Event("change"));
+      }
+      if (replay.split_mode === "shuffle" && replay.test_size !== undefined) {
+        $("scaf-param").value = String(replay.test_size);
+      } else if (replay.n_splits !== undefined) {
+        $("scaf-param").value = String(replay.n_splits);
+      }
+      const { molecules, error } = await resolveReplayMolecules(replay);
+      if (molecules.length) {
+        await handoffToPanel("scaffold", { molecules, silent: true });
+      } else {
+        activateTab("tab-btn-scaffold");
+      }
+      if (error) {
+        showToast(t("history.toast_csv_fallback_err", { file: replay.source_csv, msg: error }), "error");
+        return;
+      }
+      showToast(t(autoRun ? "history.toast_rerun" : "history.toast_loaded", { panel: panelName }));
+      if (autoRun && molecules.length) $("btn-run-scaffold").click();
+      return;
+    }
+
+    if (kind === "search") {
+      await handoffToPanel("search", {
+        library: replay.library,
+        queryIndex: replay.query_mode === "library" ? replay.query_index : undefined,
+        querySmiles: replay.query_mode === "new" ? replay.query_smiles : undefined,
+        silent: true,
+      });
+      if (replay.top_k !== undefined) $("search-topk").value = String(replay.top_k);
+      if (replay.min_score !== undefined) {
+        $("search-min-score").value = Number(replay.min_score) < 0 ? "-0.05" : String(replay.min_score);
+        updateSearchMinScoreVal();
+      }
+      if (replay.exclude_self !== undefined) $("search-exclude-self").checked = Boolean(replay.exclude_self);
+      showToast(t(autoRun ? "history.toast_rerun" : "history.toast_loaded", { panel: panelName }));
+      if (autoRun) $("btn-run-search").click();
+      return;
+    }
+
+    if (kind === "cluster") {
+      await handoffToPanel("cluster", { library: replay.library, silent: true });
+      if (replay.k !== undefined) $("cluster-k").value = String(replay.k);
+      if (replay.pick_count !== undefined) $("cluster-pick").value = String(replay.pick_count);
+      if (replay.seed !== undefined) $("cluster-seed").value = String(replay.seed);
+      if (replay.max_molecules !== undefined) $("cluster-max").value = String(replay.max_molecules);
+      showToast(t(autoRun ? "history.toast_rerun" : "history.toast_loaded", { panel: panelName }));
+      if (autoRun) $("btn-run-cluster").click();
+      return;
+    }
+
+    if (kind === "egmof_generate") {
+      activateTab("tab-btn-egmof");
+      if (replay.target !== undefined) $("egmof-target").value = String(replay.target);
+      if (replay.num_samples !== undefined) $("egmof-num-samples").value = String(replay.num_samples);
+      if (replay.sampler) $("egmof-sampler").value = String(replay.sampler);
+      if (replay.steps !== undefined) $("egmof-steps").value = String(replay.steps);
+      if (replay.topk !== undefined) $("egmof-topk").value = String(replay.topk);
+      if (replay.wmse_target !== undefined) $("egmof-wmse-target").value = String(replay.wmse_target);
+      if (replay.device) $("egmof-device").value = String(replay.device);
+      if (replay.seed !== undefined) $("egmof-seed").value = String(replay.seed);
+      if (replay.capping_mode) $("egmof-cap-mode").value = String(replay.capping_mode);
+      if (replay.deduplicate !== undefined) $("egmof-dedup").checked = Boolean(replay.deduplicate);
+      if (replay.timeout_sec !== undefined) $("egmof-timeout").value = String(replay.timeout_sec);
+      showToast(t(autoRun ? "history.toast_rerun" : "history.toast_loaded", { panel: panelName }));
+      if (autoRun) $("btn-run-egmof-gen").click();
+      return;
+    }
+
+    if (kind === "egmof_cif") {
+      activateTab("tab-btn-egmof");
+      if (replay.opt_engine) $("egmof-cif-opt").value = String(replay.opt_engine);
+      if (replay.timeout_sec !== undefined) $("egmof-timeout").value = String(replay.timeout_sec);
+      if (Array.isArray(replay.mof_names) && replay.mof_names.length) {
+        const mofs = replay.mof_names.map((filename) => ({ filename, wmse: null, pred_value: null }));
+        $("egmof-mof-input").value = formatMofTextarea(mofs);
+        renderEgmofMofs(mofs, null, null);
+        document.querySelectorAll(".egmof-mof-check").forEach((cb) => {
+          cb.checked = true;
+        });
+      }
+      showToast(t(autoRun ? "history.toast_rerun" : "history.toast_loaded", { panel: panelName }));
+      if (autoRun && Array.isArray(replay.mof_names) && replay.mof_names.length) {
+        $("btn-egmof-build-cif").click();
+      }
+    }
   }
 
   function renderHistoryData(data) {
@@ -3784,12 +5193,16 @@
         .filter((k) => st.by_kind[k])
         .map((k) => [k, kindLabel(k), st.by_kind[k]])
     );
-    $("history-kind-chips").innerHTML = kinds
-      .map(([k, label, n]) => `<button type="button" class="chip ${state.historyKind === k ? "active" : ""}" data-kind="${k}">${escapeHtml(label)}<small>${n}</small></button>`)
+    const chipsEl = $("history-kind-chips");
+    chipsEl.innerHTML = kinds
+      .map(([k, label, n]) => `<button type="button" class="chip ${state.historyKind === k ? "active" : ""}" data-kind="${k}" aria-pressed="${state.historyKind === k ? "true" : "false"}">${escapeHtml(label)}<small>${n}</small></button>`)
       .join("");
-    $("history-kind-chips").querySelectorAll(".chip").forEach((b) =>
+    syncToggleGroupPressed(chipsEl, ".chip", (b) => b.dataset.kind === state.historyKind);
+    chipsEl.querySelectorAll(".chip").forEach((b) =>
       b.addEventListener("click", () => {
         state.historyKind = b.dataset.kind;
+        chipsEl.querySelectorAll(".chip").forEach((x) => x.classList.toggle("active", x.dataset.kind === state.historyKind));
+        syncToggleGroupPressed(chipsEl, ".chip", (x) => x.dataset.kind === state.historyKind);
         loadHistory();
       })
     );
@@ -3797,15 +5210,37 @@
     $("history-list").innerHTML = data.records.length
       ? data.records.map(historyItem).join("")
       : `<div class="empty-state">${escapeHtml(t("history.empty_list"))}</div>`;
-    $("history-list").querySelectorAll("[data-del]").forEach((b) =>
-      b.addEventListener("click", async (e) => {
+    $("history-list").querySelectorAll("[data-replay-load]").forEach((b) =>
+      b.addEventListener("click", (e) => {
         e.preventDefault();
-        try {
-          await apiJson(`/api/history/${encodeURIComponent(b.dataset.del)}`, { method: "DELETE" });
-          loadHistory();
-        } catch (err) {
-          showToast(err.message, "error");
-        }
+        e.stopPropagation();
+        const rec = (state.lastHistory?.records || []).find((r) => r.job_id === b.dataset.replayLoad);
+        if (rec) replayHistoryRecord(rec, { autoRun: false });
+      })
+    );
+    $("history-list").querySelectorAll("[data-replay-run]").forEach((b) =>
+      b.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const rec = (state.lastHistory?.records || []).find((r) => r.job_id === b.dataset.replayRun);
+        if (rec) replayHistoryRecord(rec, { autoRun: true });
+      })
+    );
+    $("history-list").querySelectorAll("[data-del]").forEach((b) =>
+      b.addEventListener("click", (e) => {
+        e.preventDefault();
+        return runPendingAction(
+          b,
+          async () => {
+            try {
+              await apiJson(`/api/history/${encodeURIComponent(b.dataset.del)}`, { method: "DELETE" });
+              await loadHistory();
+            } catch (err) {
+              if (!isAbortError(err)) showToast(err.message, "error");
+            }
+          },
+          { busyKey: "pending.deleting", idleKey: "history.delete_one" }
+        );
       })
     );
   }
@@ -3814,39 +5249,52 @@
     const params = new URLSearchParams({ limit: "100" });
     if (state.historyKind) params.set("kind", state.historyKind);
     if ($("history-status").value) params.set("status", $("history-status").value);
-    let data;
+    let outcome;
     try {
-      data = await apiJson(`/api/history?${params}`);
+      outcome = await historyRunner.run(({ signal }) =>
+        apiJson(`/api/history?${params}`, { signal })
+      );
     } catch (err) {
+      if (isAbortError(err)) return;
       $("history-list").innerHTML = `<div class="empty-state">${escapeHtml(err.message)}</div>`;
       return;
     }
-    renderHistoryData(data);
+    if (outcome.stale) return;
+    renderHistoryData(outcome.result);
   }
 
   $("history-status").addEventListener("change", loadHistory);
-  $("btn-refresh-history").addEventListener("click", () => {
-    refreshQueue();
-    loadHistory();
-  });
-  $("btn-clear-history").addEventListener("click", async () => {
+  $("btn-refresh-history").addEventListener("click", () =>
+    runPendingAction(
+      $("btn-refresh-history"),
+      () => Promise.all([refreshQueue(), loadHistory()]),
+      { busyKey: "pending.refreshing" }
+    )
+  );
+  $("btn-clear-history").addEventListener("click", () => {
     if (!confirm(t("history.confirm_clear"))) return;
-    try {
-      const r = await apiJson("/api/history/clear", { method: "POST" });
-      showToast(t("history.toast_cleared", { n: r.removed }), "success");
-      loadHistory();
-    } catch (err) {
-      showToast(err.message, "error");
-    }
+    return runPendingAction(
+      $("btn-clear-history"),
+      async () => {
+        try {
+          const r = await apiJson("/api/history/clear", { method: "POST" });
+          showToast(t("history.toast_cleared", { n: r.removed }), "success");
+          await loadHistory();
+        } catch (err) {
+          if (!isAbortError(err)) showToast(err.message, "error");
+        }
+      },
+      { busyKey: "pending.clearing" }
+    );
   });
   $("btn-queue-pill").addEventListener("click", () => {
     window.ZaoNav.activateTab("tab-btn-history", { focusTarget: "panel" });
     loadHistory();
   });
 
-  // Lazy-load data the first time (and every time) a new tab is opened.
-  $("tab-btn-search").addEventListener("click", () => loadLibraries());
-  $("tab-btn-cluster").addEventListener("click", () => loadLibraries(undefined, { loadMolecules: false }));
+  // Lazy-load libraries on Search/Cluster tab open only when unloaded or stale.
+  $("tab-btn-search").addEventListener("click", () => ensureLibrariesLoaded({ loadMolecules: true }));
+  $("tab-btn-cluster").addEventListener("click", () => ensureLibrariesLoaded({ loadMolecules: false }));
   $("tab-btn-history").addEventListener("click", () => {
     refreshQueue();
     loadHistory();
@@ -3855,31 +5303,37 @@
   function refreshPanelStatusBadge(panelId) {
     if (panelId === "panel-encode" && state.lastEncodeStatus) {
       applyJobBadge($("encode-status-badge"), state.lastEncodeStatus, state.lastEncodeQueuePos || 0);
-    } else if (panelId === "panel-train") {
-      if (state.lastTrainStatus) {
-        applyJobBadge($("train-status-badge"), state.lastTrainStatus, state.lastTrainQueuePos || 0, {
-          runningLabel: t("train.status_training"),
-          doneLabel: t("train.status_done"),
-        });
-      }
-      if (state.lastPredictStatus) {
-        applyJobBadge($("pred-status-badge"), state.lastPredictStatus, state.lastPredictQueuePos || 0);
-      }
-    } else if (panelId === "panel-search" && state.lastSearchStatus) {
+    }
+    if (panelId === "panel-train" && state.lastTrainStatus) {
+      applyJobBadge($("train-status-badge"), state.lastTrainStatus, state.lastTrainQueuePos || 0, {
+        runningLabel: t("train.status_training"),
+        doneLabel: t("train.status_done"),
+      });
+    }
+    if (panelId === "panel-train" && state.lastPredictStatus) {
+      applyJobBadge($("pred-status-badge"), state.lastPredictStatus, state.lastPredictQueuePos || 0);
+    }
+    if (panelId === "panel-search" && state.lastSearchStatus) {
       applyJobBadge($("search-status-badge"), state.lastSearchStatus, state.lastSearchQueuePos || 0, {
         doneLabel: t("common.complete"),
       });
-    } else if (panelId === "panel-cluster" && state.lastClusterStatus) {
+    }
+    if (panelId === "panel-cluster" && state.lastClusterStatus) {
       applyJobBadge($("cluster-status-badge"), state.lastClusterStatus, state.lastClusterQueuePos || 0, {
         doneLabel: t("common.complete"),
       });
-    } else if (panelId === "panel-egmof" && state.lastEgmofGenStatus) {
+    }
+    if (panelId === "panel-egmof" && state.lastEgmofGenStatus) {
       applyJobBadge($("egmof-gen-status-badge"), state.lastEgmofGenStatus, state.lastEgmofGenQueuePos || 0);
+    }
+    if (panelId === "panel-egmof" && state.lastEgmofCifStatus) {
+      applyJobBadge($("egmof-cif-status-badge"), state.lastEgmofCifStatus, state.lastEgmofCifQueuePos || 0);
     }
   }
 
   function rerenderPanelForLang(panelId) {
     if (panelId === "panel-encode") {
+      renderEncodeRecommendations();
       if (state.lastEncodeCsvInfo) {
         $("encode-csv-info").textContent = t("encode.csv_loaded", {
           name: state.lastEncodeCsvInfo.fileName,
@@ -3895,11 +5349,12 @@
         $("inspect-grid").innerHTML = `<div class="empty-state">${escapeHtml(t("encode.inspect_empty"))}</div>`;
       }
       if (state.lastEncodeResult) {
-        renderEncodeResults(state.lastEncodeResult, { resetPage: false });
+        renderEncodeResults(state.lastEncodeResult, { resetPage: false, refreshLibraries: false });
       }
     } else if (panelId === "panel-train") {
+      renderTrainRecommendations();
       if (state.lastSystem && state.lastSystemOk) {
-        renderModelsDropdown(state.lastSystem.models || [], true);
+        renderModelsDropdown(state.lastSystem.models || [], null, true);
       }
       if (state.lastTrainDatasetInfo) {
         renderTrainDatasetStatus();
@@ -3922,6 +5377,7 @@
       updateSearchMinScoreVal();
       if (state.lastSearchResult) renderSearchResults(state.lastSearchResult);
     } else if (panelId === "panel-cluster") {
+      renderClusterRecommendations();
       if (state.libraries) renderLibraryDropdowns();
       if (state.lastClusterResult) renderClusterResults(state.lastClusterResult);
     } else if (panelId === "panel-history") {
@@ -4059,6 +5515,7 @@
     }
   });
   function rerenderOnLangChange() {
+    clearDomSignatures();
     muteDuring(() => {
       updateSessionStatusIndicator();
       if (state.lastSystem && state.lastSystemOk) {
@@ -4081,6 +5538,7 @@
           dirtyTabs.lang.add(panelId);
         }
       }
+      refreshBusyControlsOnLangChange();
     });
   }
 
@@ -4107,9 +5565,9 @@
       if (queueSnap.running) entries.push(queueSnap.running);
       if (Array.isArray(queueSnap.queued)) entries.push(...queueSnap.queued);
       entries.forEach((item) => {
-        if (item && item.job_id && item.kind) {
-          candidates.set(normalizeJobSlot(item.kind), item.job_id);
-        }
+        if (!item?.job_id || !item.kind) return;
+        const slot = normalizeJobSlot(item.kind);
+        if (!candidates.has(slot)) candidates.set(slot, item.job_id);
       });
     }
     for (const [slot, jobId] of candidates.entries()) {
@@ -4131,6 +5589,10 @@
   async function init() {
     restoreWorkbenchState();
     wirePersistenceListeners();
+    const activeNav = document.querySelector(".nav-item.active");
+    if (activeNav && activeNav.id) {
+      state.activeTab = activeNav.id;
+    }
     try {
       state.presets = await apiJson("/api/presets");
     } catch {
@@ -4142,13 +5604,13 @@
       runInspect();
     }
     await refreshSystem(false);
-    await refreshEgmofStatus();
-    await refreshQueue();
-    await reattachActiveJobs(state.lastQueue);
+    await refreshEgmofStatus({ silent: true });
     document.addEventListener("visibilitychange", handleVisibilityChange);
-    if (!document.hidden) {
+    if (!document.hidden && !state.isShutdown) {
       startPolling();
+      await refreshQueue();
     }
+    await reattachActiveJobs(state.lastQueue);
   }
 
   init();

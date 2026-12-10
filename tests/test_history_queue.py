@@ -271,6 +271,105 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(history.list_records(self.jobs), [])
         self.assertTrue(appledouble.is_file())
 
+    def test_list_records_with_stats_parses_each_file_once_and_caches(self):
+        history.clear_record_cache()
+        for i, kind in enumerate(["encode", "search", "cluster"]):
+            self._save(f"c{i}", kind=kind, status="error" if i == 1 else "done")
+            path = history.history_dir(self.jobs) / f"c{i}.json"
+            os.utime(path, (1_700_000_000 + i, 1_700_000_000 + i))
+
+        with mock.patch.object(history.json, "loads", wraps=history.json.loads) as spy:
+            records, st = history.list_records_with_stats(self.jobs, limit=2, kind="encode")
+            self.assertEqual([r["job_id"] for r in records], ["c0"])
+            self.assertEqual(st["total"], 3)
+            self.assertEqual(st["by_kind"], {"encode": 1, "search": 1, "cluster": 1})
+            self.assertEqual(st["by_status"], {"done": 2, "error": 1})
+            self.assertEqual(spy.call_count, 3)
+
+            # Second call with no file changes should hit the per-file cache (0 JSON parses).
+            records2, st2 = history.list_records_with_stats(self.jobs, limit=50)
+            self.assertEqual([r["job_id"] for r in records2], ["c2", "c1", "c0"])
+            self.assertEqual(st2, st)
+            self.assertEqual(spy.call_count, 3)
+
+            # Saving an updated record invalidates its cache entry and parses only the changed file.
+            self._save("c0", kind="encode", status="error")
+            records3, st3 = history.list_records_with_stats(self.jobs, limit=50)
+            self.assertEqual(spy.call_count, 4)
+            self.assertEqual(st3["by_status"]["error"], 2)
+            self.assertEqual(len(records3), 3)
+
+            # Deleting and clearing immediately reflect in results.
+            self.assertTrue(history.delete_record(self.jobs, "c1"))
+            records4, st4 = history.list_records_with_stats(self.jobs, limit=50)
+            self.assertEqual(st4["total"], 2)
+            self.assertEqual(len(records4), 2)
+            self.assertEqual(history.clear_records(self.jobs), 2)
+            records5, st5 = history.list_records_with_stats(self.jobs, limit=50)
+            self.assertEqual(records5, [])
+            self.assertEqual(st5["total"], 0)
+
+    def test_replay_inline_and_legacy_omission(self):
+        legacy = self._save("legacy1", kind="encode", params={"分子数": 2})
+        self.assertNotIn("replay", legacy)
+        loaded_legacy = history.load_record(self.jobs, "legacy1")
+        self.assertNotIn("replay", loaded_legacy)
+
+        smiles = ["CCO", "c1ccccc1"]
+        names = ["Ethanol", "Benzene"]
+        rec = self._save(
+            "rep1",
+            kind="encode",
+            replay={
+                "engine": "windows",
+                "smiles": smiles,
+                "names": names,
+                "num_conformers": 10,
+                "save_prefix": "demo",
+                "source_csv": "demo_20260101.csv",
+                "unused_none": None,
+            },
+        )
+        loaded = history.load_record(self.jobs, "rep1")
+        self.assertEqual(loaded["replay"]["smiles"], smiles)
+        self.assertEqual(loaded["replay"]["names"], names)
+        self.assertEqual(loaded["replay"]["num_conformers"], 10)
+        self.assertEqual(loaded["replay"]["source_csv"], "demo_20260101.csv")
+        self.assertNotIn("unused_none", loaded["replay"])
+        self.assertNotIn("truncated", loaded["replay"])
+
+    def test_replay_caps_large_batches_at_500_with_csv_fallback(self):
+        n = history.MAX_INLINE_REPLAY_ROWS + 25
+        smiles = ["CCO"] * n
+        names = [f"M{i}" for i in range(n)]
+        rec = self._save(
+            "large1",
+            kind="scaffold",
+            replay={
+                "smiles": smiles,
+                "names": names,
+                "scaffold_type": "generic",
+                "split_mode": "kfold",
+                "n_splits": 5,
+                "source_csv": "scaffold_generic_20260101.csv",
+            },
+        )
+        loaded = history.load_record(self.jobs, "large1")
+        self.assertNotIn("smiles", loaded["replay"])
+        self.assertNotIn("names", loaded["replay"])
+        self.assertTrue(loaded["replay"]["truncated"])
+        self.assertEqual(loaded["replay"]["total_rows"], n)
+        self.assertEqual(loaded["replay"]["source_csv"], "scaffold_generic_20260101.csv")
+        self.assertEqual(loaded["replay"]["scaffold_type"], "generic")
+        self.assertEqual(rec["kind_label"], "骨架划分")
+
+    def test_replay_exact_500_stays_inline(self):
+        n = history.MAX_INLINE_REPLAY_ROWS
+        smiles = ["CCO"] * n
+        rec = self._save("exact500", kind="predict", replay={"model_name": "m1", "smiles": smiles})
+        self.assertEqual(len(rec["replay"]["smiles"]), n)
+        self.assertNotIn("truncated", rec["replay"])
+
     def test_list_records_with_stats_matches_list_and_stats(self):
         # Empty history directory
         records, st = history.list_records_with_stats(self.jobs)
