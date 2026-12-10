@@ -20,6 +20,8 @@
       "engine.local_sub": "CPU 构象与本机推理",
       "engine.wsl2": "WSL2 全 GPU",
       "engine.wsl2_sub": "nvMolKit + GPU 推理",
+      "engine.status_ready": "就绪",
+      "engine.status_unavailable": "不可用",
       "queue.pill_title": "查看任务队列与历史",
       "queue.idle": "队列空闲",
       "gpu.pill_title": "GPU 状态",
@@ -122,6 +124,8 @@
       "common.cannot_draw": "无法绘制",
       "common.job_failed": "任务执行失败",
       "common.job_cancelled": "任务已取消",
+      "common.prev_page": "上一页",
+      "common.next_page": "下一页",
       "a11y.mol_structure": "{name} 2D 分子结构图",
       "a11y.scaffold_structure": "{name} 2D 骨架结构图",
 
@@ -175,6 +179,7 @@
       "encode.table_caption": "分子编码明细与向量范数表",
       "encode.col_norm": "L2 范数",
       "encode.col_preview": "前 4 维预览",
+      "encode.page_info": "第 {page} / {pages} 页 · 共 {total} 条",
 
       "search.eyebrow": "Search · Virtual Screening",
       "search.title": "相似性检索与虚拟筛选",
@@ -582,6 +587,8 @@
       "engine.local_sub": "CPU conformers & local inference",
       "engine.wsl2": "WSL2 Full GPU",
       "engine.wsl2_sub": "nvMolKit + GPU inference",
+      "engine.status_ready": "Ready",
+      "engine.status_unavailable": "Unavailable",
       "queue.pill_title": "View task queue & history",
       "queue.idle": "Queue idle",
       "gpu.pill_title": "GPU status",
@@ -684,6 +691,8 @@
       "common.cannot_draw": "N/A",
       "common.job_failed": "Job failed",
       "common.job_cancelled": "Job cancelled",
+      "common.prev_page": "Previous",
+      "common.next_page": "Next",
       "a11y.mol_structure": "2D molecular structure of {name}",
       "a11y.scaffold_structure": "2D scaffold structure of {name}",
 
@@ -737,6 +746,7 @@
       "encode.table_caption": "Molecule encoding status and L2 norm details",
       "encode.col_norm": "L2 Norm",
       "encode.col_preview": "First 4 Dims",
+      "encode.page_info": "Page {page} / {pages} · {total} rows",
 
       "search.eyebrow": "Search · Virtual Screening",
       "search.title": "Similarity Search & Virtual Screening",

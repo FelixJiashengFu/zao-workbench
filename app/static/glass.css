@@ -42,31 +42,34 @@
   --bg-subtle: rgba(15, 35, 60, 0.045);
   --border-default: var(--glass-border);
   --border-strong: rgba(20, 40, 70, 0.16);
+  --control-border: #6f7d8f;
+  --control-track: #6b798c;
+  --focus-ring: #b03624;
   --text-primary: #18212e;
   --text-secondary: #4a5668;
-  --text-muted: #6d7889;
+  --text-muted: #525e6f;
 
-  --accent: #dd5641;
-  --accent-hover: #c74733;
-  --accent-soft: rgba(221, 86, 65, 0.1);
-  --accent-grad: linear-gradient(135deg, #f0806b 0%, #e2604b 55%, #d24d3a 100%);
+  --accent: #b03624;
+  --accent-hover: #962c1c;
+  --accent-soft: rgba(176, 54, 36, 0.1);
+  --accent-grad: linear-gradient(135deg, #bd3d29 0%, #ad3422 55%, #992a1a 100%);
   --focus-color: #c74733;
   --focus-halo: #ffffff;
-  --amber: #c9811f;
-  --amber-soft: rgba(201, 129, 31, 0.12);
+  --amber: #875009;
+  --amber-soft: rgba(135, 80, 9, 0.11);
 
-  --success: #1f8a4c;
-  --success-soft: rgba(31, 138, 76, 0.11);
-  --warn: #b26b0e;
-  --warn-soft: rgba(178, 107, 14, 0.12);
-  --danger: #c53b2c;
-  --danger-soft: rgba(197, 59, 44, 0.1);
+  --success: #126334;
+  --success-soft: rgba(18, 99, 52, 0.11);
+  --warn: #8a4f05;
+  --warn-soft: rgba(138, 79, 5, 0.11);
+  --danger: #b32d20;
+  --danger-soft: rgba(179, 45, 32, 0.1);
 
   --radius-sm: 10px;
   --radius-md: 14px;
   --radius-lg: 20px;
   --radius-pill: 999px;
-  --ring: 0 0 0 3px rgba(221, 86, 65, 0.22);
+  --ring: 0 0 0 3px rgba(176, 54, 36, 0.3);
   --shadow-sm: var(--glass-shadow);
   --shadow-md: var(--glass-shadow-lg);
 
@@ -76,7 +79,7 @@
   --heat-hi: #d0503c;
   --chart-frame: rgba(255, 255, 255, 0.55);
   --chart-frame-stroke: rgba(20, 40, 70, 0.1);
-  --chart-label: #5a6576;
+  --chart-label: #4e5a6b;
   --chart-label-strong: #2a3443;
   --chart-guide: rgba(20, 40, 70, 0.25);
   --chart-dot-ring: #ffffff;
@@ -112,14 +115,17 @@
 
   --bg-subtle: rgba(255, 255, 255, 0.04);
   --border-strong: rgba(255, 255, 255, 0.14);
+  --control-border: #6c7e98;
+  --control-track: #70829c;
+  --focus-ring: #f67e6a;
   --text-primary: #e9eef6;
   --text-secondary: #a9b5c7;
-  --text-muted: #7e8ba1;
+  --text-muted: #95a4ba;
 
-  --accent: #f0715c;
-  --accent-hover: #ff8a76;
-  --accent-soft: rgba(240, 113, 92, 0.14);
-  --accent-grad: linear-gradient(135deg, #f48a74 0%, #ec644d 55%, #dc523d 100%);
+  --accent: #f67e6a;
+  --accent-hover: #ff9684;
+  --accent-soft: rgba(246, 126, 106, 0.14);
+  --accent-grad: linear-gradient(135deg, #c23f2b 0%, #b13623 55%, #9d2c1b 100%);
   --focus-color: #f0715c;
   --focus-halo: #0a1526;
   --amber: #e7a54b;
@@ -129,16 +135,16 @@
   --success-soft: rgba(95, 208, 140, 0.13);
   --warn: #f0b75a;
   --warn-soft: rgba(240, 183, 90, 0.13);
-  --danger: #ff7a68;
-  --danger-soft: rgba(255, 122, 104, 0.13);
-  --ring: 0 0 0 3px rgba(240, 113, 92, 0.28);
+  --danger: #ff8575;
+  --danger-soft: rgba(255, 133, 117, 0.13);
+  --ring: 0 0 0 3px rgba(246, 126, 106, 0.36);
 
   --paper: #f3eee3;
   --heat-lo: #14233c;
   --heat-hi: #f0715c;
   --chart-frame: rgba(255, 255, 255, 0.025);
   --chart-frame-stroke: rgba(255, 255, 255, 0.08);
-  --chart-label: #95a2b6;
+  --chart-label: #95a4ba;
   --chart-label-strong: #d7dfeb;
   --chart-guide: rgba(255, 255, 255, 0.22);
   --chart-dot-ring: #13213a;
@@ -364,7 +370,33 @@ body {
 
 .dot.ok {
   background: var(--success);
+  border-color: var(--success);
   box-shadow: 0 0 0 3px var(--success-soft), 0 0 10px var(--success);
+}
+
+.dot.warn {
+  background: transparent;
+  border-color: var(--warn);
+  box-shadow: 0 0 0 2px var(--warn-soft);
+}
+
+.engine-state {
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1;
+  padding: 2px 6px;
+  border-radius: var(--radius-pill);
+  letter-spacing: 0.01em;
+}
+
+.engine-state.ok {
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.engine-state.warn {
+  background: var(--warn-soft);
+  color: var(--warn);
 }
 
 .telemetry-group {
@@ -440,15 +472,25 @@ body {
   letter-spacing: 0.02em;
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 2px;
   cursor: pointer;
   transition: background 0.18s var(--ease), color 0.18s var(--ease);
+}
+
+.lang-toggle .lang-opt {
+  padding: 2px 6px;
+  border-radius: 6px 6px 2px 2px;
+  border-bottom: 2px solid transparent;
+  line-height: 1.2;
 }
 
 html:not([data-lang]) .lang-toggle [data-opt="zh"],
 html[data-lang="zh"] .lang-toggle [data-opt="zh"],
 html[data-lang="en"] .lang-toggle [data-opt="en"] {
   color: var(--accent);
+  font-weight: 700;
+  background: var(--accent-soft);
+  border-bottom-color: var(--accent);
 }
 
 .lang-toggle .lang-sep {
@@ -766,7 +808,7 @@ html[data-lang="en"] .lang-toggle [data-opt="en"] {
 .input-select,
 .code-textarea {
   border-radius: 12px;
-  border: 1px solid var(--glass-border);
+  border: 1px solid var(--control-border);
   background: var(--glass-inset);
   color: var(--text-primary);
   transition: border-color 0.18s var(--ease), box-shadow 0.18s var(--ease), background 0.18s;
@@ -775,13 +817,13 @@ html[data-lang="en"] .lang-toggle [data-opt="en"] {
 .input-text:hover,
 .input-select:hover,
 .code-textarea:hover {
-  border-color: var(--border-strong);
+  border-color: var(--text-secondary);
 }
 
 .input-text:focus,
 .input-select:focus,
 .code-textarea:focus {
-  border-color: var(--accent);
+  border-color: var(--focus-ring);
   box-shadow: var(--ring);
 }
 
@@ -825,7 +867,8 @@ a:focus-visible,
 summary:focus-visible,
 .file-label:has(input:focus-visible),
 .viz-wrap svg rect:focus-visible,
-.viz-wrap svg circle:focus-visible {
+.viz-wrap svg circle:focus-visible,
+.viz-wrap svg .scatter-mark:focus-visible {
   outline: 2px solid var(--focus-color);
   outline-offset: 2px;
   box-shadow: 0 0 0 2px var(--focus-halo);
@@ -840,7 +883,8 @@ summary:focus-visible,
   summary:focus-visible,
   .file-label:focus-within,
   .viz-wrap svg rect:focus-visible,
-  .viz-wrap svg circle:focus-visible {
+  .viz-wrap svg circle:focus-visible,
+  .viz-wrap svg .scatter-mark:focus-visible {
     outline: 2px solid var(--focus-color);
     outline-offset: 2px;
     box-shadow: 0 0 0 2px var(--focus-halo);
@@ -849,7 +893,7 @@ summary:focus-visible,
 
 .viz-wrap svg .chart-mark:focus-visible,
 .viz-wrap svg .chart-mark.is-focused {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
   stroke: var(--text-primary);
   stroke-width: 2.5px;
@@ -953,7 +997,7 @@ summary:focus-visible,
   width: 44px;
   height: 26px;
   border-radius: var(--radius-pill);
-  background: var(--border-strong);
+  background: var(--control-track);
   position: relative;
   transition: background 0.2s var(--ease);
 }
@@ -998,8 +1042,8 @@ input[type="range"].slider {
 }
 
 input[type="range"].slider::-webkit-slider-runnable-track {
-  height: 4px;
-  background: var(--border-strong);
+  height: 5px;
+  background: var(--control-track);
   border-radius: 4px;
 }
 
@@ -1016,8 +1060,8 @@ input[type="range"].slider::-webkit-slider-thumb {
 }
 
 input[type="range"].slider::-moz-range-track {
-  height: 4px;
-  background: var(--border-strong);
+  height: 5px;
+  background: var(--control-track);
   border-radius: 4px;
 }
 
@@ -1154,7 +1198,13 @@ input[type="range"].slider::-moz-range-thumb {
 .paper-plate {
   border-radius: 12px;
   background: var(--paper);
+  color: var(--paper-ink);
   border: 1px solid rgba(60, 40, 20, 0.08);
+}
+
+.mol-svg-box .muted-text,
+.paper-plate .muted-text {
+  color: var(--paper-ink);
 }
 
 .mol-svg-box svg,
@@ -1369,10 +1419,19 @@ input[type="range"].slider::-moz-range-thumb {
 }
 
 .swatch {
-  width: 10px;
-  height: 10px;
-  border-radius: 3px;
+  width: 12px;
+  height: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex: none;
+  vertical-align: middle;
+}
+
+.swatch svg {
+  width: 12px;
+  height: 12px;
+  display: block;
 }
 
 .cluster-list {
@@ -1438,11 +1497,11 @@ input[type="range"].slider::-moz-range-thumb {
   border-radius: 4px;
 }
 
-.scatter-svg circle {
+.scatter-svg .scatter-mark {
   transition: opacity 0.15s var(--ease);
 }
 
-.scatter-svg.focus circle:not(.on) {
+.scatter-svg.focus .scatter-mark:not(.on) {
   opacity: 0.12;
 }
 
@@ -2211,3 +2270,124 @@ input[type="range"].slider::-moz-range-thumb {
   box-shadow: 0 0 0 2px var(--focus-halo), var(--ring);
 }
 
+@media (prefers-contrast: more) {
+  :root {
+    --glass: rgba(255, 255, 255, 0.94);
+    --glass-strong: #ffffff;
+    --glass-border: rgba(20, 40, 70, 0.32);
+    --border-strong: rgba(20, 40, 70, 0.45);
+    --control-border: #374354;
+    --control-track: #374354;
+    --text-secondary: #243040;
+    --text-muted: #344154;
+    --focus-ring: #962c1c;
+  }
+
+  :root[data-theme="dark"] {
+    --glass: rgba(15, 28, 50, 0.96);
+    --glass-strong: #13233e;
+    --glass-border: rgba(255, 255, 255, 0.28);
+    --border-strong: rgba(255, 255, 255, 0.42);
+    --control-border: #a8b7cc;
+    --control-track: #a8b7cc;
+    --text-secondary: #d4deec;
+    --text-muted: #bcc9dc;
+    --focus-ring: #ff9684;
+  }
+}
+
+@media (forced-colors: active) {
+  .glass,
+  .topbar .brand,
+  .engine-switch,
+  .telemetry-group,
+  .capsule,
+  .sidebar,
+  .card,
+  .metric-box,
+  .toast,
+  .shortcut-popover,
+  .btn,
+  .input-text,
+  .input-select,
+  .code-textarea,
+  .segmented,
+  .switch-row,
+  .cluster-row,
+  .history-item {
+    border: 1px solid CanvasText;
+  }
+
+  .engine-btn.active,
+  .nav-item.active,
+  .segmented button.active,
+  .chip.active {
+    border: 2px solid Highlight;
+  }
+
+  .dot.ok {
+    background: Highlight;
+    border: 2px solid Highlight;
+    box-shadow: none;
+  }
+
+  .dot.warn {
+    background: Canvas;
+    border: 2px solid CanvasText;
+    box-shadow: none;
+  }
+
+  html:not([data-lang]) .lang-toggle [data-opt="zh"],
+  html[data-lang="zh"] .lang-toggle [data-opt="zh"],
+  html[data-lang="en"] .lang-toggle [data-opt="en"] {
+    border-bottom: 2px solid Highlight;
+  }
+
+  .switch-row .switch {
+    border: 2px solid ButtonText;
+    background: Canvas;
+  }
+
+  .switch-row .switch::after {
+    background: ButtonText;
+    forced-color-adjust: none;
+  }
+
+  .switch-row input:checked + .switch {
+    background: Highlight;
+    border-color: Highlight;
+  }
+
+  .switch-row input:checked + .switch::after {
+    background: HighlightText;
+    forced-color-adjust: none;
+  }
+
+  input[type="range"].slider::-webkit-slider-runnable-track,
+  input[type="range"].slider::-moz-range-track {
+    border: 1px solid ButtonText;
+    background: ButtonText;
+  }
+
+  input[type="range"].slider::-webkit-slider-thumb {
+    background: Highlight;
+    border: 2px solid ButtonText;
+  }
+
+  input[type="range"].slider::-moz-range-thumb {
+    background: Highlight;
+    border: 2px solid ButtonText;
+  }
+
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  a:focus-visible,
+  .shortcut-help-btn:focus-visible,
+  .shortcut-close-btn:focus-visible,
+  .switch-row input:focus-visible + .switch {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}
