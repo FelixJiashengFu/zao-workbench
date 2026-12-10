@@ -307,6 +307,17 @@
               </div>
             </div>
 
+            <div class="bridge-bar" id="encode-bridge-bar">
+              <div class="bridge-bar-left">
+                <span class="bridge-bar-title"><span class="bridge-bar-dot" aria-hidden="true"></span><strong data-i18n="encode.bridge_title">表征库下游探索</strong></span>
+                <span class="muted-text" id="encode-bridge-meta"></span>
+              </div>
+              <div class="toolbar-group">
+                <button type="button" class="btn btn-primary btn-sm" id="btn-encode-to-search" data-i18n="encode.send_search">在相似性检索中打开</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-encode-to-cluster" data-i18n="encode.send_cluster">在聚类与挑选打开</button>
+              </div>
+            </div>
+
             <div class="two-col-grid">
               <div class="card">
                 <div class="card-header-row">
@@ -465,6 +476,15 @@
 
               <div id="train-results" class="hidden" style="margin-top: 14px;">
                 <div class="metrics-strip compact" id="train-metrics-strip"></div>
+                <div class="bridge-bar" id="train-bridge-bar" style="margin-top: 12px;">
+                  <div class="bridge-bar-left">
+                    <span class="bridge-bar-title"><span class="bridge-bar-dot" aria-hidden="true"></span><strong data-i18n="train.bridge_title">模型已就绪</strong></span>
+                    <span class="muted-text" id="train-bridge-meta"></span>
+                  </div>
+                  <div class="toolbar-group">
+                    <button type="button" class="btn btn-primary btn-sm" id="btn-train-to-predict" data-i18n="train.send_predict">使用该模型预测</button>
+                  </div>
+                </div>
                 <div id="train-blocks-wrap" class="blocks-wrap"></div>
                 <div class="card-header-row" style="margin-top: 8px;">
                   <span class="muted-text" id="parity-hover-info" aria-live="polite" aria-atomic="true" data-i18n="train.parity_hover">悬停或聚焦散点查看实测与预测值</span>
@@ -927,6 +947,16 @@
                 </div>
               </div>
               <div class="query-strip" id="search-query-strip"></div>
+              <div class="bridge-bar hidden" id="search-bridge-bar" style="margin-top: 14px; margin-bottom: 0;">
+                <div class="bridge-bar-left">
+                  <span class="bridge-bar-title"><span class="bridge-bar-dot" aria-hidden="true"></span><strong id="search-bridge-meta"></strong></span>
+                </div>
+                <div class="toolbar-group">
+                  <button type="button" class="btn btn-primary btn-sm" id="btn-search-to-predict" data-i18n="handoff.send_predict">送入性质预测</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btn-search-to-encode" data-i18n="handoff.send_encode">送入分子编码</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btn-search-to-scaffold" data-i18n="handoff.send_scaffold">送入骨架划分</button>
+                </div>
+              </div>
               <div class="hit-grid" id="search-hit-grid" style="margin-top: 16px;"></div>
             </div>
           </div>
@@ -1005,6 +1035,21 @@
               <div class="metric-box"><span class="metric-label" data-i18n="cluster.metric_spread">挑选集最小距离</span><strong id="res-cl-spread">-</strong></div>
               <div class="metric-actions">
                 <a id="dl-cluster-csv" class="btn btn-primary btn-sm hidden" download data-i18n="cluster.dl_csv">下载分簇 .csv</a>
+              </div>
+            </div>
+
+            <div class="bridge-bar" id="cluster-bridge-bar">
+              <div class="bridge-bar-left">
+                <span class="bridge-bar-title"><span class="bridge-bar-dot" aria-hidden="true"></span><strong id="cluster-bridge-meta"></strong></span>
+                <div class="segmented segmented-sm" role="group" aria-label="下游分子来源" data-i18n-aria-label="cluster.bridge_source_aria">
+                  <button type="button" class="active" id="cluster-bridge-src-picked" data-src="picked" data-i18n="cluster.bridge_src_picked">MaxMin 挑选</button>
+                  <button type="button" id="cluster-bridge-src-reps" data-src="reps" data-i18n="cluster.bridge_src_reps">簇代表分子</button>
+                </div>
+              </div>
+              <div class="toolbar-group">
+                <button type="button" class="btn btn-primary btn-sm" id="btn-cluster-to-predict" data-i18n="handoff.send_predict">送入性质预测</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-cluster-to-encode" data-i18n="handoff.send_encode">送入分子编码</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-cluster-to-scaffold" data-i18n="handoff.send_scaffold">送入骨架划分</button>
               </div>
             </div>
 

@@ -49,6 +49,7 @@
     lastSearchResult: null,
     lastClusterStatus: null,
     lastClusterResult: null,
+    clusterBridgeSource: "picked",
     lastQueue: null,
     lastQueueNowKey: "idle",
     lastHistory: null,
@@ -1246,7 +1247,8 @@
       }
     }
   }
-  async function refreshSystem(refreshWsl = false) {
+
+  async function refreshSystem(refreshWsl = false, preferredModelName = null) {
     try {
       const data = await apiJson(`/api/system?refresh_wsl=${refreshWsl ? "true" : "false"}`);
       state.lastSystem = data;
@@ -1275,7 +1277,7 @@
       state.lastOutputsSig = outputsSig;
 
       renderSystemTab(data);
-      renderModelsDropdown(data.models || []);
+      renderModelsDropdown(data.models || [], preferredModelName);
       renderEncodeRecommendations();
       renderTrainRecommendations();
     } catch (err) {
@@ -1375,14 +1377,19 @@
     }
   }
 
-  function renderModelsDropdown(models, force = false) {
+  function renderModelsDropdown(models, preferredName = null, force = false) {
+    const sel = $("pred-model-select");
     const sig = JSON.stringify({
       lang: currentLang(),
       models: models.map((m) => [m.name, m.task_type, m.engine]),
     });
-    if (!force && sig === state.domSigs.modelsDropdown) return;
+    if (!force && sig === state.domSigs.modelsDropdown) {
+      if (preferredName && models.some((m) => m.name === preferredName)) {
+        sel.value = preferredName;
+      }
+      return;
+    }
 
-    const sel = $("pred-model-select");
     const prev = sel.value;
     if (!models.length) {
       sel.innerHTML = `<option value="">${escapeHtml(t("predict.no_models"))}</option>`;
@@ -1395,7 +1402,10 @@
           `<option value="${escapeHtml(m.name)}">${escapeHtml(m.name)} (${escapeHtml(m.task_type)} · ${escapeHtml(engineLabel(m.engine))})</option>`
       )
       .join("");
-    const targetModel = prev || state.savedPredModel;
+    const targetModel =
+      preferredName && models.some((m) => m.name === preferredName)
+        ? preferredName
+        : prev || state.savedPredModel;
     if (targetModel && models.some((m) => m.name === targetModel)) {
       sel.value = targetModel;
     }
@@ -1775,7 +1785,7 @@
     }
   });
 
-  function renderEncodeResults(res, { resetPage = true } = {}) {
+  function renderEncodeResults(res, { resetPage = true, refreshLibraries = true } = {}) {
     $("encode-results").classList.remove("hidden");
     $("res-enc-valid").textContent = `${res.valid_count} / ${res.total_count}`;
     $("res-enc-dim").textContent = String(res.dim);
@@ -1787,6 +1797,19 @@
 
     state.lastEncodeResult = res;
     if (resetPage) state.encodePage = 1;
+    const stem = (res.output_npy_name || "").replace(/\.npy$/i, "");
+    const bridgeBar = $("encode-bridge-bar");
+    if (bridgeBar) {
+      const hasLib = Boolean(stem && res.valid_count > 0);
+      bridgeBar.classList.toggle("hidden", !hasLib);
+      if (hasLib) {
+        $("encode-bridge-meta").textContent = t("encode.bridge_meta", { stem, valid: res.valid_count });
+      }
+    }
+    if (refreshLibraries && stem) {
+      loadLibraries(stem).catch((err) => showToast(err.message, "error"));
+    }
+
     renderCosineHeatmap(res.cosine);
     renderPcaPlot(res.pca);
     renderEncodeTablePage();
@@ -1927,6 +1950,8 @@
       } else {
         statusEl.textContent = t("train.data_ready", { n: info.count, sCol: info.sCol, tCol: info.tCol });
       }
+    } else if (info.mode === "replay") {
+      statusEl.textContent = t("train.replay_loaded", { n: info.count });
     }
   }
 
@@ -2146,6 +2171,7 @@
           $("train-status-badge").className = "badge badge-ok";
           $("train-status-badge").textContent = t("train.status_done");
           renderTrainResults(res);
+          refreshSystem(false, res.model_name);
           showToast(t("train.toast_saved", { name: res.model_name }));
         },
         (errMsg) => {
@@ -2168,6 +2194,10 @@
   function renderTrainResults(res) {
     state.lastTrainResult = res;
     $("train-results").classList.remove("hidden");
+    const trainBridgeMeta = $("train-bridge-meta");
+    if (trainBridgeMeta) {
+      trainBridgeMeta.textContent = t("train.bridge_meta", { name: res.model_name || "-" });
+    }
     const metricItems = [
       `<div class="metric-box"><span class="metric-label">${escapeHtml(t("train.metric_elapsed"))}</span><strong>${res.elapsed_sec}s</strong></div>`,
       `<div class="metric-box"><span class="metric-label">CV (SVM / LGB)</span><strong>${res.cv_scores?.kernel ?? "-"} / ${res.cv_scores?.trees ?? "-"}</strong></div>`,
@@ -2880,6 +2910,133 @@
     }
   });
 
+  // ---------------------------------------------------------------------------
+  // Shared: cross-panel handoff router
+  // ---------------------------------------------------------------------------
+
+  function formatMoleculeLines(molecules) {
+    return (molecules || [])
+      .filter((m) => m && m.smiles)
+      .map((m, idx) => `${m.name || `Mol_${idx + 1}`},${m.smiles}`)
+      .join("\n");
+  }
+
+  async function handoffToPanel(target, payload = {}) {
+    const molecules = (payload.molecules || []).filter((m) => m && m.smiles);
+    const lines = typeof payload.lines === "string" ? payload.lines : formatMoleculeLines(molecules);
+    const count = payload.count ?? molecules.length;
+
+    if (target === "encode") {
+      if (!lines.trim()) {
+        showToast(t("handoff.toast_empty"), "error");
+        return false;
+      }
+      $("encode-smiles-input").value = lines;
+      $("encode-csv-mapper").classList.add("hidden");
+      if (payload.prefix) $("enc-prefix").value = payload.prefix;
+      activateTab("tab-btn-encode", { focusTarget: "panel" });
+      runInspect();
+      if (!payload.silent) {
+        showToast(payload.toast || t("handoff.toast_encode", { n: count }));
+      }
+      return true;
+    }
+
+    if (target === "predict") {
+      if (lines.trim()) {
+        $("pred-smiles-input").value = lines;
+      } else if (!payload.modelName) {
+        showToast(t("handoff.toast_empty"), "error");
+        return false;
+      }
+      activateTab("tab-btn-train", { focusTarget: payload.focusInput ? "none" : "panel" });
+      if (payload.modelName) {
+        const sel = $("pred-model-select");
+        if (Array.from(sel.options).some((o) => o.value === payload.modelName)) {
+          sel.value = payload.modelName;
+        } else {
+          await refreshSystem(false, payload.modelName);
+        }
+      }
+      const predCard = $("card-predict");
+      if (predCard && typeof predCard.scrollIntoView === "function") {
+        predCard.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
+      if (payload.focusInput) {
+        $("pred-smiles-input").focus();
+      }
+      if (!payload.silent) {
+        showToast(
+          payload.toast ||
+            (payload.modelName && !lines.trim()
+              ? t("handoff.toast_predict_model", { name: payload.modelName })
+              : t("handoff.toast_predict", { n: count }))
+        );
+      }
+      return true;
+    }
+
+    if (target === "scaffold") {
+      if (!lines.trim()) {
+        showToast(t("handoff.toast_empty"), "error");
+        return false;
+      }
+      $("scaffold-smiles-input").value = lines;
+      activateTab("tab-btn-scaffold", { focusTarget: "panel" });
+      if (!payload.silent) {
+        showToast(payload.toast || t("handoff.toast_scaffold", { n: count }));
+      }
+      return true;
+    }
+
+    if (target === "search") {
+      activateTab("tab-btn-search", { focusTarget: "panel" });
+      if (payload.library) {
+        await loadLibraries(payload.library);
+      } else if (!state.libraries || !state.libraries.length) {
+        await loadLibraries();
+      }
+      const hasIndex = payload.queryIndex !== undefined && payload.queryIndex !== null && payload.queryIndex !== "";
+      if (payload.library && hasIndex) {
+        setSearchMode("library");
+        const sel = $("search-query-index");
+        if (Array.from(sel.options).some((o) => o.value === String(payload.queryIndex) && !o.disabled)) {
+          sel.value = String(payload.queryIndex);
+        } else if (payload.querySmiles) {
+          setSearchMode("new");
+          $("search-query-smiles").value = payload.querySmiles;
+        }
+      } else if (payload.querySmiles) {
+        setSearchMode("new");
+        $("search-query-smiles").value = payload.querySmiles;
+      }
+      if (!payload.silent) {
+        const msg =
+          payload.toast ||
+          (payload.queryName || payload.querySmiles
+            ? t("handoff.toast_search_mol", { name: payload.queryName || payload.querySmiles })
+            : t("handoff.toast_search_lib", { stem: payload.library || $("search-library").value || "" }));
+        showToast(msg);
+      }
+      return true;
+    }
+
+    if (target === "cluster") {
+      activateTab("tab-btn-cluster", { focusTarget: "panel" });
+      if (payload.library) {
+        await loadLibraries(payload.library);
+      } else if (!state.libraries || !state.libraries.length) {
+        await loadLibraries();
+      }
+      if (!payload.silent) {
+        showToast(payload.toast || t("handoff.toast_cluster_lib", { stem: payload.library || $("cluster-library").value || "" }));
+      }
+      return true;
+    }
+
+    return false;
+  }
+
   function sendLinkersToZao(targetMode) {
     const linkers = state.egmofExtracted?.linkers || [];
     if (!linkers.length) {
@@ -2894,29 +3051,38 @@
       showToast(t("egmof.toast_none_eligible"), "error");
       return;
     }
-    const lines = filtered.map((item) => `${item.linker_id},${item.capped_smiles}`).join("\n");
-
-    if (targetMode === "encode") {
-      $("encode-smiles-input").value = lines;
-      $("encode-csv-mapper").classList.add("hidden");
-      $("enc-prefix").value = "egmof_linkers_zao";
-      window.ZaoNav.activateTab("tab-btn-encode", { focusTarget: "panel" });
-      runInspect();
-      showToast(t("egmof.toast_sent_encode", { n: filtered.length }));
-    } else if (targetMode === "predict") {
-      $("pred-smiles-input").value = lines;
-      window.ZaoNav.activateTab("tab-btn-train", { focusTarget: "panel" });
-      showToast(t("egmof.toast_sent_predict", { n: filtered.length }));
-    } else if (targetMode === "scaffold") {
-      $("scaffold-smiles-input").value = lines;
-      window.ZaoNav.activateTab("tab-btn-scaffold", { focusTarget: "panel" });
-      showToast(t("egmof.toast_sent_scaffold", { n: filtered.length }));
-    }
+    const molecules = filtered.map((item) => ({ name: item.linker_id, smiles: item.capped_smiles }));
+    const toastKey =
+      targetMode === "encode"
+        ? "egmof.toast_sent_encode"
+        : targetMode === "predict"
+          ? "egmof.toast_sent_predict"
+          : "egmof.toast_sent_scaffold";
+    handoffToPanel(targetMode, {
+      molecules,
+      prefix: targetMode === "encode" ? "egmof_linkers_zao" : undefined,
+      toast: t(toastKey, { n: filtered.length }),
+    });
   }
 
   $("btn-send-zao-encode").addEventListener("click", () => sendLinkersToZao("encode"));
   $("btn-send-zao-predict").addEventListener("click", () => sendLinkersToZao("predict"));
   $("btn-send-zao-scaffold").addEventListener("click", () => sendLinkersToZao("scaffold"));
+
+  $("btn-encode-to-search").addEventListener("click", () => {
+    const stem = (state.lastEncodeResult?.output_npy_name || "").replace(/\.npy$/i, "");
+    if (!stem) return;
+    handoffToPanel("search", { library: stem });
+  });
+  $("btn-encode-to-cluster").addEventListener("click", () => {
+    const stem = (state.lastEncodeResult?.output_npy_name || "").replace(/\.npy$/i, "");
+    if (!stem) return;
+    handoffToPanel("cluster", { library: stem });
+  });
+  $("btn-train-to-predict").addEventListener("click", () => {
+    const modelName = state.lastTrainResult?.model_name || $("pred-model-select").value;
+    handoffToPanel("predict", { modelName, focusInput: true });
+  });
 
   // ---------------------------------------------------------------------------
   // Shared: embedding libraries
@@ -3272,6 +3438,14 @@
     const bar = opts.hideScore
       ? `<div class="muted-text" style="font-size:12px;">${opts.extra || ""}</div>`
       : `<div class="sim-bar"><div class="track"><div class="fill" style="width:${pct.toFixed(1)}%"></div></div><span class="val">${fmtScore(h.score)}</span></div>`;
+    const libAttr = opts.library ? ` data-library="${escapeHtml(opts.library)}"` : "";
+    const idxAttr = h.index !== undefined && h.index !== null ? ` data-index="${escapeHtml(h.index)}"` : "";
+    const actions = h.smiles
+      ? `<div class="hit-card-actions">
+          <button type="button" class="hit-card-action" data-card-action="search" data-smiles="${escapeHtml(h.smiles)}" data-name="${escapeHtml(h.name || "")}"${libAttr}${idxAttr} title="${escapeHtml(t("handoff.card_search_title"))}">${escapeHtml(t("handoff.card_search"))}</button>
+          <button type="button" class="hit-card-action" data-card-action="predict" data-smiles="${escapeHtml(h.smiles)}" data-name="${escapeHtml(h.name || "")}" title="${escapeHtml(t("handoff.card_predict_title"))}">${escapeHtml(t("handoff.card_predict"))}</button>
+        </div>`
+      : "";
     return `
       <div class="mol-card hit-card" title="${escapeHtml(h.smiles)}">
         <span class="hit-rank">#${h.rank}</span>
@@ -3279,8 +3453,35 @@
         <div class="hit-name">${escapeHtml(h.name)}</div>
         <div class="hit-smiles">${escapeHtml(h.smiles)}</div>
         ${bar}
+        ${actions}
       </div>`;
   }
+
+  function handleMoleculeCardAction(e) {
+    const btn = e.target.closest("[data-card-action]");
+    if (!btn) return;
+    const action = btn.dataset.cardAction;
+    const smiles = btn.dataset.smiles || "";
+    const name = btn.dataset.name || "";
+    if (!smiles) return;
+    if (action === "search") {
+      handoffToPanel("search", {
+        library: btn.dataset.library || undefined,
+        queryIndex: btn.dataset.index !== undefined && btn.dataset.index !== "" ? Number(btn.dataset.index) : undefined,
+        querySmiles: smiles,
+        queryName: name || smiles,
+      });
+    } else if (action === "predict") {
+      handoffToPanel("predict", {
+        molecules: [{ name: name || "Mol_1", smiles }],
+        focusInput: false,
+      });
+    }
+  }
+
+  $("search-hit-grid").addEventListener("click", handleMoleculeCardAction);
+  $("cluster-pick-grid").addEventListener("click", handleMoleculeCardAction);
+  $("cluster-list").addEventListener("click", handleMoleculeCardAction);
 
   function renderSearchResults(res) {
     state.lastSearchResult = res;
@@ -3293,8 +3494,16 @@
         <div class="muted-text" style="margin-top:4px;">${escapeHtml(t("search.result_summary", { lib: res.library, size: res.library_size, returned: res.returned }))}</div>
       </div>`;
     $("search-result-meta").textContent = res.top_score !== null ? t("search.top_score", { score: fmtScore(res.top_score) }) : "";
+    const searchBridge = $("search-bridge-bar");
+    if (searchBridge) {
+      const hasHits = Boolean(res.hits && res.hits.length);
+      searchBridge.classList.toggle("hidden", !hasHits);
+      if (hasHits) {
+        $("search-bridge-meta").textContent = t("search.bridge_meta", { n: res.hits.length });
+      }
+    }
     $("search-hit-grid").innerHTML = res.hits.length
-      ? res.hits.map((h) => hitCard(h)).join("")
+      ? res.hits.map((h) => hitCard(h, { library: res.library })).join("")
       : `<div class="empty-state">${escapeHtml(t("search.no_hits"))}</div>`;
     const dl = $("dl-search-csv");
     if (res.output_csv_name) {
@@ -3304,6 +3513,19 @@
       dl.classList.add("hidden");
     }
   }
+
+  function sendSearchHitsTo(target) {
+    const hits = state.lastSearchResult?.hits || [];
+    const molecules = hits.filter((h) => h.smiles).map((h) => ({ name: h.name, smiles: h.smiles }));
+    handoffToPanel(target, {
+      molecules,
+      prefix: target === "encode" ? `${state.lastSearchResult?.library || "search"}_hits` : undefined,
+    });
+  }
+
+  $("btn-search-to-predict").addEventListener("click", () => sendSearchHitsTo("predict"));
+  $("btn-search-to-encode").addEventListener("click", () => sendSearchHitsTo("encode"));
+  $("btn-search-to-scaffold").addEventListener("click", () => sendSearchHitsTo("scaffold"));
 
   $("btn-run-search").addEventListener("click", async () => {
     const library = $("search-library").value;
@@ -3583,6 +3805,59 @@
     });
   }
 
+  function getClusterBridgeMolecules(source) {
+    const res = state.lastClusterResult;
+    if (!res) return [];
+    if (source === "reps") {
+      return (res.clusters || [])
+        .map((c) => c.representative)
+        .filter((rep) => rep && rep.smiles)
+        .map((rep) => ({ name: rep.name, smiles: rep.smiles }));
+    }
+    return (res.picked || [])
+      .filter((p) => p && p.smiles)
+      .map((p) => ({ name: p.name, smiles: p.smiles }));
+  }
+
+  function updateClusterBridgeBar() {
+    const res = state.lastClusterResult;
+    const bar = $("cluster-bridge-bar");
+    if (!bar || !res) return;
+    const src = state.clusterBridgeSource || "picked";
+    const mols = getClusterBridgeMolecules(src);
+    $("cluster-bridge-src-picked").classList.toggle("active", src === "picked");
+    $("cluster-bridge-src-reps").classList.toggle("active", src === "reps");
+    $("cluster-bridge-meta").textContent =
+      src === "reps"
+        ? t("cluster.bridge_meta_reps", { n: mols.length })
+        : t("cluster.bridge_meta_picked", { n: mols.length });
+  }
+
+  $("cluster-bridge-src-picked").addEventListener("click", () => {
+    state.clusterBridgeSource = "picked";
+    updateClusterBridgeBar();
+  });
+  $("cluster-bridge-src-reps").addEventListener("click", () => {
+    state.clusterBridgeSource = "reps";
+    updateClusterBridgeBar();
+  });
+
+  function sendClusterMoleculesTo(target) {
+    const src = state.clusterBridgeSource || "picked";
+    const molecules = getClusterBridgeMolecules(src);
+    handoffToPanel(target, {
+      molecules,
+      prefix:
+        target === "encode"
+          ? `${state.lastClusterResult?.library || "cluster"}_${src === "reps" ? "reps" : "picks"}`
+          : undefined,
+    });
+  }
+
+  $("btn-cluster-to-predict").addEventListener("click", () => sendClusterMoleculesTo("predict"));
+  $("btn-cluster-to-encode").addEventListener("click", () => sendClusterMoleculesTo("encode"));
+  $("btn-cluster-to-scaffold").addEventListener("click", () => sendClusterMoleculesTo("scaffold"));
+
   function renderClusterResults(res) {
     state.lastClusterResult = res;
     $("cluster-results").classList.remove("hidden");
@@ -3592,11 +3867,19 @@
     $("res-cl-sil").title = res.silhouette === null ? t("cluster.sil_na_title") : t("cluster.sil_ok_title");
     $("res-cl-spread").textContent = res.pick_spread?.min_distance === null ? "-" : res.pick_spread.min_distance.toFixed(3);
 
+    updateClusterBridgeBar();
     renderClusterScatter(res);
 
     $("cluster-list").innerHTML = res.clusters
       .map((c) => {
         const rep = c.representative;
+        const repIdxAttr = rep && rep.index !== undefined && rep.index !== null ? ` data-index="${escapeHtml(rep.index)}"` : "";
+        const repActions = rep?.smiles
+          ? `<div class="cluster-row-actions">
+              <button type="button" class="hit-card-action" data-card-action="search" data-smiles="${escapeHtml(rep.smiles)}" data-name="${escapeHtml(rep.name || "")}" data-library="${escapeHtml(res.library || "")}"${repIdxAttr} title="${escapeHtml(t("handoff.card_search_title"))}">${escapeHtml(t("handoff.card_search"))}</button>
+              <button type="button" class="hit-card-action" data-card-action="predict" data-smiles="${escapeHtml(rep.smiles)}" data-name="${escapeHtml(rep.name || "")}" title="${escapeHtml(t("handoff.card_predict_title"))}">${escapeHtml(t("handoff.card_predict"))}</button>
+            </div>`
+          : "";
         return `
           <div class="cluster-row" data-c="${c.id}">
             <div class="paper-plate">${renderMoleculeSvg(rep?.svg, t("a11y.mol_structure", { name: rep?.name || clusterName(c.id) }), "")}</div>
@@ -3604,6 +3887,7 @@
               <div class="c-head">${catSwatchHtml(c.id)}${escapeHtml(clusterName(c.id))}<span class="muted-text" style="font-weight:400;">${escapeHtml(t("cluster.row_size", { size: c.size, pct: (c.share * 100).toFixed(1) }))}</span></div>
               <div class="c-sub" title="${escapeHtml(rep?.smiles || "")}">${escapeHtml(t("cluster.row_rep", { name: rep?.name || "-", sim: fmtScore(c.mean_similarity) }))}</div>
               <div class="share-bar"><span style="width:${(c.share * 100).toFixed(1)}%;background:${catVar(c.id)}"></span></div>
+              ${repActions}
             </div>
           </div>`;
       })
@@ -3615,7 +3899,7 @@
       mean: fmtScore(res.pick_spread?.mean_distance),
     });
     $("cluster-pick-grid").innerHTML = res.picked
-      .map((p) => hitCard(p, { hideScore: true, extra: `${catSwatchHtml(p.cluster)} ${escapeHtml(clusterName(p.cluster))}` }))
+      .map((p) => hitCard(p, { hideScore: true, library: res.library, extra: `${catSwatchHtml(p.cluster)} ${escapeHtml(clusterName(p.cluster))}` }))
       .join("");
 
     const dl = $("dl-cluster-csv");
@@ -3797,6 +4081,11 @@
     const files = (rec.outputs || [])
       .map((o) => `<a class="btn btn-secondary btn-sm" href="/api/download/${encodeURIComponent(o.folder)}/${encodeURIComponent(o.name)}" download>${escapeHtml(o.name)}</a>`)
       .join("");
+    const hasReplay = Boolean(rec.replay && typeof rec.replay === "object" && Object.keys(rec.replay).length);
+    const replayBtns = hasReplay
+      ? `<button type="button" class="btn btn-secondary btn-sm" data-replay-load="${escapeHtml(rec.job_id)}">${escapeHtml(t("history.replay_load"))}</button>
+         <button type="button" class="btn btn-primary btn-sm" data-replay-run="${escapeHtml(rec.job_id)}">${escapeHtml(t("history.replay_run"))}</button>`
+      : "";
     return `
       <details class="history-item" data-id="${escapeHtml(rec.job_id)}">
         <summary>
@@ -3814,13 +4103,244 @@
           <div>
             <div class="eyebrow" style="margin-top:12px;">${escapeHtml(t("history.outputs_hdr"))}</div>
             <div class="file-links">${files || `<span class="muted-text">${escapeHtml(t("history.no_outputs"))}</span>`}</div>
-            <div class="control-row" style="margin-top:14px;">
+            <div class="history-actions">
+              ${replayBtns}
               <button type="button" class="btn btn-danger-outline btn-sm" data-del="${escapeHtml(rec.job_id)}">${escapeHtml(t("history.delete_one"))}</button>
             </div>
           </div>
           ${rec.error ? `<div class="history-err">${escapeHtml(rec.error)}</div>` : ""}
         </div>
       </details>`;
+  }
+
+  function parseCsvNameSmiles(csvText) {
+    const lines = String(csvText || "").split(/\r?\n/).filter((l) => l.trim());
+    if (lines.length < 2) return [];
+    const header = lines[0].split(",").map((c) => c.trim().replace(/^"|"$/g, "").toLowerCase());
+    const nameIdx = header.indexOf("name");
+    const smiIdx = header.indexOf("smiles");
+    if (smiIdx < 0) return [];
+    const molecules = [];
+    for (let i = 1; i < lines.length; i++) {
+      // Parse only up to the needed columns (handles wide encode CSVs efficiently).
+      const cols = [];
+      let cur = "";
+      let inQuotes = false;
+      const maxCol = Math.max(nameIdx, smiIdx);
+      for (let j = 0; j < lines[i].length; j++) {
+        const ch = lines[i][j];
+        if (ch === '"') {
+          if (inQuotes && lines[i][j + 1] === '"') {
+            cur += '"';
+            j++;
+          } else {
+            inQuotes = !inQuotes;
+          }
+        } else if (ch === "," && !inQuotes) {
+          cols.push(cur.trim());
+          cur = "";
+          if (cols.length > maxCol) break;
+        } else {
+          cur += ch;
+        }
+      }
+      if (cols.length <= maxCol) cols.push(cur.trim());
+      const smiles = cols[smiIdx] || "";
+      if (!smiles) continue;
+      const name = nameIdx >= 0 && cols[nameIdx] ? cols[nameIdx] : `Mol_${molecules.length + 1}`;
+      molecules.push({ name, smiles });
+    }
+    return molecules;
+  }
+
+  async function resolveReplayMolecules(replay) {
+    if (Array.isArray(replay.smiles) && replay.smiles.length) {
+      const names = Array.isArray(replay.names) ? replay.names : [];
+      return {
+        molecules: replay.smiles.map((smi, idx) => ({ name: names[idx] || `Mol_${idx + 1}`, smiles: smi })),
+        error: null,
+      };
+    }
+    if (replay.source_csv) {
+      try {
+        const resp = await fetch(`/api/download/outputs/${encodeURIComponent(replay.source_csv)}`);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const text = await resp.text();
+        return { molecules: parseCsvNameSmiles(text), error: null };
+      } catch (err) {
+        return { molecules: [], error: err.message };
+      }
+    }
+    return { molecules: [], error: null };
+  }
+
+  async function replayHistoryRecord(rec, opts = {}) {
+    const autoRun = Boolean(opts.autoRun);
+    const replay = rec?.replay;
+    if (!replay || typeof replay !== "object") return;
+    const kind = rec.kind;
+    const panelName = kindLabel(kind);
+
+    if (replay.engine === "windows" || (replay.engine === "wsl2" && !$("eng-btn-wsl2").disabled)) {
+      setEngine(replay.engine);
+    }
+
+    if (kind === "encode") {
+      if (replay.num_conformers !== undefined) $("enc-conformers").value = String(replay.num_conformers);
+      if (replay.batch_size !== undefined) $("enc-batch").value = String(replay.batch_size);
+      if (replay.chunk_size !== undefined) $("enc-chunk").value = String(replay.chunk_size);
+      if (replay.n_jobs !== undefined) $("enc-jobs").value = String(replay.n_jobs);
+      if (replay.save_prefix) $("enc-prefix").value = String(replay.save_prefix);
+      const { molecules, error } = await resolveReplayMolecules(replay);
+      if (molecules.length) {
+        await handoffToPanel("encode", { molecules, prefix: replay.save_prefix, silent: true });
+      } else {
+        activateTab("tab-btn-encode");
+      }
+      if (error) {
+        showToast(t("history.toast_csv_fallback_err", { file: replay.source_csv, msg: error }), "error");
+        return;
+      }
+      showToast(t(autoRun ? "history.toast_rerun" : "history.toast_loaded", { panel: panelName }));
+      if (autoRun && molecules.length) $("btn-run-encode").click();
+      return;
+    }
+
+    if (kind === "train") {
+      if (replay.model_name) $("tr-model-name").value = String(replay.model_name);
+      if (replay.task_type) $("tr-task-type").value = String(replay.task_type);
+      if (replay.n_trials !== undefined) $("tr-trials").value = String(replay.n_trials);
+      if (replay.cv !== undefined) $("tr-cv").value = String(replay.cv);
+      if (replay.n_jobs !== undefined) $("tr-jobs").value = String(replay.n_jobs);
+      if (replay.batch_size !== undefined) $("tr-batch").value = String(replay.batch_size);
+      if (replay.use_zao !== undefined) $("tr-use-zao").checked = Boolean(replay.use_zao);
+      if (replay.search_blocks !== undefined) $("tr-search-blocks").checked = Boolean(replay.search_blocks);
+      if (replay.use_mordred !== undefined) $("tr-use-mordred").checked = Boolean(replay.use_mordred);
+      activateTab("tab-btn-train");
+      const hasData = Array.isArray(replay.smiles) && Array.isArray(replay.y) && replay.smiles.length === replay.y.length && replay.smiles.length > 0;
+      if (hasData) {
+        state.trainDataset = {
+          smiles: replay.smiles,
+          y: replay.y,
+          names: replay.smiles.map((_, i) => `Mol_${i + 1}`),
+        };
+        state.lastTrainDatasetInfo = { mode: "replay", count: replay.smiles.length };
+        renderTrainDatasetStatus();
+        $("train-csv-mapper").classList.add("hidden");
+        showToast(t(autoRun ? "history.toast_rerun" : "history.toast_loaded", { panel: panelName }));
+        if (autoRun) $("btn-run-train").click();
+      } else {
+        showToast(t("history.toast_truncated_train", { n: replay.total_rows || "?" }), "info");
+      }
+      return;
+    }
+
+    if (kind === "predict") {
+      const { molecules, error } = await resolveReplayMolecules(replay);
+      await handoffToPanel("predict", {
+        molecules,
+        modelName: replay.model_name,
+        silent: true,
+      });
+      if (error) {
+        showToast(t("history.toast_csv_fallback_err", { file: replay.source_csv, msg: error }), "error");
+        return;
+      }
+      showToast(t(autoRun ? "history.toast_rerun" : "history.toast_loaded", { panel: panelName }));
+      if (autoRun && molecules.length) $("btn-run-predict").click();
+      return;
+    }
+
+    if (kind === "scaffold") {
+      if (replay.scaffold_type) $("scaf-type").value = String(replay.scaffold_type);
+      if (replay.split_mode) {
+        $("scaf-mode").value = String(replay.split_mode);
+        $("scaf-mode").dispatchEvent(new Event("change"));
+      }
+      if (replay.split_mode === "shuffle" && replay.test_size !== undefined) {
+        $("scaf-param").value = String(replay.test_size);
+      } else if (replay.n_splits !== undefined) {
+        $("scaf-param").value = String(replay.n_splits);
+      }
+      const { molecules, error } = await resolveReplayMolecules(replay);
+      if (molecules.length) {
+        await handoffToPanel("scaffold", { molecules, silent: true });
+      } else {
+        activateTab("tab-btn-scaffold");
+      }
+      if (error) {
+        showToast(t("history.toast_csv_fallback_err", { file: replay.source_csv, msg: error }), "error");
+        return;
+      }
+      showToast(t(autoRun ? "history.toast_rerun" : "history.toast_loaded", { panel: panelName }));
+      if (autoRun && molecules.length) $("btn-run-scaffold").click();
+      return;
+    }
+
+    if (kind === "search") {
+      await handoffToPanel("search", {
+        library: replay.library,
+        queryIndex: replay.query_mode === "library" ? replay.query_index : undefined,
+        querySmiles: replay.query_mode === "new" ? replay.query_smiles : undefined,
+        silent: true,
+      });
+      if (replay.top_k !== undefined) $("search-topk").value = String(replay.top_k);
+      if (replay.min_score !== undefined) {
+        $("search-min-score").value = Number(replay.min_score) < 0 ? "-0.05" : String(replay.min_score);
+        updateSearchMinScoreVal();
+      }
+      if (replay.exclude_self !== undefined) $("search-exclude-self").checked = Boolean(replay.exclude_self);
+      showToast(t(autoRun ? "history.toast_rerun" : "history.toast_loaded", { panel: panelName }));
+      if (autoRun) $("btn-run-search").click();
+      return;
+    }
+
+    if (kind === "cluster") {
+      await handoffToPanel("cluster", { library: replay.library, silent: true });
+      if (replay.k !== undefined) $("cluster-k").value = String(replay.k);
+      if (replay.pick_count !== undefined) $("cluster-pick").value = String(replay.pick_count);
+      if (replay.seed !== undefined) $("cluster-seed").value = String(replay.seed);
+      if (replay.max_molecules !== undefined) $("cluster-max").value = String(replay.max_molecules);
+      showToast(t(autoRun ? "history.toast_rerun" : "history.toast_loaded", { panel: panelName }));
+      if (autoRun) $("btn-run-cluster").click();
+      return;
+    }
+
+    if (kind === "egmof_generate") {
+      activateTab("tab-btn-egmof");
+      if (replay.target !== undefined) $("egmof-target").value = String(replay.target);
+      if (replay.num_samples !== undefined) $("egmof-num-samples").value = String(replay.num_samples);
+      if (replay.sampler) $("egmof-sampler").value = String(replay.sampler);
+      if (replay.steps !== undefined) $("egmof-steps").value = String(replay.steps);
+      if (replay.topk !== undefined) $("egmof-topk").value = String(replay.topk);
+      if (replay.wmse_target !== undefined) $("egmof-wmse-target").value = String(replay.wmse_target);
+      if (replay.device) $("egmof-device").value = String(replay.device);
+      if (replay.seed !== undefined) $("egmof-seed").value = String(replay.seed);
+      if (replay.capping_mode) $("egmof-cap-mode").value = String(replay.capping_mode);
+      if (replay.deduplicate !== undefined) $("egmof-dedup").checked = Boolean(replay.deduplicate);
+      if (replay.timeout_sec !== undefined) $("egmof-timeout").value = String(replay.timeout_sec);
+      showToast(t(autoRun ? "history.toast_rerun" : "history.toast_loaded", { panel: panelName }));
+      if (autoRun) $("btn-run-egmof-gen").click();
+      return;
+    }
+
+    if (kind === "egmof_cif") {
+      activateTab("tab-btn-egmof");
+      if (replay.opt_engine) $("egmof-cif-opt").value = String(replay.opt_engine);
+      if (replay.timeout_sec !== undefined) $("egmof-timeout").value = String(replay.timeout_sec);
+      if (Array.isArray(replay.mof_names) && replay.mof_names.length) {
+        const mofs = replay.mof_names.map((filename) => ({ filename, wmse: null, pred_value: null }));
+        $("egmof-mof-input").value = formatMofTextarea(mofs);
+        renderEgmofMofs(mofs, null, null);
+        document.querySelectorAll(".egmof-mof-check").forEach((cb) => {
+          cb.checked = true;
+        });
+      }
+      showToast(t(autoRun ? "history.toast_rerun" : "history.toast_loaded", { panel: panelName }));
+      if (autoRun && Array.isArray(replay.mof_names) && replay.mof_names.length) {
+        $("btn-egmof-build-cif").click();
+      }
+    }
   }
 
   function renderHistoryData(data) {
@@ -3854,6 +4374,22 @@
     $("history-list").innerHTML = data.records.length
       ? data.records.map(historyItem).join("")
       : `<div class="empty-state">${escapeHtml(t("history.empty_list"))}</div>`;
+    $("history-list").querySelectorAll("[data-replay-load]").forEach((b) =>
+      b.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const rec = (state.lastHistory?.records || []).find((r) => r.job_id === b.dataset.replayLoad);
+        if (rec) replayHistoryRecord(rec, { autoRun: false });
+      })
+    );
+    $("history-list").querySelectorAll("[data-replay-run]").forEach((b) =>
+      b.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const rec = (state.lastHistory?.records || []).find((r) => r.job_id === b.dataset.replayRun);
+        if (rec) replayHistoryRecord(rec, { autoRun: true });
+      })
+    );
     $("history-list").querySelectorAll("[data-del]").forEach((b) =>
       b.addEventListener("click", async (e) => {
         e.preventDefault();
@@ -3946,12 +4482,12 @@
         $("inspect-grid").innerHTML = `<div class="empty-state">${escapeHtml(t("encode.inspect_empty"))}</div>`;
       }
       if (state.lastEncodeResult) {
-        renderEncodeResults(state.lastEncodeResult, { resetPage: false });
+        renderEncodeResults(state.lastEncodeResult, { resetPage: false, refreshLibraries: false });
       }
     } else if (panelId === "panel-train") {
       renderTrainRecommendations();
       if (state.lastSystem && state.lastSystemOk) {
-        renderModelsDropdown(state.lastSystem.models || [], true);
+        renderModelsDropdown(state.lastSystem.models || [], null, true);
       }
       if (state.lastTrainDatasetInfo) {
         renderTrainDatasetStatus();

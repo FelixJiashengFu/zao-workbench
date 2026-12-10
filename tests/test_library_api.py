@@ -348,6 +348,27 @@ class LibraryApiTests(unittest.TestCase):
         records = self.client.get("/api/history?kind=encode").json()["records"]
         self.assertTrue(records)
         self.assertTrue(any(o["name"].endswith(".npy") for o in records[0]["outputs"]))
+        self.assertIn("replay", records[0])
+        self.assertEqual(records[0]["replay"]["save_prefix"], "testlib")
+
+    def test_scaffold_runs_are_recorded_with_replay(self):
+        resp = self.client.post("/api/scaffold", json={
+            "smiles": [s for _, s in LIBRARY[:6]],
+            "names": [n for n, _ in LIBRARY[:6]],
+            "scaffold_type": "generic",
+            "split_mode": "kfold",
+            "n_splits": 3,
+        })
+        self.assertEqual(resp.status_code, 200, resp.text)
+        records = self.client.get("/api/history?kind=scaffold").json()["records"]
+        self.assertTrue(records)
+        rec = records[0]
+        self.assertEqual(rec["kind"], "scaffold")
+        self.assertEqual(rec["status"], "done")
+        self.assertEqual(rec["replay"]["scaffold_type"], "generic")
+        self.assertEqual(rec["replay"]["split_mode"], "kfold")
+        self.assertEqual(rec["replay"]["n_splits"], 3)
+        self.assertEqual(len(rec["replay"]["smiles"]), 6)
 
     def test_queue_endpoint_shape(self):
         snap = self.client.get("/api/queue").json()
