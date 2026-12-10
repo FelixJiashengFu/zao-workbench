@@ -494,7 +494,9 @@
       return {};
     });
     if (!res.ok) {
-      throw new Error(data.detail || data.error || `HTTP ${res.status}`);
+      const err = new Error(data.detail || data.error || `HTTP ${res.status}`);
+      err.status = res.status;
+      throw err;
     }
     return data;
   }
@@ -1697,36 +1699,289 @@
   );
 
   // ---------------------------------------------------------------------------
-  // Polling helper
+  // Polling, cancellation & reload reattach helpers
   // ---------------------------------------------------------------------------
 
-  function pollJob(jobId, logEl, onDone, onError) {
-    const timer = setInterval(async () => {
-      try {
-        const job = await apiJson(`/api/jobs/${jobId}`);
-        if (logEl) {
-          logEl.textContent = (job.logs || []).join("\n");
-          logEl.scrollTop = logEl.scrollHeight;
+  const ACTIVE_JOBS_KEY = "zao_active_jobs";
+  const POLL_BASE_MS = 600;
+  const POLL_MAX_RETRIES = 6;
+  const activePollers = {};
+  const activeJobIds = {};
+  const PHASE_KEYS = new Set([
+    "queued",
+    "starting",
+    "loading_model",
+    "encoding",
+    "preparing",
+    "fitting",
+    "evaluating",
+    "saving",
+    "predicting",
+    "encoding_query",
+    "scoring",
+    "clustering",
+    "picking",
+    "generating",
+    "extracting",
+    "building_cif",
+    "running_wsl",
+    "done",
+    "cancelled",
+  ]);
+
+  function loadStoredActiveJobs() {
+    try {
+      const raw = sessionStorage.getItem(ACTIVE_JOBS_KEY);
+      const parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  function saveActiveJob(slot, jobId) {
+    if (!slot) return;
+    activeJobIds[slot] = jobId;
+    try {
+      const map = loadStoredActiveJobs();
+      if (jobId) map[slot] = jobId;
+      else delete map[slot];
+      sessionStorage.setItem(ACTIVE_JOBS_KEY, JSON.stringify(map));
+    } catch {
+      // sessionStorage unavailable
+    }
+  }
+
+  function clearActiveJob(slot) {
+    if (!slot) return;
+    delete activeJobIds[slot];
+    try {
+      const map = loadStoredActiveJobs();
+      delete map[slot];
+      sessionStorage.setItem(ACTIVE_JOBS_KEY, JSON.stringify(map));
+    } catch {
+      // ignore
+    }
+  }
+
+  function normalizeJobSlot(kind) {
+    if (kind === "egmof_build_cif") return "egmof_cif";
+    return kind;
+  }
+
+  function jobKindToTabBtnId(kind) {
+    const slot = normalizeJobSlot(kind);
+    const map = {
+      encode: "tab-btn-encode",
+      train: "tab-btn-train",
+      predict: "tab-btn-train",
+      search: "tab-btn-search",
+      cluster: "tab-btn-cluster",
+      egmof_generate: "tab-btn-egmof",
+      egmof_cif: "tab-btn-egmof",
+    };
+    return map[slot] || "tab-btn-history";
+  }
+
+  function formatPhase(phase) {
+    if (!phase) return "";
+    return PHASE_KEYS.has(phase) ? t(`common.phase_${phase}`) : tx(phase);
+  }
+
+  function formatProgressCaption(progress, status) {
+    if (status === "queued") return t("common.phase_queued");
+    if (status === "cancelling") return t("common.cancelling");
+    const prog = progress || {};
+    const phaseText = formatPhase(prog.phase);
+    if (prog.total > 0) {
+      const pct = Math.round(Number(prog.percent) || 0);
+      const base = t("common.progress_count", { pct, current: prog.current || 0, total: prog.total });
+      return phaseText ? `${base} · ${phaseText}` : base;
+    }
+    if (prog.percent > 0) {
+      const pct = Math.round(Number(prog.percent));
+      return phaseText ? `${pct}% · ${phaseText}` : `${pct}%`;
+    }
+    return phaseText;
+  }
+
+  function updateProgressUI(metaEl, barEl, textEl, job) {
+    if (!metaEl || !barEl || !textEl) return;
+    const prog = job.progress || {};
+    const status = job.status;
+    const isActive = status === "queued" || status === "running" || status === "cancelling";
+    const pct = Math.max(0, Math.min(100, Number(prog.percent) || 0));
+    const indeterminate =
+      (status === "running" || status === "cancelling") && (!prog.total || pct <= 0);
+    metaEl.classList.remove("hidden");
+    barEl.classList.toggle("indeterminate", indeterminate);
+    barEl.style.width = `${status === "done" ? 100 : pct}%`;
+    textEl.textContent = formatProgressCaption(prog, status);
+    if (!isActive && status === "error" && pct === 0) {
+      metaEl.classList.add("hidden");
+    }
+  }
+
+  function applyJobBadge(badgeEl, status, queuePos, opts = {}) {
+    if (!badgeEl) return;
+    if (status === "queued") {
+      badgeEl.className = "badge badge-warn";
+      badgeEl.textContent = queuePos > 0 ? t("common.queued_pos", { pos: queuePos }) : t("common.queued");
+    } else if (status === "running") {
+      badgeEl.className = "badge badge-running";
+      badgeEl.textContent = opts.runningLabel || t("common.running");
+    } else if (status === "cancelling") {
+      badgeEl.className = "badge badge-warn";
+      badgeEl.textContent = t("common.cancelling");
+    } else if (status === "done") {
+      badgeEl.className = "badge badge-ok";
+      badgeEl.textContent = opts.doneLabel || t("common.done");
+    } else if (status === "cancelled") {
+      badgeEl.className = "badge badge-warn";
+      badgeEl.textContent = t("common.cancelled");
+    } else if (status === "error") {
+      badgeEl.className = "badge badge-err";
+      badgeEl.textContent = t("common.failed");
+    }
+  }
+
+  async function cancelJob(jobId, btnEl) {
+    if (!jobId) return;
+    if (btnEl) btnEl.disabled = true;
+    try {
+      await apiJson(`/api/jobs/${encodeURIComponent(jobId)}/cancel`, { method: "POST" });
+      refreshQueue();
+    } catch (err) {
+      if (btnEl) btnEl.disabled = false;
+      showToast(err.message, "error");
+    }
+  }
+
+  function setPanelCancelButton(btnEl, jobId, status) {
+    if (!btnEl) return;
+    const show = Boolean(jobId) && (status === "queued" || status === "running" || status === "cancelling");
+    btnEl.classList.toggle("hidden", !show);
+    btnEl.disabled = status === "cancelling";
+    btnEl.textContent = status === "cancelling" ? t("common.cancelling") : t("common.cancel_job");
+  }
+
+  function pollJob(jobId, opts) {
+    const slot = opts.slot || null;
+    if (slot && activePollers[slot]) {
+      activePollers[slot].stop();
+    }
+    if (slot) {
+      saveActiveJob(slot, jobId);
+    }
+
+    let stopped = false;
+    let inFlight = false;
+    let retryCount = 0;
+    let timerId = null;
+
+    const handle = {
+      jobId,
+      stop() {
+        stopped = true;
+        if (timerId !== null) {
+          clearTimeout(timerId);
+          timerId = null;
         }
-        if (job.status === "done") {
-          clearInterval(timer);
-          state.librariesStale = true;
-          refreshSystem();
-          onDone(job.result);
-        } else if (job.status === "error") {
-          clearInterval(timer);
-          refreshSystem();
-          onError(job.error || t("common.job_failed"));
-        } else if (job.status === "cancelled") {
-          clearInterval(timer);
-          refreshSystem();
-          onError(job.error || t("common.job_cancelled"), { cancelled: true });
+        if (slot && activePollers[slot] === handle) {
+          delete activePollers[slot];
+        }
+      },
+    };
+    if (slot) {
+      activePollers[slot] = handle;
+    }
+
+    const schedule = (delayMs) => {
+      if (stopped) return;
+      timerId = setTimeout(tick, delayMs);
+    };
+
+    const applySnapshot = (job) => {
+      if (opts.logEl && Array.isArray(job.logs) && job.logs.length > 0) {
+        opts.logEl.textContent = job.logs.join("\n");
+        opts.logEl.scrollTop = opts.logEl.scrollHeight;
+      }
+      if (opts.onStatus) {
+        opts.onStatus(job.status, job);
+      }
+      applyJobBadge(opts.badgeEl, job.status, Number(job.queue_position) || 0, opts);
+      updateProgressUI(opts.progressMetaEl, opts.progressBarEl, opts.progressTextEl, job);
+      setPanelCancelButton(opts.cancelBtn, jobId, job.status);
+
+      if (job.status === "done") {
+        state.librariesStale = true;
+        handle.stop();
+        if (slot) clearActiveJob(slot);
+        refreshSystem();
+        refreshQueue();
+        if (opts.onDone) opts.onDone(job.result, job);
+        return true;
+      }
+      if (job.status === "error") {
+        handle.stop();
+        if (slot) clearActiveJob(slot);
+        refreshSystem();
+        refreshQueue();
+        if (opts.onError) opts.onError(job.error || t("common.job_failed"), { cancelled: false, job });
+        return true;
+      }
+      if (job.status === "cancelled") {
+        handle.stop();
+        if (slot) clearActiveJob(slot);
+        refreshSystem();
+        refreshQueue();
+        if (opts.onError) opts.onError(job.error || t("common.job_cancelled"), { cancelled: true, job });
+        return true;
+      }
+      return false;
+    };
+
+    const tick = async () => {
+      if (stopped || inFlight) return;
+      inFlight = true;
+      try {
+        const job = await apiJson(`/api/jobs/${encodeURIComponent(jobId)}`);
+        retryCount = 0;
+        if (stopped) return;
+        const finished = applySnapshot(job);
+        if (!finished) {
+          schedule(POLL_BASE_MS);
         }
       } catch (err) {
-        clearInterval(timer);
-        onError(err.message);
+        if (stopped) return;
+        const isNotFound = err && err.status === 404;
+        if (!isNotFound && retryCount < POLL_MAX_RETRIES) {
+          retryCount += 1;
+          if (opts.progressTextEl) {
+            opts.progressTextEl.textContent = t("common.reconnecting", { n: retryCount, max: POLL_MAX_RETRIES });
+          }
+          const delay = Math.min(5000, Math.round(POLL_BASE_MS * Math.pow(1.6, retryCount)));
+          schedule(delay);
+        } else {
+          handle.stop();
+          if (slot) clearActiveJob(slot);
+          setPanelCancelButton(opts.cancelBtn, null, "error");
+          if (opts.onError) opts.onError(err.message, { cancelled: false, notFound: isNotFound });
+        }
+      } finally {
+        inFlight = false;
       }
-    }, 600);
+    };
+
+    if (opts.initialJob) {
+      const finished = applySnapshot(opts.initialJob);
+      if (!finished) {
+        schedule(POLL_BASE_MS);
+      }
+    } else {
+      tick();
+    }
+    return handle;
   }
 
   // ---------------------------------------------------------------------------
@@ -1945,6 +2200,41 @@
     saveWorkbenchState();
   });
 
+  function attachEncodeJob(jobId, initialJob = null) {
+    const btn = $("btn-run-encode");
+    setControlBusy(btn, true, { busyKey: "pending.running" });
+    $("encode-progress-card").classList.remove("hidden");
+    $("encode-results").classList.add("hidden");
+    pollJob(jobId, {
+      slot: "encode",
+      logEl: $("encode-log-box"),
+      badgeEl: $("encode-status-badge"),
+      cancelBtn: $("btn-cancel-encode"),
+      progressMetaEl: $("encode-progress-meta"),
+      progressBarEl: $("encode-progress-bar"),
+      progressTextEl: $("encode-progress-text"),
+      initialJob,
+      onStatus: (status, job) => {
+        state.lastEncodeStatus = status;
+        state.lastEncodeQueuePos = job.queue_position || 0;
+      },
+      onDone: (res) => {
+        setControlBusy(btn, false);
+        state.lastEncodeStatus = "done";
+        renderEncodeResults(res);
+        showToast(t("encode.toast_done", { valid: res.valid_count, total: res.total_count }));
+      },
+      onError: (errMsg, info) => {
+        setControlBusy(btn, false);
+        const cancelled = Boolean(info && info.cancelled);
+        state.lastEncodeStatus = cancelled ? "cancelled" : "error";
+        showToast(errMsg, cancelled ? "info" : "error");
+      },
+    });
+  }
+
+  $("btn-cancel-encode").addEventListener("click", () => cancelJob(activeJobIds.encode, $("btn-cancel-encode")));
+
   $("btn-run-encode").addEventListener("click", async () => {
     const { smiles, names } = parseSmilesLines($("encode-smiles-input").value);
     if (!smiles.length) {
@@ -1954,11 +2244,10 @@
 
     const btn = $("btn-run-encode");
     setControlBusy(btn, true, { busyKey: "pending.running" });
-    state.lastEncodeStatus = "running";
+    state.lastEncodeStatus = "queued";
     $("encode-progress-card").classList.remove("hidden");
     $("encode-results").classList.add("hidden");
-    $("encode-status-badge").className = "badge badge-running";
-    $("encode-status-badge").textContent = t("common.running");
+    applyJobBadge($("encode-status-badge"), "queued", 0);
     $("encode-log-box").textContent = t("encode.submitting");
 
     try {
@@ -1976,31 +2265,12 @@
           save_prefix: $("enc-prefix").value || "zao_embeddings",
         }),
       });
-
-      pollJob(
-        job_id,
-        $("encode-log-box"),
-        (res) => {
-          setControlBusy(btn, false);
-          state.lastEncodeStatus = "done";
-          $("encode-status-badge").className = "badge badge-ok";
-          $("encode-status-badge").textContent = t("common.done");
-          renderEncodeResults(res);
-          showToast(t("encode.toast_done", { valid: res.valid_count, total: res.total_count }));
-        },
-        (errMsg) => {
-          setControlBusy(btn, false);
-          state.lastEncodeStatus = "error";
-          $("encode-status-badge").className = "badge badge-err";
-          $("encode-status-badge").textContent = t("common.failed");
-          showToast(errMsg, "error");
-        }
-      );
+      refreshQueue();
+      attachEncodeJob(job_id);
     } catch (err) {
       setControlBusy(btn, false);
       state.lastEncodeStatus = "error";
-      $("encode-status-badge").className = "badge badge-err";
-      $("encode-status-badge").textContent = t("common.failed");
+      applyJobBadge($("encode-status-badge"), "error", 0);
       showToast(err.message, "error");
     }
   });
@@ -2406,6 +2676,44 @@
     saveWorkbenchState();
   });
 
+  function attachTrainJob(jobId, initialJob = null) {
+    const btn = $("btn-run-train");
+    setControlBusy(btn, true, { busyKey: "pending.running" });
+    $("train-progress-wrap").classList.remove("hidden");
+    $("train-results").classList.add("hidden");
+    pollJob(jobId, {
+      slot: "train",
+      logEl: $("train-log-box"),
+      badgeEl: $("train-status-badge"),
+      cancelBtn: $("btn-cancel-train"),
+      progressMetaEl: $("train-progress-meta"),
+      progressBarEl: $("train-progress-bar"),
+      progressTextEl: $("train-progress-text"),
+      runningLabel: t("train.status_training"),
+      doneLabel: t("train.status_done"),
+      initialJob,
+      onStatus: (status, job) => {
+        state.lastTrainStatus = status;
+        state.lastTrainQueuePos = job.queue_position || 0;
+      },
+      onDone: (res) => {
+        setControlBusy(btn, false);
+        state.lastTrainStatus = "done";
+        renderTrainResults(res);
+        refreshSystem(false, { preferredModelName: res.model_name });
+        showToast(t("train.toast_saved", { name: res.model_name }));
+      },
+      onError: (errMsg, info) => {
+        setControlBusy(btn, false);
+        const cancelled = Boolean(info && info.cancelled);
+        state.lastTrainStatus = cancelled ? "cancelled" : "error";
+        showToast(errMsg, cancelled ? "info" : "error");
+      },
+    });
+  }
+
+  $("btn-cancel-train").addEventListener("click", () => cancelJob(activeJobIds.train, $("btn-cancel-train")));
+
   $("btn-run-train").addEventListener("click", async () => {
     if (!state.trainDataset || !state.trainDataset.smiles.length) {
       showToast(t("train.toast_need_data"), "error");
@@ -2413,11 +2721,10 @@
     }
     const btn = $("btn-run-train");
     setControlBusy(btn, true, { busyKey: "pending.running" });
-    state.lastTrainStatus = "running";
+    state.lastTrainStatus = "queued";
     $("train-progress-wrap").classList.remove("hidden");
     $("train-results").classList.add("hidden");
-    $("train-status-badge").className = "badge badge-running";
-    $("train-status-badge").textContent = t("train.status_training");
+    applyJobBadge($("train-status-badge"), "queued", 0);
     $("train-log-box").textContent = t("train.log_start");
 
     const scoringVal = $("tr-scoring").value;
@@ -2442,32 +2749,12 @@
           n_jobs: Number($("tr-jobs").value) || 4,
         }),
       });
-
-      pollJob(
-        job_id,
-        $("train-log-box"),
-        (res) => {
-          setControlBusy(btn, false);
-          state.lastTrainStatus = "done";
-          $("train-status-badge").className = "badge badge-ok";
-          $("train-status-badge").textContent = t("train.status_done");
-          renderTrainResults(res);
-          refreshSystem(false, { preferredModelName: res.model_name });
-          showToast(t("train.toast_saved", { name: res.model_name }));
-        },
-        (errMsg) => {
-          setControlBusy(btn, false);
-          state.lastTrainStatus = "error";
-          $("train-status-badge").className = "badge badge-err";
-          $("train-status-badge").textContent = t("common.failed");
-          showToast(errMsg, "error");
-        }
-      );
+      refreshQueue();
+      attachTrainJob(job_id);
     } catch (err) {
       setControlBusy(btn, false);
       state.lastTrainStatus = "error";
-      $("train-status-badge").className = "badge badge-err";
-      $("train-status-badge").textContent = t("common.failed");
+      applyJobBadge($("train-status-badge"), "error", 0);
       showToast(err.message, "error");
     }
   });
@@ -2563,6 +2850,41 @@
       .join("");
   }
 
+  function attachPredictJob(jobId, initialJob = null) {
+    const btn = $("btn-run-predict");
+    setControlBusy(btn, true, { busyKey: "pending.running" });
+    $("pred-progress-wrap").classList.remove("hidden");
+    $("pred-results").classList.add("hidden");
+    pollJob(jobId, {
+      slot: "predict",
+      logEl: $("pred-log-box"),
+      badgeEl: $("pred-status-badge"),
+      cancelBtn: $("btn-cancel-predict"),
+      progressMetaEl: $("pred-progress-meta"),
+      progressBarEl: $("pred-progress-bar"),
+      progressTextEl: $("pred-progress-text"),
+      initialJob,
+      onStatus: (status, job) => {
+        state.lastPredictStatus = status;
+        state.lastPredictQueuePos = job.queue_position || 0;
+      },
+      onDone: (res) => {
+        setControlBusy(btn, false);
+        state.lastPredictStatus = "done";
+        renderPredictResults(res);
+        showToast(t("predict.toast_done", { sec: res.elapsed_sec }));
+      },
+      onError: (errMsg, info) => {
+        setControlBusy(btn, false);
+        const cancelled = Boolean(info && info.cancelled);
+        state.lastPredictStatus = cancelled ? "cancelled" : "error";
+        showToast(errMsg, cancelled ? "info" : "error");
+      },
+    });
+  }
+
+  $("btn-cancel-predict").addEventListener("click", () => cancelJob(activeJobIds.predict, $("btn-cancel-predict")));
+
   $("btn-run-predict").addEventListener("click", async () => {
     const modelName = $("pred-model-select").value;
     if (!modelName) {
@@ -2576,8 +2898,10 @@
     }
     const btn = $("btn-run-predict");
     setControlBusy(btn, true, { busyKey: "pending.running" });
+    state.lastPredictStatus = "queued";
     $("pred-progress-wrap").classList.remove("hidden");
     $("pred-results").classList.add("hidden");
+    applyJobBadge($("pred-status-badge"), "queued", 0);
     $("pred-log-box").textContent = t("predict.log_loading");
 
     try {
@@ -2586,22 +2910,12 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ model_name: modelName, smiles, names }),
       });
-
-      pollJob(
-        job_id,
-        $("pred-log-box"),
-        (res) => {
-          setControlBusy(btn, false);
-          renderPredictResults(res);
-          showToast(t("predict.toast_done", { sec: res.elapsed_sec }));
-        },
-        (errMsg) => {
-          setControlBusy(btn, false);
-          showToast(errMsg, "error");
-        }
-      );
+      refreshQueue();
+      attachPredictJob(job_id);
     } catch (err) {
       setControlBusy(btn, false);
+      state.lastPredictStatus = "error";
+      applyJobBadge($("pred-status-badge"), "error", 0);
       showToast(err.message, "error");
     }
   });
@@ -3118,43 +3432,82 @@
   });
 
   // Cancellable EGMOF subprocess jobs: POST /api/jobs/{id}/cancel kills the whole process tree.
-  const egmofActiveJobs = { gen: null, cif: null };
+  $("btn-cancel-egmof-gen").addEventListener("click", () =>
+    cancelJob(activeJobIds.egmof_generate, $("btn-cancel-egmof-gen"))
+  );
+  $("btn-cancel-egmof-cif").addEventListener("click", () =>
+    cancelJob(activeJobIds.egmof_cif, $("btn-cancel-egmof-cif"))
+  );
 
-  function setEgmofCancelVisible(kind, jobId) {
-    egmofActiveJobs[kind] = jobId;
-    const btn = $(kind === "gen" ? "btn-cancel-egmof-gen" : "btn-cancel-egmof-cif");
-    setControlBusy(btn, false);
-    btn.classList.toggle("hidden", !jobId);
-    btn.disabled = false;
-  }
-
-  async function cancelEgmofJob(kind) {
-    const jobId = egmofActiveJobs[kind];
-    if (!jobId) return;
-    const btn = $(kind === "gen" ? "btn-cancel-egmof-gen" : "btn-cancel-egmof-cif");
-    await runPendingAction(
-      btn,
-      async () => {
-        try {
-          await apiJson(`/api/jobs/${jobId}/cancel`, { method: "POST" });
-        } catch (err) {
-          showToast(err.message, "error");
-        }
+  function attachEgmofGenJob(jobId, initialJob = null) {
+    const btn = $("btn-run-egmof-gen");
+    setControlBusy(btn, true, { busyKey: "pending.running" });
+    $("egmof-gen-progress-wrap").classList.remove("hidden");
+    pollJob(jobId, {
+      slot: "egmof_generate",
+      logEl: $("egmof-gen-log-box"),
+      badgeEl: $("egmof-gen-status-badge"),
+      cancelBtn: $("btn-cancel-egmof-gen"),
+      initialJob,
+      onStatus: (status, job) => {
+        state.lastEgmofGenStatus = status;
+        state.lastEgmofGenQueuePos = job.queue_position || 0;
       },
-      { busyKey: "pending.cancelling" }
-    );
+      onDone: (res) => {
+        setControlBusy(btn, false);
+        state.lastEgmofGenStatus = "done";
+        $("egmof-mof-input").value = formatMofTextarea(res.raw_mofs || []);
+        renderEgmofExtraction(res, res.metrics || null, res.mof_csv_name || null);
+        showToast(
+          t("egmof.toast_gen_done", {
+            mofs: res.mofs_count,
+            linkers: res.summary?.unique_linkers ?? 0,
+          })
+        );
+      },
+      onError: (errMsg, info) => {
+        setControlBusy(btn, false);
+        const cancelled = Boolean(info && info.cancelled);
+        state.lastEgmofGenStatus = cancelled ? "cancelled" : "error";
+        showToast(errMsg, cancelled ? "info" : "error");
+      },
+    });
   }
 
-  $("btn-cancel-egmof-gen").addEventListener("click", () => cancelEgmofJob("gen"));
-  $("btn-cancel-egmof-cif").addEventListener("click", () => cancelEgmofJob("cif"));
+  function attachEgmofCifJob(jobId, initialJob = null) {
+    const btn = $("btn-egmof-build-cif");
+    setControlBusy(btn, true, { busyKey: "pending.running" });
+    $("egmof-cif-progress-wrap").classList.remove("hidden");
+    pollJob(jobId, {
+      slot: "egmof_cif",
+      logEl: $("egmof-cif-log-box"),
+      badgeEl: $("egmof-cif-status-badge"),
+      cancelBtn: $("btn-cancel-egmof-cif"),
+      initialJob,
+      onStatus: (status, job) => {
+        state.lastEgmofCifStatus = status;
+        state.lastEgmofCifQueuePos = job.queue_position || 0;
+      },
+      onDone: (res) => {
+        setControlBusy(btn, false);
+        $("dl-egmof-cif-zip").href = `/api/download/outputs/${encodeURIComponent(res.zip_filename)}`;
+        $("dl-egmof-cif-zip").classList.remove("hidden");
+        showToast(t("egmof.toast_cif_done", { ok: res.success_count, req: res.requested_count }));
+      },
+      onError: (errMsg, info) => {
+        setControlBusy(btn, false);
+        state.lastEgmofCifStatus = info?.cancelled ? "cancelled" : "error";
+        showToast(errMsg, info && info.cancelled ? "info" : "error");
+      },
+    });
+  }
 
   $("btn-run-egmof-gen").addEventListener("click", async () => {
     const btn = $("btn-run-egmof-gen");
     setControlBusy(btn, true, { busyKey: "pending.running" });
-    state.lastEgmofGenStatus = "running";
+    state.lastEgmofGenStatus = "queued";
     $("egmof-gen-progress-wrap").classList.remove("hidden");
-    $("egmof-gen-status-badge").className = "badge badge-running";
-    $("egmof-gen-status-badge").textContent = t("common.running");
+    applyJobBadge($("egmof-gen-status-badge"), "queued", 0);
     $("egmof-gen-log-box").textContent = t("egmof.gen_log_prep");
     $("dl-egmof-cif-zip").classList.add("hidden");
 
@@ -3176,41 +3529,12 @@
           timeout_sec: Number($("egmof-timeout").value) || 1800,
         }),
       });
-      setEgmofCancelVisible("gen", job_id);
-
-      pollJob(
-        job_id,
-        $("egmof-gen-log-box"),
-        (res) => {
-          setEgmofCancelVisible("gen", null);
-          setControlBusy(btn, false);
-          state.lastEgmofGenStatus = "done";
-          $("egmof-gen-status-badge").className = "badge badge-ok";
-          $("egmof-gen-status-badge").textContent = t("common.done");
-          $("egmof-mof-input").value = formatMofTextarea(res.raw_mofs || []);
-          renderEgmofExtraction(res, res.metrics || null, res.mof_csv_name || null);
-          showToast(
-            t("egmof.toast_gen_done", {
-              mofs: res.mofs_count,
-              linkers: res.summary?.unique_linkers ?? 0,
-            })
-          );
-        },
-        (errMsg, info) => {
-          setEgmofCancelVisible("gen", null);
-          setControlBusy(btn, false);
-          const cancelled = Boolean(info && info.cancelled);
-          state.lastEgmofGenStatus = cancelled ? "cancelled" : "error";
-          $("egmof-gen-status-badge").className = cancelled ? "badge badge-warn" : "badge badge-err";
-          $("egmof-gen-status-badge").textContent = cancelled ? t("common.cancelled") : t("common.failed");
-          showToast(errMsg, cancelled ? "info" : "error");
-        }
-      );
+      refreshQueue();
+      attachEgmofGenJob(job_id);
     } catch (err) {
       setControlBusy(btn, false);
       state.lastEgmofGenStatus = "error";
-      $("egmof-gen-status-badge").className = "badge badge-err";
-      $("egmof-gen-status-badge").textContent = t("common.failed");
+      applyJobBadge($("egmof-gen-status-badge"), "error", 0);
       showToast(err.message, "error");
     }
   });
@@ -3227,6 +3551,9 @@
     const btn = $("btn-egmof-build-cif");
     setControlBusy(btn, true, { busyKey: "pending.running" });
     $("egmof-cif-progress-wrap").classList.remove("hidden");
+    state.lastEgmofCifStatus = "queued";
+    state.lastEgmofCifQueuePos = 0;
+    applyJobBadge($("egmof-cif-status-badge"), "queued", 0);
     $("egmof-cif-log-box").textContent = t("egmof.cif_log_start", { n: selected.length });
     $("dl-egmof-cif-zip").classList.add("hidden");
 
@@ -3240,26 +3567,12 @@
           timeout_sec: Number($("egmof-timeout").value) || 1800,
         }),
       });
-      setEgmofCancelVisible("cif", job_id);
-
-      pollJob(
-        job_id,
-        $("egmof-cif-log-box"),
-        (res) => {
-          setEgmofCancelVisible("cif", null);
-          setControlBusy(btn, false);
-          $("dl-egmof-cif-zip").href = `/api/download/outputs/${encodeURIComponent(res.zip_filename)}`;
-          $("dl-egmof-cif-zip").classList.remove("hidden");
-          showToast(t("egmof.toast_cif_done", { ok: res.success_count, req: res.requested_count }));
-        },
-        (errMsg, info) => {
-          setEgmofCancelVisible("cif", null);
-          setControlBusy(btn, false);
-          showToast(errMsg, info && info.cancelled ? "info" : "error");
-        }
-      );
+      refreshQueue();
+      attachEgmofCifJob(job_id);
     } catch (err) {
       setControlBusy(btn, false);
+      state.lastEgmofCifStatus = "error";
+      applyJobBadge($("egmof-cif-status-badge"), "error", 0);
       showToast(err.message, "error");
     }
   });
@@ -3874,6 +4187,41 @@
   $("btn-search-to-encode").addEventListener("click", () => sendSearchHitsTo("encode"));
   $("btn-search-to-scaffold").addEventListener("click", () => sendSearchHitsTo("scaffold"));
 
+  function attachSearchJob(jobId, initialJob = null) {
+    const btn = $("btn-run-search");
+    setControlBusy(btn, true, { busyKey: "pending.running" });
+    $("search-progress-card").classList.remove("hidden");
+    pollJob(jobId, {
+      slot: "search",
+      logEl: $("search-log-box"),
+      badgeEl: $("search-status-badge"),
+      cancelBtn: $("btn-cancel-search"),
+      progressMetaEl: $("search-progress-meta"),
+      progressBarEl: $("search-progress-bar"),
+      progressTextEl: $("search-progress-text"),
+      doneLabel: t("common.complete"),
+      initialJob,
+      onStatus: (status, job) => {
+        state.lastSearchStatus = status;
+        state.lastSearchQueuePos = job.queue_position || 0;
+      },
+      onDone: (res) => {
+        setControlBusy(btn, false);
+        state.lastSearchStatus = "done";
+        renderSearchResults(res);
+        showToast(t("search.toast_done", { returned: res.returned }));
+      },
+      onError: (msg, info) => {
+        setControlBusy(btn, false);
+        const cancelled = Boolean(info && info.cancelled);
+        state.lastSearchStatus = cancelled ? "cancelled" : "error";
+        showToast(msg, cancelled ? "info" : "error");
+      },
+    });
+  }
+
+  $("btn-cancel-search").addEventListener("click", () => cancelJob(activeJobIds.search, $("btn-cancel-search")));
+
   $("btn-run-search").addEventListener("click", async () => {
     const library = $("search-library").value;
     if (!library) {
@@ -3905,11 +4253,10 @@
 
     const btn = $("btn-run-search");
     setControlBusy(btn, true, { busyKey: "pending.running" });
-    state.lastSearchStatus = "running";
+    state.lastSearchStatus = "queued";
     $("search-progress-card").classList.remove("hidden");
-    $("search-status-badge").className = "badge badge-running";
-    $("search-status-badge").textContent = t("common.running");
-    $("search-log-box").textContent = "";
+    applyJobBadge($("search-status-badge"), "queued", 0);
+    $("search-log-box").textContent = t("common.loading");
     try {
       const { job_id } = await apiJson("/api/search", {
         method: "POST",
@@ -3917,27 +4264,7 @@
         body: JSON.stringify(payload),
       });
       refreshQueue();
-      pollJob(
-        job_id,
-        $("search-log-box"),
-        (res) => {
-          setControlBusy(btn, false);
-          state.lastSearchStatus = "done";
-          $("search-status-badge").className = "badge badge-ok";
-          $("search-status-badge").textContent = t("common.complete");
-          renderSearchResults(res);
-          showToast(t("search.toast_done", { returned: res.returned }));
-          refreshQueue();
-        },
-        (msg) => {
-          setControlBusy(btn, false);
-          state.lastSearchStatus = "error";
-          $("search-status-badge").className = "badge badge-err";
-          $("search-status-badge").textContent = t("common.failed");
-          showToast(msg, "error");
-          refreshQueue();
-        }
-      );
+      attachSearchJob(job_id);
     } catch (err) {
       setControlBusy(btn, false);
       state.lastSearchStatus = "error";
@@ -4258,6 +4585,41 @@
     }
   }
 
+  function attachClusterJob(jobId, initialJob = null) {
+    const btn = $("btn-run-cluster");
+    setControlBusy(btn, true, { busyKey: "pending.running" });
+    $("cluster-progress-card").classList.remove("hidden");
+    pollJob(jobId, {
+      slot: "cluster",
+      logEl: $("cluster-log-box"),
+      badgeEl: $("cluster-status-badge"),
+      cancelBtn: $("btn-cancel-cluster"),
+      progressMetaEl: $("cluster-progress-meta"),
+      progressBarEl: $("cluster-progress-bar"),
+      progressTextEl: $("cluster-progress-text"),
+      doneLabel: t("common.complete"),
+      initialJob,
+      onStatus: (status, job) => {
+        state.lastClusterStatus = status;
+        state.lastClusterQueuePos = job.queue_position || 0;
+      },
+      onDone: (res) => {
+        setControlBusy(btn, false);
+        state.lastClusterStatus = "done";
+        renderClusterResults(res);
+        showToast(t("cluster.toast_done", { k: res.clusters.length, picked: res.n_picked }));
+      },
+      onError: (msg, info) => {
+        setControlBusy(btn, false);
+        const cancelled = Boolean(info && info.cancelled);
+        state.lastClusterStatus = cancelled ? "cancelled" : "error";
+        showToast(msg, cancelled ? "info" : "error");
+      },
+    });
+  }
+
+  $("btn-cancel-cluster").addEventListener("click", () => cancelJob(activeJobIds.cluster, $("btn-cancel-cluster")));
+
   $("btn-run-cluster").addEventListener("click", async () => {
     const library = $("cluster-library").value;
     if (!library) {
@@ -4266,11 +4628,10 @@
     }
     const btn = $("btn-run-cluster");
     setControlBusy(btn, true, { busyKey: "pending.running" });
-    state.lastClusterStatus = "running";
+    state.lastClusterStatus = "queued";
     $("cluster-progress-card").classList.remove("hidden");
-    $("cluster-status-badge").className = "badge badge-running";
-    $("cluster-status-badge").textContent = t("common.running");
-    $("cluster-log-box").textContent = "";
+    applyJobBadge($("cluster-status-badge"), "queued", 0);
+    $("cluster-log-box").textContent = t("common.loading");
     try {
       const { job_id } = await apiJson("/api/cluster", {
         method: "POST",
@@ -4283,25 +4644,8 @@
           max_molecules: Number($("cluster-max").value) || 4000,
         }),
       });
-      pollJob(
-        job_id,
-        $("cluster-log-box"),
-        (res) => {
-          setControlBusy(btn, false);
-          state.lastClusterStatus = "done";
-          $("cluster-status-badge").className = "badge badge-ok";
-          $("cluster-status-badge").textContent = t("common.complete");
-          renderClusterResults(res);
-          showToast(t("cluster.toast_done", { k: res.clusters.length, picked: res.n_picked }));
-        },
-        (msg) => {
-          setControlBusy(btn, false);
-          state.lastClusterStatus = "error";
-          $("cluster-status-badge").className = "badge badge-err";
-          $("cluster-status-badge").textContent = t("common.failed");
-          showToast(msg, "error");
-        }
-      );
+      refreshQueue();
+      attachClusterJob(job_id);
     } catch (err) {
       setControlBusy(btn, false);
       state.lastClusterStatus = "error";
@@ -4334,6 +4678,47 @@
     return m < 60 ? `${m}m ${s}s` : `${Math.floor(m / 60)}h ${m % 60}m`;
   }
 
+  function attachJobByKind(kind, jobId, initialJob = null) {
+    const slot = normalizeJobSlot(kind);
+    if (slot === "encode") return attachEncodeJob(jobId, initialJob);
+    if (slot === "train") return attachTrainJob(jobId, initialJob);
+    if (slot === "predict") return attachPredictJob(jobId, initialJob);
+    if (slot === "search") return attachSearchJob(jobId, initialJob);
+    if (slot === "cluster") return attachClusterJob(jobId, initialJob);
+    if (slot === "egmof_generate") return attachEgmofGenJob(jobId, initialJob);
+    if (slot === "egmof_cif") return attachEgmofCifJob(jobId, initialJob);
+  }
+
+  async function inspectQueueJobLog(jobId, kind) {
+    const tabBtnId = jobKindToTabBtnId(kind);
+    activateTab(tabBtnId);
+    const slot = normalizeJobSlot(kind);
+    if (!activePollers[slot] || activePollers[slot].jobId !== jobId) {
+      try {
+        const job = await apiJson(`/api/jobs/${encodeURIComponent(jobId)}`);
+        attachJobByKind(job.kind || kind, jobId, job);
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  async function loadQueueRunningLog(jobId) {
+    try {
+      const job = await apiJson(`/api/jobs/${encodeURIComponent(jobId)}`);
+      state.queueLogCache = state.queueLogCache || {};
+      state.queueLogCache[jobId] = Array.isArray(job.logs) ? job.logs : [];
+      const box = $("queue-running-log-box");
+      if (box && state.queueLogOpenJobId === jobId) {
+        const lines = state.queueLogCache[jobId];
+        box.textContent = lines.length ? lines.join("\n") : t("common.log_empty");
+        box.scrollTop = box.scrollHeight;
+      }
+    } catch {
+      // ignore transient error
+    }
+  }
+
   function renderQueueHeader(snap) {
     const busy = Boolean(snap.running);
     const waiting = snap.queued.length;
@@ -4357,38 +4742,142 @@
     if (!historyPanel || !historyPanel.classList.contains("active")) return;
 
     const queueSig = JSON.stringify({ running: snap.running, queued: snap.queued });
-    if (queueSig === state.domSigs.queuePanel) return;
+    if (queueSig === state.domSigs.queuePanel && !options.forceStatusUpdate) return;
 
     $("queue-meta").textContent = busy ? t("history.queue_busy", { waiting }) : t("history.idle");
     const now = $("queue-now");
     now.classList.toggle("busy", busy);
-    const nextNowKey = busy ? `job:${snap.running.job_id}` : "idle";
     const statusEl = $("queue-now-status");
     const timeEl = $("queue-now-time");
     const metaEl = $("queue-now-meta");
-    if (statusEl && (nextNowKey !== state.lastQueueNowKey || options.forceStatusUpdate)) {
-      state.lastQueueNowKey = nextNowKey;
-      statusEl.innerHTML = busy
-        ? `<span class="eyebrow">${escapeHtml(t("history.now_running"))} · ${escapeHtml(kindLabel(snap.running.kind))}</span>
-           <span class="qn-title">${escapeHtml(tx(snap.running.label))}</span>`
-        : `<span class="eyebrow">${escapeHtml(t("history.now_running"))}</span>
-           <span class="qn-title">${escapeHtml(t("history.idle"))}</span>`;
+    const detailsEl = $("queue-now-details");
+    const nextNowKey = busy ? `job:${snap.running.job_id}:${snap.running.job_status || "running"}` : "idle";
+
+    if (busy) {
+      const r = snap.running;
+      const prog = r.progress || {};
+      const pct = Math.max(0, Math.min(100, Number(prog.percent) || 0));
+      const indeterminate = !prog.total && pct <= 0;
+      const isCancelling = r.job_status === "cancelling";
+      const logOpen = state.queueLogOpenJobId === r.job_id;
+      const cachedLogs = (state.queueLogCache && state.queueLogCache[r.job_id]) || [];
+      const caption = formatProgressCaption(prog, r.job_status || "running");
+      const statusEyebrow = isCancelling
+        ? `${t("common.cancelling")} · ${kindLabel(r.kind)}`
+        : `${t("history.now_running")} · ${kindLabel(r.kind)}`;
+
+      if (statusEl && (nextNowKey !== state.lastQueueNowKey || options.forceStatusUpdate)) {
+        state.lastQueueNowKey = nextNowKey;
+        statusEl.innerHTML = `
+          <div class="qn-status-label">
+            <span class="qn-dot"></span>
+            <span class="eyebrow">${escapeHtml(statusEyebrow)}</span>
+          </div>
+          <span class="qn-title">${escapeHtml(tx(r.label))}</span>`;
+      }
+      if (timeEl) {
+        timeEl.textContent = fmtDuration(r.running_sec);
+        timeEl.classList.remove("hidden");
+      }
+      if (metaEl) {
+        metaEl.className = "qn-job-id";
+        metaEl.textContent = t("history.job_id", { id: r.job_id });
+      }
+      if (detailsEl) {
+        detailsEl.classList.remove("hidden");
+        detailsEl.innerHTML = `
+          <div class="job-progress-wrap" style="margin-bottom: 0;">
+            <div class="job-progress-track">
+              <div class="job-progress-fill${indeterminate ? " indeterminate" : ""}" style="width: ${pct}%"></div>
+            </div>
+            <div class="job-progress-caption">${escapeHtml(caption || t("common.running"))}</div>
+          </div>
+          <div class="qn-actions">
+            <button type="button" class="qn-log-toggle" id="btn-queue-toggle-log" data-job-id="${escapeHtml(r.job_id)}">
+              <span>${logOpen ? "▴" : "▾"}</span>
+              <span>${escapeHtml(logOpen ? t("common.hide_log") : t("common.inspect_log"))}</span>
+            </button>
+            ${
+              r.cancellable !== false
+                ? `<button type="button" class="btn btn-danger-outline btn-sm" id="btn-queue-cancel-running" data-job-id="${escapeHtml(r.job_id)}" ${isCancelling ? "disabled" : ""}>${escapeHtml(isCancelling ? t("common.cancelling") : t("common.cancel_job"))}</button>`
+                : ""
+            }
+          </div>
+          <pre id="queue-running-log-box" class="qn-log-box${logOpen ? "" : " hidden"}">${escapeHtml(
+            cachedLogs.length ? cachedLogs.join("\n") : t("common.log_empty")
+          )}</pre>
+        `;
+
+        const toggleBtn = $("btn-queue-toggle-log");
+        if (toggleBtn) {
+          toggleBtn.addEventListener("click", () => {
+            state.queueLogOpenJobId = state.queueLogOpenJobId === r.job_id ? null : r.job_id;
+            state.domSigs.queuePanel = null;
+            renderQueue(state.lastQueue);
+          });
+        }
+        const cancelRunBtn = $("btn-queue-cancel-running");
+        if (cancelRunBtn) {
+          cancelRunBtn.addEventListener("click", () => cancelJob(r.job_id, cancelRunBtn));
+        }
+        if (logOpen) {
+          loadQueueRunningLog(r.job_id);
+        }
+      }
+    } else {
+      state.queueLogOpenJobId = null;
+      if (statusEl && (nextNowKey !== state.lastQueueNowKey || options.forceStatusUpdate)) {
+        state.lastQueueNowKey = nextNowKey;
+        statusEl.innerHTML = `<span class="eyebrow">${escapeHtml(t("history.now_running"))}</span><span class="qn-title">${escapeHtml(t("history.idle"))}</span>`;
+      }
+      if (timeEl) {
+        timeEl.textContent = "";
+        timeEl.classList.add("hidden");
+      }
+      if (metaEl) {
+        metaEl.className = "muted-text";
+        metaEl.textContent = t("history.now_idle_hint");
+      }
+      if (detailsEl) {
+        detailsEl.classList.add("hidden");
+        detailsEl.innerHTML = "";
+      }
     }
-    if (timeEl) {
-      timeEl.textContent = busy ? fmtDuration(snap.running.running_sec) : "";
-      timeEl.classList.toggle("hidden", !busy);
-    }
-    if (metaEl) {
-      metaEl.textContent = busy ? t("history.job_id", { id: snap.running.job_id }) : t("history.now_idle_hint");
-    }
-    $("queue-list").innerHTML = waiting
+
+    const listEl = $("queue-list");
+    listEl.innerHTML = waiting
       ? snap.queued
           .map(
-            (q) => `<div class="queue-item"><span class="qi-pos">#${q.position}</span><span>${escapeHtml(tx(q.label))} <span class="muted-text">· ${escapeHtml(kindLabel(q.kind))}</span></span><span class="muted-text" style="font-family:var(--font-mono);font-size:12px;">${escapeHtml(t("history.waited", { dur: fmtDuration(q.waiting_sec) }))}</span></div>`
+            (q) => `
+            <div class="queue-item">
+              <div class="qi-main">
+                <span class="qi-pos">#${q.position}</span>
+                <div class="qi-info">
+                  <span class="qi-title">${escapeHtml(tx(q.label))} <span class="muted-text">· ${escapeHtml(kindLabel(q.kind))}</span></span>
+                  <span class="qi-meta">${escapeHtml(t("history.waited", { dur: fmtDuration(q.waiting_sec) }))}</span>
+                </div>
+              </div>
+              <div class="qi-actions">
+                <button type="button" class="btn btn-secondary btn-sm" data-queue-inspect="${escapeHtml(q.job_id)}" data-queue-kind="${escapeHtml(q.kind)}">${escapeHtml(t("common.log_short"))}</button>
+                ${
+                  q.cancellable !== false
+                    ? `<button type="button" class="btn btn-danger-outline btn-sm" data-queue-cancel="${escapeHtml(q.job_id)}">${escapeHtml(t("common.cancel"))}</button>`
+                    : ""
+                }
+              </div>
+            </div>`
           )
           .join("")
       : `<div class="empty-state">${escapeHtml(t("history.queue_empty"))}</div>`;
     state.domSigs.queuePanel = queueSig;
+
+
+    listEl.querySelectorAll("[data-queue-cancel]").forEach((btn) =>
+      btn.addEventListener("click", () => cancelJob(btn.dataset.queueCancel, btn))
+    );
+    listEl.querySelectorAll("[data-queue-inspect]").forEach((btn) =>
+      btn.addEventListener("click", () => inspectQueueJobLog(btn.dataset.queueInspect, btn.dataset.queueKind))
+    );
   }
 
   async function refreshQueue() {
@@ -4556,6 +5045,14 @@
     if (kind === "train") {
       if (replay.model_name) $("tr-model-name").value = String(replay.model_name);
       if (replay.task_type) $("tr-task-type").value = String(replay.task_type);
+      if (replay.scoring !== undefined) {
+        const scoring = $("tr-scoring");
+        const saved = replay.scoring || "auto";
+        if (!Array.from(scoring.options).some((option) => option.value === saved)) {
+          scoring.add(new Option(saved, saved));
+        }
+        scoring.value = saved;
+      }
       if (replay.n_trials !== undefined) $("tr-trials").value = String(replay.n_trials);
       if (replay.cv !== undefined) $("tr-cv").value = String(replay.cv);
       if (replay.n_jobs !== undefined) $("tr-jobs").value = String(replay.n_jobs);
@@ -4813,20 +5310,32 @@
 
   function refreshPanelStatusBadge(panelId) {
     if (panelId === "panel-encode" && state.lastEncodeStatus) {
-      const map = { running: "common.running", done: "common.done", error: "common.failed" };
-      if (map[state.lastEncodeStatus]) $("encode-status-badge").textContent = t(map[state.lastEncodeStatus]);
-    } else if (panelId === "panel-train" && state.lastTrainStatus) {
-      const map = { running: "train.status_training", done: "train.status_done", error: "common.failed" };
-      if (map[state.lastTrainStatus]) $("train-status-badge").textContent = t(map[state.lastTrainStatus]);
-    } else if (panelId === "panel-search" && state.lastSearchStatus) {
-      const map = { running: "common.running", done: "common.complete", error: "common.failed" };
-      if (map[state.lastSearchStatus]) $("search-status-badge").textContent = t(map[state.lastSearchStatus]);
-    } else if (panelId === "panel-cluster" && state.lastClusterStatus) {
-      const map = { running: "common.running", done: "common.complete", error: "common.failed" };
-      if (map[state.lastClusterStatus]) $("cluster-status-badge").textContent = t(map[state.lastClusterStatus]);
-    } else if (panelId === "panel-egmof" && state.lastEgmofGenStatus) {
-      const map = { running: "common.running", done: "common.done", error: "common.failed", cancelled: "common.cancelled" };
-      if (map[state.lastEgmofGenStatus]) $("egmof-gen-status-badge").textContent = t(map[state.lastEgmofGenStatus]);
+      applyJobBadge($("encode-status-badge"), state.lastEncodeStatus, state.lastEncodeQueuePos || 0);
+    }
+    if (panelId === "panel-train" && state.lastTrainStatus) {
+      applyJobBadge($("train-status-badge"), state.lastTrainStatus, state.lastTrainQueuePos || 0, {
+        runningLabel: t("train.status_training"),
+        doneLabel: t("train.status_done"),
+      });
+    }
+    if (panelId === "panel-train" && state.lastPredictStatus) {
+      applyJobBadge($("pred-status-badge"), state.lastPredictStatus, state.lastPredictQueuePos || 0);
+    }
+    if (panelId === "panel-search" && state.lastSearchStatus) {
+      applyJobBadge($("search-status-badge"), state.lastSearchStatus, state.lastSearchQueuePos || 0, {
+        doneLabel: t("common.complete"),
+      });
+    }
+    if (panelId === "panel-cluster" && state.lastClusterStatus) {
+      applyJobBadge($("cluster-status-badge"), state.lastClusterStatus, state.lastClusterQueuePos || 0, {
+        doneLabel: t("common.complete"),
+      });
+    }
+    if (panelId === "panel-egmof" && state.lastEgmofGenStatus) {
+      applyJobBadge($("egmof-gen-status-badge"), state.lastEgmofGenStatus, state.lastEgmofGenQueuePos || 0);
+    }
+    if (panelId === "panel-egmof" && state.lastEgmofCifStatus) {
+      applyJobBadge($("egmof-cif-status-badge"), state.lastEgmofCifStatus, state.lastEgmofCifQueuePos || 0);
     }
   }
 
@@ -5053,6 +5562,34 @@
     }
   }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 
+  async function reattachActiveJobs(queueSnap) {
+    const candidates = new Map();
+    const stored = loadStoredActiveJobs();
+    Object.entries(stored).forEach(([slot, jobId]) => {
+      if (jobId) candidates.set(normalizeJobSlot(slot), jobId);
+    });
+    if (queueSnap) {
+      const entries = [];
+      if (queueSnap.running) entries.push(queueSnap.running);
+      if (Array.isArray(queueSnap.queued)) entries.push(...queueSnap.queued);
+      entries.forEach((item) => {
+        if (!item?.job_id || !item.kind) return;
+        const slot = normalizeJobSlot(item.kind);
+        if (!candidates.has(slot)) candidates.set(slot, item.job_id);
+      });
+    }
+    for (const [slot, jobId] of candidates.entries()) {
+      try {
+        const job = await apiJson(`/api/jobs/${encodeURIComponent(jobId)}`);
+        attachJobByKind(job.kind || slot, jobId, job);
+      } catch (err) {
+        if (err && err.status === 404) {
+          clearActiveJob(slot);
+        }
+      }
+    }
+  }
+
   // ---------------------------------------------------------------------------
   // Init
   // ---------------------------------------------------------------------------
@@ -5079,8 +5616,9 @@
     document.addEventListener("visibilitychange", handleVisibilityChange);
     if (!document.hidden && !state.isShutdown) {
       startPolling();
-      refreshQueue();
+      await refreshQueue();
     }
+    await reattachActiveJobs(state.lastQueue);
   }
 
   init();

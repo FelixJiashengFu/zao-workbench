@@ -18,7 +18,7 @@ from typing import Any
 
 
 class _Ticket:
-    __slots__ = ("job_id", "kind", "label", "seq", "submitted_at", "started_at")
+    __slots__ = ("job_id", "kind", "label", "seq", "submitted_at", "started_at", "dropped")
 
     def __init__(self, job_id: str, kind: str, label: str, seq: int) -> None:
         self.job_id = job_id
@@ -27,6 +27,7 @@ class _Ticket:
         self.seq = seq
         self.submitted_at = time.time()
         self.started_at: float | None = None
+        self.dropped = False
 
 
 class QueueFullError(RuntimeError):
@@ -77,13 +78,14 @@ class FifoJobLock:
     def __call__(self, ticket: _Ticket) -> "_Holder":
         return _Holder(self, ticket)
 
-    def _acquire(self, ticket: _Ticket) -> None:
+    def _acquire(self, ticket: _Ticket) -> bool:
         with self._cv:
-            while self._queue and self._queue[0] is not ticket:
+            while not ticket.dropped and ticket in self._queue and self._queue[0] is not ticket:
                 self._cv.wait()
-            if ticket not in self._queue:  # cancelled before it ever ran
-                self._queue.insert(0, ticket)
+            if ticket.dropped or ticket not in self._queue:
+                return False
             ticket.started_at = time.time()
+            return True
 
     def _release(self, ticket: _Ticket) -> None:
         with self._cv:
@@ -93,7 +95,11 @@ class FifoJobLock:
 
     def drop(self, ticket: _Ticket) -> None:
         """Give up a place without ever running (submission failed, or cancelled while queued)."""
-        self._release(ticket)
+        with self._cv:
+            ticket.dropped = True
+            if ticket in self._queue:
+                self._queue.remove(ticket)
+            self._cv.notify_all()
 
     # -- introspection ------------------------------------------------------
 
@@ -124,15 +130,17 @@ class FifoJobLock:
 class _Holder:
     """Context manager returned by ``lock(ticket)``."""
 
-    __slots__ = ("_lock", "_ticket")
+    __slots__ = ("_lock", "_ticket", "acquired")
 
     def __init__(self, lock: FifoJobLock, ticket: _Ticket) -> None:
         self._lock = lock
         self._ticket = ticket
+        self.acquired = False
 
     def __enter__(self) -> _Ticket:
-        self._lock._acquire(self._ticket)
+        self.acquired = self._lock._acquire(self._ticket)
         return self._ticket
 
     def __exit__(self, *exc: Any) -> None:
-        self._lock._release(self._ticket)
+        if self.acquired:
+            self._lock._release(self._ticket)

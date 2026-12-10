@@ -17,12 +17,13 @@
 | `GET` | `/api/system/telemetry` | 轻量实时遥测（仅 GPU / 内存 / 模型加载状态，不做目录扫描） | `{gpu, ram, windows: {model_loaded}}` |
 | `GET` | `/api/presets` | 内置示例分子、24 分子 ESOL 数据、骨架示例 | `{encode_presets, train_demo_esol, scaffold_preset}` |
 | `POST` | `/api/inspect` | 校验 SMILES 并渲染 2D 结构 SVG | 最多 36 个分子的检查结果 |
-| `POST` | `/api/parse-csv` | 解析上传的 `.csv` / `.smi` | 列信息 + 行数据 |
+| `POST` | `/api/parse-csv` | 解析上传的 `.csv` / `.smi` | 列信息、行数据与目标列的 `target_profiles` |
+| `POST` | `/api/preflight` | 审计训练数据的化学域、骨架与目标分布 | 合格率、重复母核、标签冲突、推荐折数等 |
 | `POST` | `/api/encode` | 启动 4D 编码任务 | `{job_id}` |
 | `POST` | `/api/train` | 启动建模 / 调参任务 | `{job_id}` |
 | `POST` | `/api/predict` | 启动新分子预测任务 | `{job_id}` |
 | `GET` | `/api/jobs/{job_id}` | 查询异步任务状态与结果 | 任务对象 |
-| `POST` | `/api/jobs/{job_id}/cancel` | 取消可取消的任务（目前为 EGMOF 子进程任务），终止整个子进程树 | `{ok, status}`；不支持取消时 409 |
+| `POST` | `/api/jobs/{job_id}/cancel` | 请求取消排队中或运行中的任务 | `{ok, status}` |
 | `POST` | `/api/scaffold` | 骨架划分与防泄漏检查（同步） | 骨架统计 + 划分 CSV |
 | `GET` | `/api/download/{folder}/{filename}` | 下载 `outputs/` 或 `models/` 中的文件 | 文件流 |
 | `POST` | `/api/open-folder` | 在系统文件管理器打开目录 | `{ok, path}` |
@@ -84,7 +85,7 @@
 | `model_name` | `str` | `"zao_model"` | 保存到 `models/` |
 | `n_trials` | `int` | `10` | `5–200`，Optuna 试验次数 |
 | `cv` | `int` | `5` | `2–10`，内折数 |
-| `scoring` | `str \| null` | `null` | 自定义评分指标 |
+| `scoring` | `str \| null` | `null` | 自定义评分指标，`auto` 使用引擎默认值 |
 | `search_blocks` | `bool` | `true` | 搜索特征块组合 |
 | `use_zao` | `bool` | `true` | 是否拼接 ZAO 表征 |
 | `use_mordred` | `bool` | `false` | 是否加入 Mordred 描述符 |
@@ -181,6 +182,7 @@
   "platform": "Windows",              // Windows / Darwin / Linux
   "gpu": { /* nvidia-smi 解析结果；macOS 走 {"available": false, "apple_mps": true} */ },
   "ram": { /* 平台相关的可用内存信息 */ },
+  "hardware_profile": { /* tier、engine、batch_size、chunk_size、n_jobs 等推荐值 */ },
   "windows": {
     "torch": "2.x", "cuda": "12.8", "cuda_available": true,
     "zao": "0.1.x", "model_loaded": false, "weights_cached": true
@@ -195,15 +197,22 @@
 
 ---
 
+### 训练数据预检
+
+`POST /api/preflight` 接收 JSON。传入 `smiles` 数组以及可选的 `names`、`y` 和 `max_rows`。默认最多抽样 500 行，`max_rows` 可设为 20–2000。返回 `sampled`、`evaluated_rows`、`pass_rate`、`target_conflicts`、`generic_scaffolds` 和 `recommended_cv` 等字段。提供 `y` 时还返回 `target_profile`。
+
 ## 4. 异步任务模型
 
-`/api/encode`、`/api/train`、`/api/predict` 立即返回 `{"job_id": "..."}`，实际计算在后台线程执行。前端轮询 `/api/jobs/{job_id}`：
+`/api/encode`、`/api/train`、`/api/predict`、`/api/search`、`/api/cluster`、`/api/egmof/generate` 和 `/api/egmof/build-cif` 立即返回 `{"job_id": "..."}`，实际计算在后台线程执行。前端轮询 `/api/jobs/{job_id}`：
 
 ```jsonc
 {
   "job_id": "a1b2c3d4e5",
-  "kind": "encode",              // encode / train / predict / egmof_generate / egmof_build_cif
-  "status": "queued",            // queued -> running -> done | error | cancelled
+  "kind": "encode",              // encode / train / predict / search / cluster / egmof_generate / egmof_cif
+  "status": "queued",            // queued / running / cancelling / done / error / cancelled
+  "queue_position": 1,           // 1 表示排在第一位，0 表示不在等待队列
+  "cancellable": true,
+  "progress": {"phase": "queued", "current": 0, "total": 0, "percent": 0.0},
   "logs": ["[12:00:01] ..."],    // 增量日志
   "result": null,                // done 时为结果对象
   "error": null                  // error 时为异常文本
@@ -222,7 +231,9 @@ curl -s http://127.0.0.1:8765/api/jobs/<job_id>
 
 建议轮询间隔 0.5–1 s；`status` 为 `done` / `error` / `cancelled` 时停止。
 
-EGMOF 任务（`egmof_generate`、`egmof_build_cif`）可以用 `POST /api/jobs/{job_id}/cancel` 取消：排队中的任务直接标记为 `cancelled`；运行中的任务会被终止整个子进程树（Windows 用 `taskkill /T`，POSIX 用进程组 `SIGKILL`），随后变为 `cancelled`。超过 `timeout_sec` 的任务同样会被强制终止，状态为 `error`。
+取消时调用 `POST /api/jobs/{job_id}/cancel`。排队任务立即移出队列并进入 `cancelled`。运行中任务先进入 `cancelling`，在下一处安全检查点停止，EGMOF 和 WSL2 子进程任务会终止子进程树。对同一任务重复取消或取消已结束任务会返回当前状态。队列条目同时返回 `job_status`、`queue_position`、`cancellable` 和 `progress`。
+
+`GET /api/history` 返回的记录可包含 `replay`。旧记录可能没有该字段。大批数据会裁剪内联内容，有可用 CSV 时可从 `source_csv` 恢复。
 
 ### 本机访问限制
 

@@ -98,6 +98,68 @@ class FifoJobLockTests(unittest.TestCase):
         th.join(2)
         self.assertTrue(done.is_set())
 
+    def test_dropped_queued_ticket_is_not_acquired_or_reinserted(self):
+        lock = FifoJobLock()
+        first = lock.submit("first", "encode")
+        second = lock.submit("second", "train")
+        third = lock.submit("third", "predict")
+
+        release_first = threading.Event()
+        first_entered = threading.Event()
+        second_exited = threading.Event()
+        second_ran = False
+        third_ran = threading.Event()
+
+        def run_first():
+            with lock(first):
+                first_entered.set()
+                release_first.wait(2)
+
+        def run_second():
+            nonlocal second_ran
+            with lock(second) as t:
+                if not t.dropped:
+                    second_ran = True
+            second_exited.set()
+
+        def run_third():
+            with lock(third) as t:
+                if not t.dropped:
+                    third_ran.set()
+
+        t1 = threading.Thread(target=run_first)
+        t2 = threading.Thread(target=run_second)
+        t3 = threading.Thread(target=run_third)
+        t1.start()
+        self.assertTrue(first_entered.wait(2))
+        t2.start()
+        t3.start()
+        time.sleep(0.05)
+
+        # Drop the queued middle ticket while first is still running.
+        lock.drop(second)
+        snap = lock.snapshot()
+        self.assertEqual([q["job_id"] for q in snap["queued"]], ["third"])
+        self.assertTrue(second_exited.wait(2), "dropped ticket waiter should wake and exit immediately")
+        self.assertFalse(second_ran)
+        self.assertIsNone(second.started_at)
+
+        release_first.set()
+        t1.join(2)
+        t2.join(2)
+        t3.join(2)
+        self.assertTrue(third_ran.is_set())
+        self.assertEqual(lock.snapshot()["total"], 0)
+
+    def test_dropped_ticket_before_acquire_never_enters_queue(self):
+        lock = FifoJobLock()
+        ticket = lock.submit("early", "encode")
+        lock.drop(ticket)
+        with lock(ticket) as t:
+            self.assertTrue(t.dropped)
+            self.assertIsNone(t.started_at)
+            self.assertEqual(lock.snapshot()["total"], 0)
+
     def test_max_queue_size_enforced_and_reclaimed(self):
         lock = FifoJobLock(max_queue_size=2)
         self.assertEqual(lock.max_queue_size, 2)
