@@ -12,14 +12,63 @@ Standard library only: importable without numpy, torch or RDKit.
 from __future__ import annotations
 
 import json
+import os
 import re
+import threading
 import time
 from pathlib import Path
 from typing import Any
 
+_RECORD_CACHE_LOCK = threading.Lock()
+_RECORD_CACHE: dict[Path, tuple[int, int, dict[str, Any] | None]] = {}
+_RECORD_CACHE_MAX_ENTRIES = 1024
+
+
+def clear_record_cache() -> None:
+    """Clear all cached history JSON records."""
+    with _RECORD_CACHE_LOCK:
+        _RECORD_CACHE.clear()
+
+
+def _evict_record_cache(path: Path) -> None:
+    key = path.resolve()
+    with _RECORD_CACHE_LOCK:
+        _RECORD_CACHE.pop(key, None)
+
 HISTORY_DIRNAME = "history"
 DEFAULT_KEEP = 300
+MAX_INLINE_REPLAY_ROWS = 500
 JOB_ID_RE = re.compile(r"^[A-Za-z0-9_\-]{1,64}$")
+
+_BULK_REPLAY_KEYS = ("smiles", "names", "y", "mof_names")
+
+
+def compact_replay(replay: dict[str, Any]) -> dict[str, Any]:
+    """Keep replay payloads compact by capping inline molecule/MOF arrays.
+
+    Batches up to ``MAX_INLINE_REPLAY_ROWS`` are stored inline so History can
+    restore them immediately. Larger batches omit the inline sequences and
+    rely on ``source_csv`` (when available) plus ``truncated`` / ``total_rows``.
+    """
+    out: dict[str, Any] = {}
+    bulk_max = 0
+    for key in _BULK_REPLAY_KEYS:
+        val = replay.get(key)
+        if isinstance(val, list):
+            bulk_max = max(bulk_max, len(val))
+
+    truncated = bulk_max > MAX_INLINE_REPLAY_ROWS
+    for key, val in replay.items():
+        if val is None:
+            continue
+        if truncated and key in _BULK_REPLAY_KEYS and isinstance(val, list):
+            continue
+        out[key] = val
+
+    if truncated:
+        out["truncated"] = True
+        out["total_rows"] = bulk_max
+    return out
 
 KIND_LABELS = {
     "encode": "分子编码",
@@ -54,6 +103,7 @@ def build_record(
     params: dict[str, Any] | None = None,
     summary: dict[str, Any] | None = None,
     outputs: list[dict[str, str]] | None = None,
+    replay: dict[str, Any] | None = None,
     error: str | None = None,
     started_at: float | None = None,
     finished_at: float | None = None,
@@ -63,7 +113,7 @@ def build_record(
     duration = None
     if started_at is not None:
         duration = round(max(finished - started_at, 0.0), 2)
-    return {
+    rec: dict[str, Any] = {
         "job_id": job_id,
         "kind": kind,
         "kind_label": KIND_LABELS.get(kind, kind),
@@ -78,6 +128,9 @@ def build_record(
         "finished_text": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(finished)),
         "duration_sec": duration,
     }
+    if replay is not None:
+        rec["replay"] = compact_replay(replay)
+    return rec
 
 
 def save_record(jobs_dir: Path, record: dict[str, Any]) -> Path:
@@ -87,6 +140,7 @@ def save_record(jobs_dir: Path, record: dict[str, Any]) -> Path:
     tmp = path.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
     tmp.replace(path)
+    _evict_record_cache(path)
     prune_records(jobs_dir)
     return path
 
@@ -96,15 +150,48 @@ def _history_files(hist: Path) -> list[Path]:
     return [p for p in hist.glob("*.json") if not p.name.startswith("._")]
 
 
+def _read_record_cached(path: Path, st: os.stat_result | None = None) -> dict[str, Any] | None:
+    key = path.resolve()
+    if st is None:
+        try:
+            st = path.stat()
+        except OSError:
+            _evict_record_cache(path)
+            return None
+    sig = (st.st_mtime_ns, st.st_size)
+    with _RECORD_CACHE_LOCK:
+        cached = _RECORD_CACHE.get(key)
+        if cached is not None and (cached[0], cached[1]) == sig:
+            return dict(cached[2]) if cached[2] is not None else None
+    try:
+        parsed = json.loads(path.read_text(encoding="utf-8"))
+        data = parsed if isinstance(parsed, dict) else None
+    except (json.JSONDecodeError, UnicodeDecodeError, OSError):
+        data = None
+    with _RECORD_CACHE_LOCK:
+        if len(_RECORD_CACHE) >= _RECORD_CACHE_MAX_ENTRIES:
+            _RECORD_CACHE.clear()
+        _RECORD_CACHE[key] = (sig[0], sig[1], dict(data) if data is not None else None)
+    return data
+
+
+def _sorted_history_entries(hist: Path) -> list[tuple[Path, os.stat_result]]:
+    entries: list[tuple[Path, os.stat_result]] = []
+    for path in _history_files(hist):
+        try:
+            entries.append((path, path.stat()))
+        except OSError:
+            _evict_record_cache(path)
+    entries.sort(key=lambda item: item[1].st_mtime, reverse=True)
+    return entries
+
+
 def load_record(jobs_dir: Path, job_id: str) -> dict[str, Any] | None:
     path = _record_path(history_dir(jobs_dir), job_id)
     if not path.is_file():
+        _evict_record_cache(path)
         return None
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, UnicodeDecodeError, OSError):
-        return None
-    return data if isinstance(data, dict) else None
+    return _read_record_cached(path)
 
 
 def list_records(
@@ -115,21 +202,20 @@ def list_records(
 ) -> list[dict[str, Any]]:
     """Records newest first, optionally filtered by kind and/or status."""
     hist = history_dir(jobs_dir)
-    files = sorted(_history_files(hist), key=lambda p: p.stat().st_mtime, reverse=True)
+    cap = max(int(limit), 0)
+    if cap == 0:
+        return []
     out: list[dict[str, Any]] = []
-    for path in files:
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, UnicodeDecodeError, OSError):
-            continue
-        if not isinstance(data, dict):
+    for path, st in _sorted_history_entries(hist):
+        data = _read_record_cached(path, st)
+        if data is None:
             continue
         if kind and data.get("kind") != kind:
             continue
         if status and data.get("status") != status:
             continue
         out.append(data)
-        if len(out) >= max(int(limit), 0):
+        if len(out) >= cap:
             break
     return out
 
@@ -137,8 +223,10 @@ def list_records(
 def delete_record(jobs_dir: Path, job_id: str) -> bool:
     path = _record_path(history_dir(jobs_dir), job_id)
     if not path.is_file():
+        _evict_record_cache(path)
         return False
     path.unlink()
+    _evict_record_cache(path)
     return True
 
 
@@ -148,6 +236,7 @@ def clear_records(jobs_dir: Path) -> int:
     for path in _history_files(hist):
         try:
             path.unlink()
+            _evict_record_cache(path)
             removed += 1
         except OSError:
             continue
@@ -157,19 +246,20 @@ def clear_records(jobs_dir: Path) -> int:
 def prune_records(jobs_dir: Path, keep: int = DEFAULT_KEEP) -> int:
     """Drop the oldest records beyond ``keep``. Returns how many were removed."""
     hist = history_dir(jobs_dir)
-    files = sorted(_history_files(hist), key=lambda p: p.stat().st_mtime, reverse=True)
+    entries = _sorted_history_entries(hist)
     removed = 0
-    for path in files[max(int(keep), 0):]:
+    for path, _st in entries[max(int(keep), 0):]:
         try:
             path.unlink()
+            _evict_record_cache(path)
             removed += 1
         except OSError:
             continue
     return removed
 
 
-def _compute_stats(records: list[dict[str, Any]]) -> dict[str, Any]:
-    """Aggregate counts and runtime across a list of history records."""
+def compute_stats(records: list[dict[str, Any]]) -> dict[str, Any]:
+    """Counts by kind and status across a list of history records."""
     by_kind: dict[str, int] = {}
     by_status: dict[str, int] = {}
     total_sec = 0.0
@@ -186,9 +276,12 @@ def _compute_stats(records: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+_compute_stats = compute_stats
+
+
 def stats(jobs_dir: Path) -> dict[str, Any]:
     """Counts by kind and status across the whole history."""
-    return _compute_stats(list_records(jobs_dir, limit=DEFAULT_KEEP))
+    return compute_stats(list_records(jobs_dir, limit=DEFAULT_KEEP))
 
 
 def list_records_with_stats(
@@ -198,9 +291,9 @@ def list_records_with_stats(
     status: str | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Scan history once to return both filtered records and overall stats."""
-    all_records = list_records(jobs_dir, limit=DEFAULT_KEEP)
-    summary = _compute_stats(all_records)
     cap = max(int(limit), 0)
+    all_records = list_records(jobs_dir, limit=max(DEFAULT_KEEP, cap))
+    summary = compute_stats(all_records[:DEFAULT_KEEP])
     filtered = [
         rec
         for rec in all_records

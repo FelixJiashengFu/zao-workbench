@@ -311,7 +311,7 @@ class SystemTelemetryTests(unittest.TestCase):
         m_wsl.assert_called_once_with(force=True)
         self.assertEqual(
             set(payload.keys()),
-            {"platform", "gpu", "ram", "windows", "wsl2", "egmof", "outputs", "models"},
+            {"platform", "gpu", "ram", "hardware_profile", "windows", "wsl2", "egmof", "outputs", "models"},
         )
         self.assertEqual(
             set(payload["windows"].keys()),

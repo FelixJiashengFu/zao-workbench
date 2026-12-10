@@ -16,14 +16,14 @@ from __future__ import annotations
 
 import argparse
 import csv
-from collections import Counter, defaultdict
+import sys
 from pathlib import Path
 
-import numpy as np
-from rdkit import Chem
-from rdkit.Chem import AllChem, Descriptors
-from zao import scaffold_groups
-from zao.preprocess.standardize import standardize_smiles
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from app.advisor import audit_dataset, inspect_smiles_eligibility
 
 
 def load_records(
@@ -64,29 +64,7 @@ def load_records(
 
 def inspect_row(smi: str) -> tuple[bool, str, str | None]:
     """Return (eligible, reason_code, canonical_parent_smiles)."""
-    if not smi:
-        return False, "empty_smiles", None
-    raw_mol = Chem.MolFromSmiles(smi)
-    if raw_mol is None:
-        return False, "invalid_smiles", None
-
-    mw_raw = Descriptors.MolWt(raw_mol)
-    std = standardize_smiles(smi)
-    if std is None:
-        if not (100.0 < mw_raw < 1000.0):
-            return False, "mw_out_of_range", None
-        return False, "standardize_failed", None
-
-    std_mol = Chem.AddHs(Chem.MolFromSmiles(std))
-    n_atoms = std_mol.GetNumAtoms()
-    mw = Descriptors.MolWt(std_mol)
-    if not (100.0 < mw < 1000.0):
-        return False, "mw_out_of_range", std
-    if n_atoms > 100:
-        return False, "atoms_gt_100", std
-    if AllChem.MMFFGetMoleculeProperties(std_mol) is None:
-        return False, "missing_mmff94", std
-    return True, "ok", std
+    return inspect_smiles_eligibility(smi)
 
 
 def main() -> None:
@@ -110,22 +88,21 @@ def main() -> None:
     if total == 0:
         raise ValueError(f"No records found in {in_path}")
 
-    reasons: Counter[str] = Counter()
-    eligible_rows: list[tuple[dict[str, str], str]] = []
-    parent_groups: dict[str, list[tuple[int, str, str | None]]] = defaultdict(list)
+    smiles_list = [(row.get(s_col) or "").strip() for row in rows]
+    names_list = [((row.get(n_col) or "").strip() if n_col else "") or f"Mol_{idx + 1}" for idx, row in enumerate(rows)]
+    targets_list = [(row.get(t_col) or "").strip() for row in rows] if t_col else None
 
-    for idx, row in enumerate(rows):
-        smi = (row.get(s_col) or "").strip()
-        nm = (row.get(n_col) or "").strip() if n_col else f"Mol_{idx + 1}"
-        tgt = (row.get(t_col) or "").strip() if t_col else None
-        ok, reason, std = inspect_row(smi)
-        reasons[reason] += 1
-        if ok and std is not None:
-            parent_groups[std].append((idx, nm or f"Mol_{idx + 1}", tgt))
-            eligible_rows.append((row, std))
+    audit = audit_dataset(
+        smiles_list,
+        names=names_list,
+        targets=targets_list,
+        max_rows=None,
+        max_seconds=None,
+        include_groups=True,
+    )
 
-    valid_rdkit = total - reasons["empty_smiles"] - reasons["invalid_smiles"]
-    n_eligible = reasons["ok"]
+    valid_rdkit = audit["valid_rdkit"]
+    n_eligible = audit["eligible_count"]
     pass_rate = 100.0 * n_eligible / total
 
     print(f"=== ZAO Preflight Audit: {in_path.name} ===")
@@ -133,57 +110,37 @@ def main() -> None:
     print(f"RDKit-valid SMILES:   {valid_rdkit} ({100.0 * valid_rdkit / total:.1f}%)")
     print(f"ZAO-eligible rows:    {n_eligible} ({pass_rate:.1f}%)")
 
-    fail_keys = [k for k in ("empty_smiles", "invalid_smiles", "mw_out_of_range", "atoms_gt_100", "missing_mmff94", "standardize_failed") if reasons[k] > 0]
-    if fail_keys:
+    failure_breakdown = audit["failure_breakdown"]
+    if failure_breakdown:
         print("Failure breakdown:")
-        for k in fail_keys:
-            print(f"  - {k}: {reasons[k]}")
+        for k, cnt in failure_breakdown.items():
+            print(f"  - {k}: {cnt}")
 
-    # Deduplication & salt-collision audit
-    collisions = {p: items for p, items in parent_groups.items() if len(items) > 1}
-    dedup_rows: list[tuple[dict[str, str], str]] = []
-    seen_parents: set[str] = set()
-    for row, std in eligible_rows:
-        if std not in seen_parents:
-            seen_parents.add(std)
-            dedup_rows.append((row, std))
+    dedup_indices = audit["dedup_indices"]
+    dedup_parents = audit["dedup_parents"]
+    dedup_rows = [(rows[i], std) for i, std in zip(dedup_indices, dedup_parents, strict=True)]
 
-    print(f"Unique parent mols:   {len(dedup_rows)} (colliding parent groups: {len(collisions)})")
-    if collisions:
-        conflict_count = 0
-        examples = []
-        for std, items in list(collisions.items()):
-            tgts = {t for _, _, t in items if t is not None and t != ""}
-            if t_col and len(tgts) > 1:
-                conflict_count += 1
-            if len(examples) < 5:
-                names_str = ", ".join(nm for _, nm, _ in items[:4])
-                examples.append(f"{names_str} -> {std}")
+    print(f"Unique parent mols:   {len(dedup_rows)} (colliding parent groups: {audit['salt_collision_groups']})")
+    if audit["salt_collision_groups"] > 0:
         print("Duplicate/salt-collision examples:")
-        for ex in examples:
+        for ex in audit["salt_collision_examples"]:
             print(f"  * {ex}")
         if t_col:
-            print(f"Target label conflicts among duplicates: {conflict_count}")
+            print(f"Target label conflicts among duplicates: {audit['target_conflicts']}")
 
     if not dedup_rows:
         print("WARNING: No ZAO-eligible molecules remain after filtering.")
         return
 
-    dedup_smiles = [std for _, std in dedup_rows]
-    gen_groups = scaffold_groups(dedup_smiles, scaffold="generic")
-    mur_groups = scaffold_groups(dedup_smiles, scaffold="murcko")
-
-    _, gen_counts = np.unique(gen_groups, return_counts=True)
-    _, mur_counts = np.unique(mur_groups, return_counts=True)
-    gen_unique = int(len(gen_counts))
-    mur_unique = int(len(mur_counts))
-    max_cluster_cnt = int(gen_counts.max())
-    max_cluster_pct = 100.0 * max_cluster_cnt / len(dedup_smiles)
-    rec_cv = min(5, gen_unique)
+    gen_unique = audit["generic_scaffolds"]
+    mur_unique = audit["murcko_scaffolds"]
+    max_cluster_cnt = audit["max_scaffold_count"]
+    max_cluster_pct = 100.0 * max_cluster_cnt / len(dedup_rows)
+    rec_cv = audit["recommended_cv"]
 
     print(f"Unique scaffolds:     generic={gen_unique} | murcko={mur_unique}")
-    print(f"Largest generic cluster: {max_cluster_cnt}/{len(dedup_smiles)} ({max_cluster_pct:.1f}%)")
-    if max_cluster_pct > 25.0:
+    print(f"Largest generic cluster: {max_cluster_cnt}/{len(dedup_rows)} ({max_cluster_pct:.1f}%)")
+    if audit["dominant_scaffold_warning"]:
         print("WARNING: Largest scaffold cluster exceeds 25% of dataset; scaffold CV folds may be uneven.")
     if rec_cv < 2:
         print("WARNING: Fewer than 2 unique generic scaffolds; scaffold-grouped CV cannot run.")
@@ -193,7 +150,7 @@ def main() -> None:
     if args.save_clean:
         out_path = Path(args.save_clean)
         out_path.parent.mkdir(parents=True, exist_ok=True)
-        primary_groups = gen_groups if args.scaffold == "generic" else mur_groups
+        primary_groups = audit["gen_groups"] if args.scaffold == "generic" else audit["mur_groups"]
         out_fields = list(fieldnames)
         for extra_col in ("canonical_smiles", "scaffold"):
             if extra_col not in out_fields:
