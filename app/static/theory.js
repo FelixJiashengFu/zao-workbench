@@ -1138,7 +1138,28 @@
 
   let theoryObserver = null;
   let globalListenersWired = false;
+  let theoryDirty = true;
+  let renderedLang = null;
   let theoryCountTimer = null;
+
+  function isTheoryActive() {
+    return document.getElementById("panel-theory")?.classList.contains("active") === true;
+  }
+
+  function currentTheoryLang() {
+    return window.ZAO_I18N?.getLang ? window.ZAO_I18N.getLang() : "zh";
+  }
+
+  function gotoTheoryTarget(id) {
+    const el = document.getElementById(id);
+    if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function ensureTheoryRendered(opts = {}) {
+    if (theoryDirty || renderedLang !== currentTheoryLang()) {
+      render(opts);
+    }
+  }
 
   function applyTheoryFilter(opts = {}) {
     const { debounceCount = false, silent = false } = opts;
@@ -1193,20 +1214,16 @@
       )
       .join("");
 
-    const goto = (id) => {
-      const el = document.getElementById(id);
-      if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
-    };
     toc.querySelectorAll(".toc-item").forEach((a) =>
       a.addEventListener("click", (ev) => {
         ev.preventDefault();
-        goto(`th-${a.dataset.toc}`);
+        gotoTheoryTarget(`th-${a.dataset.toc}`);
       })
     );
     body.querySelectorAll('a[href^="#th-"]').forEach((a) =>
       a.addEventListener("click", (ev) => {
         ev.preventDefault();
-        goto(a.getAttribute("href").slice(1));
+        gotoTheoryTarget(a.getAttribute("href").slice(1));
       })
     );
     body.querySelectorAll(".theory-jump").forEach((btn) =>
@@ -1224,30 +1241,8 @@
     applyTheoryFilter({ silent: Boolean(opts.silent) });
     bindBoltzmannDemo();
 
-    if (!globalListenersWired) {
-      globalListenersWired = true;
-      const search = document.getElementById("theory-search");
-      if (search) {
-        search.addEventListener("input", () => applyTheoryFilter({ debounceCount: true }));
-      }
-
-      // 深链：#theory 打开本页签，#th-<章节id> 直达某一节（便于在 Issue / 论文里引用）。
-      const openFromHash = () => {
-        const m = /^#(theory|th-[a-z0-9-]+)$/.exec(location.hash);
-        if (!m) return;
-        const focusTarget = m[1] === "theory" ? "panel" : "none";
-        if (window.ZaoNav && typeof window.ZaoNav.activateTab === "function") {
-          window.ZaoNav.activateTab("tab-btn-theory", { focusTarget });
-        } else {
-          document.getElementById("tab-btn-theory")?.click();
-        }
-        if (m[1] !== "theory") requestAnimationFrame(() => goto(m[1]));
-      };
-      window.addEventListener("hashchange", openFromHash);
-      openFromHash();
-
-      window.addEventListener("zao-lang-change", () => render({ silent: true }));
-    }
+    theoryDirty = false;
+    renderedLang = currentTheoryLang();
 
     if (theoryObserver) {
       theoryObserver.disconnect();
@@ -1268,14 +1263,64 @@
     }
   }
 
+  function wireGlobalListeners() {
+    if (globalListenersWired) return;
+    globalListenersWired = true;
+
+    const search = document.getElementById("theory-search");
+    if (search) {
+      search.addEventListener("input", () => {
+        ensureTheoryRendered({ silent: true });
+        applyTheoryFilter({ debounceCount: true });
+      });
+    }
+
+    const tabBtn = document.getElementById("tab-btn-theory");
+    if (tabBtn) {
+      tabBtn.addEventListener("click", () => ensureTheoryRendered({ silent: true }));
+    }
+    window.addEventListener("zao-tab-change", (ev) => {
+      if (ev?.detail?.panelId === "panel-theory" || isTheoryActive()) {
+        ensureTheoryRendered({ silent: true });
+      }
+    });
+
+    // 深链：#theory 打开本页签，#th-<章节id> 直达某一节（便于在 Issue / 论文里引用）。
+    const openFromHash = () => {
+      const m = /^#(theory|th-[a-z0-9-]+)$/.exec(location.hash);
+      if (!m) return;
+      const focusTarget = m[1] === "theory" ? "panel" : "none";
+      if (window.ZaoNav && typeof window.ZaoNav.activateTab === "function") {
+        window.ZaoNav.activateTab("tab-btn-theory", { focusTarget });
+      } else {
+        document.getElementById("tab-btn-theory")?.click();
+      }
+      ensureTheoryRendered({ silent: true });
+      if (m[1] !== "theory") gotoTheoryTarget(m[1]);
+    };
+    window.addEventListener("hashchange", openFromHash);
+
+    window.addEventListener("zao-lang-change", () => {
+      theoryDirty = true;
+      if (isTheoryActive()) {
+        render({ silent: true });
+      }
+    });
+
+    openFromHash();
+    if (isTheoryActive()) {
+      ensureTheoryRendered({ silent: true });
+    }
+  }
+
   if (typeof module !== "undefined" && module.exports) {
     module.exports = { SECTIONS };
   }
   if (typeof document !== "undefined") {
     if (document.readyState === "loading") {
-      document.addEventListener("DOMContentLoaded", render);
+      document.addEventListener("DOMContentLoaded", wireGlobalListeners);
     } else {
-      render();
+      wireGlobalListeners();
     }
   }
 })();

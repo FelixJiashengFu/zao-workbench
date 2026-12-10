@@ -42,6 +42,9 @@ OPTIONAL_ONNX_FILES: tuple[str, ...] = ("rf_model.onnx",)
 CONFIG_KEYS: tuple[str, ...] = ("egmof_rs_bin", "models_dir", "egmof_repo_dir", "egmof_python_bin")
 MAX_CONFIG_PATH_LEN = 4096
 DEFAULT_SUBPROCESS_TIMEOUT_SEC = 1800
+ALLOWED_EGMOF_RS_NAMES: frozenset[str] = frozenset({"egmof-rs", "egmof-rs.exe"})
+_PYTHON_BIN_NAME_RE = re.compile(r"^python(?:3(?:\.\d+)?)?(?:\.exe)?$")
+EGMOF_BUILDER_RELPATH = Path("src") / "egmof" / "builder" / "build_MOFs.py"
 
 CAPPING_MODES: tuple[str, ...] = ("auto", "h", "cooh", "ch3")
 
@@ -174,22 +177,103 @@ def _candidate_repo_dirs(workspace_dir: Path, configured_repo: str) -> list[Path
     return candidates
 
 
-def _resolve_executable(raw_path: str) -> Path | None:
-    if not raw_path:
+def _is_within_dir(child: Path, parent: Path) -> bool:
+    """Return True when ``child`` resolves inside ``parent`` (prevents symlink escapes)."""
+    try:
+        child.resolve().relative_to(parent.resolve())
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def _is_allowed_executable_name(name: str, key: str) -> bool:
+    """Check whether a binary basename is allowlisted for ``egmof_rs_bin`` or ``egmof_python_bin``."""
+    if not name:
+        return False
+    candidate = name.lower() if os.name == "nt" else name
+    if key == "egmof_rs_bin":
+        return candidate in ALLOWED_EGMOF_RS_NAMES
+    if key == "egmof_python_bin":
+        return bool(_PYTHON_BIN_NAME_RE.fullmatch(candidate))
+    return False
+
+
+def _validate_egmof_repo_dir(raw_path: str | Path) -> Path | None:
+    """Return resolved ``egmof_repo_dir`` if it contains a non-escaping ``build_MOFs.py``."""
+    try:
+        repo = Path(raw_path).expanduser()
+    except (TypeError, ValueError):
         return None
-    expanded = Path(raw_path).expanduser()
+    if not repo.is_dir():
+        return None
+    builder = repo / EGMOF_BUILDER_RELPATH
+    if not builder.is_file():
+        return None
+    if not _is_within_dir(builder, repo):
+        return None
+    return repo.resolve()
+
+
+def _missing_model_files(models_dir: Path) -> list[str]:
+    """Return required ONNX filenames missing from ``models_dir`` or escaping it via symlink."""
+    if not models_dir.is_dir():
+        return list(REQUIRED_ONNX_FILES)
+    missing: list[str] = []
+    for fname in REQUIRED_ONNX_FILES:
+        candidate = models_dir / fname
+        if not candidate.is_file() or not _is_within_dir(candidate, models_dir):
+            missing.append(fname)
+    return missing
+
+
+def _resolve_executable(
+    raw_path: str,
+    key: str | None = None,
+    *,
+    require_executable: bool = True,
+) -> Path | None:
+    if not raw_path or "\x00" in raw_path or len(raw_path) > MAX_CONFIG_PATH_LEN:
+        return None
+    val = raw_path.strip()
+    if not val:
+        return None
+    expanded = Path(val).expanduser()
+    if key is not None and not _is_allowed_executable_name(expanded.name, key):
+        return None
+
+    candidate: Path | None = None
     if expanded.is_file():
-        return expanded.resolve()
-    which_hit = shutil.which(raw_path)
-    return Path(which_hit).resolve() if which_hit else None
+        candidate = expanded
+    else:
+        which_hit = shutil.which(val)
+        if which_hit:
+            candidate = Path(which_hit)
+    if candidate is None:
+        return None
+
+    try:
+        resolved = candidate.resolve(strict=True)
+    except OSError:
+        return None
+    if not resolved.is_file():
+        return None
+    if key is not None and not _is_allowed_executable_name(resolved.name, key):
+        return None
+    if require_executable and os.name != "nt" and not os.access(resolved, os.X_OK):
+        return None
+    return resolved
 
 
 def validate_egmof_config(cfg: dict[str, Any]) -> dict[str, str]:
     """Check user-supplied EGMOF paths before they are saved and later executed.
 
-    Empty values are allowed (they mean "auto-detect"). Executables must resolve to
-    an existing file (or a command on ``PATH``) and, on POSIX, be executable;
-    directories must exist.
+    Empty values are allowed (they mean "auto-detect"). Executables must match the
+    allowlisted basenames (both input and resolved symlink target), resolve to an
+    existing file (or command on ``PATH``), and on POSIX be executable. Directories
+    must exist and contain the expected EGMOF repository / ONNX model files.
+
+    Error messages intentionally avoid echoing resolved filesystem paths or symlink
+    targets.
 
     Returns:
         Mapping of config key to a human-readable error; empty when everything is valid.
@@ -209,13 +293,35 @@ def validate_egmof_config(cfg: dict[str, Any]) -> dict[str, str]:
             errors[key] = "路径包含非法字符或过长"
             continue
         if key in ("egmof_rs_bin", "egmof_python_bin"):
-            resolved = _resolve_executable(val)
+            expanded = Path(val).expanduser()
+            if not _is_allowed_executable_name(expanded.name, key):
+                if key == "egmof_rs_bin":
+                    errors[key] = "仅允许配置 egmof-rs 可执行文件（egmof-rs 或 egmof-rs.exe）"
+                else:
+                    errors[key] = "仅允许配置 Python 解释器（python、python3、python3.x 或 python.exe）"
+                continue
+            resolved = _resolve_executable(val, key=key, require_executable=False)
             if resolved is None:
-                errors[key] = f"找不到可执行文件：{val}"
+                # Distinguish non-existent file vs symlink pointing to a disallowed target
+                raw_found = _resolve_executable(val, key=None, require_executable=False)
+                if raw_found is not None:
+                    errors[key] = "符号链接目标不在允许的可执行文件白名单中"
+                else:
+                    errors[key] = "找不到允许的可执行文件"
             elif os.name != "nt" and not os.access(resolved, os.X_OK):
-                errors[key] = f"文件没有可执行权限：{resolved}"
-        elif not Path(val).expanduser().is_dir():
-            errors[key] = f"目录不存在：{val}"
+                errors[key] = "文件没有可执行权限"
+        elif key == "egmof_repo_dir":
+            repo_dir = Path(val).expanduser()
+            if not repo_dir.is_dir():
+                errors[key] = "目录不存在"
+            elif _validate_egmof_repo_dir(repo_dir) is None:
+                errors[key] = "目录缺少有效的 src/egmof/builder/build_MOFs.py"
+        elif key == "models_dir":
+            mdir = Path(val).expanduser()
+            if not mdir.is_dir():
+                errors[key] = "目录不存在"
+            elif _missing_model_files(mdir):
+                errors[key] = "模型目录缺少必需的 EGMOF ONNX 模型文件或 metadata.json"
     return errors
 
 
@@ -329,10 +435,13 @@ def run_streaming_process(
 
 
 def _probe_binary_version(binary_path: Path) -> str | None:
+    validated = _resolve_executable(str(binary_path), key="egmof_rs_bin", require_executable=True)
+    if validated is None:
+        return None
     creationflags = subprocess.CREATE_NO_WINDOW if platform.system() == "Windows" else 0
     try:
         res = subprocess.run(
-            [str(binary_path), "--version"],
+            [str(validated), "--version"],
             capture_output=True,
             text=True,
             timeout=3,
@@ -375,7 +484,7 @@ def detect_egmof_environment(
 
     binary_path: Path | None = None
     for cand in binary_candidates:
-        resolved = _resolve_executable(cand)
+        resolved = _resolve_executable(cand, key="egmof_rs_bin", require_executable=True)
         if resolved is not None:
             binary_path = resolved
             break
@@ -397,7 +506,7 @@ def detect_egmof_environment(
     for mdir in model_dir_candidates:
         if not mdir.is_dir():
             continue
-        missing = [fname for fname in REQUIRED_ONNX_FILES if not (mdir / fname).is_file()]
+        missing = _missing_model_files(mdir)
         if not missing:
             models_dir = mdir.resolve()
             best_missing = []
@@ -406,14 +515,19 @@ def detect_egmof_environment(
             models_dir = mdir.resolve()
             best_missing = missing
 
-    has_rf_model = bool(models_dir and (models_dir / OPTIONAL_ONNX_FILES[0]).is_file())
+    has_rf_model = bool(
+        models_dir
+        and (models_dir / OPTIONAL_ONNX_FILES[0]).is_file()
+        and _is_within_dir(models_dir / OPTIONAL_ONNX_FILES[0], models_dir)
+    )
     models_ready = bool(models_dir and not best_missing)
 
     # 3. Resolve optional isolated Python repo + env for 3D .cif assembly
     egmof_repo_dir: Path | None = None
     for repo in repo_candidates:
-        if (repo / "src" / "egmof" / "builder" / "build_MOFs.py").is_file():
-            egmof_repo_dir = repo.resolve()
+        validated_repo = _validate_egmof_repo_dir(repo)
+        if validated_repo is not None:
+            egmof_repo_dir = validated_repo
             break
 
     python_candidates: list[str] = []
@@ -429,7 +543,7 @@ def detect_egmof_environment(
 
     egmof_python_bin: Path | None = None
     for cand in python_candidates:
-        resolved = _resolve_executable(cand)
+        resolved = _resolve_executable(cand, key="egmof_python_bin", require_executable=True)
         if resolved is not None:
             egmof_python_bin = resolved
             break
@@ -1176,6 +1290,13 @@ def run_isolated_cif_build(
     if opt_engine not in ("mmff", "uff", "xtb"):
         raise ValueError(f"Unsupported optimization engine: {opt_engine}")
 
+    validated_python = _resolve_executable(str(egmof_python_bin), key="egmof_python_bin", require_executable=True)
+    if validated_python is None:
+        raise ValueError("无效的 EGMOF Python 解释器路径")
+    validated_repo = _validate_egmof_repo_dir(egmof_repo_dir)
+    if validated_repo is None:
+        raise ValueError("无效的 EGMOF 仓库目录（缺少 src/egmof/builder/build_MOFs.py）")
+
     with tempfile.TemporaryDirectory(prefix="egmof_cif_") as tmp_str:
         tmp_dir = Path(tmp_str)
         script_path = tmp_dir / "build_cifs_runner.py"
@@ -1200,16 +1321,16 @@ def run_isolated_cif_build(
         )
 
         env = os.environ.copy()
-        src_path = str(Path(egmof_repo_dir) / "src")
+        src_path = str(validated_repo / "src")
         env["PYTHONPATH"] = f"{src_path}{os.pathsep}{env['PYTHONPATH']}" if env.get("PYTHONPATH") else src_path
         env["PYTHONIOENCODING"] = "utf-8"
 
         rc = run_streaming_process(
-            [str(egmof_python_bin), str(script_path), str(req_path)],
+            [str(validated_python), str(script_path), str(req_path)],
             timeout_sec=timeout_sec,
             on_line=log_cb,
             cancel_event=cancel_event,
-            cwd=egmof_repo_dir,
+            cwd=validated_repo,
             env=env,
         )
         if rc != 0:
