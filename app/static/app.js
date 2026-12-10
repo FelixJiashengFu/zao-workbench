@@ -5045,6 +5045,14 @@
     if (kind === "train") {
       if (replay.model_name) $("tr-model-name").value = String(replay.model_name);
       if (replay.task_type) $("tr-task-type").value = String(replay.task_type);
+      if (replay.scoring !== undefined) {
+        const scoring = $("tr-scoring");
+        const saved = replay.scoring || "auto";
+        if (!Array.from(scoring.options).some((option) => option.value === saved)) {
+          scoring.add(new Option(saved, saved));
+        }
+        scoring.value = saved;
+      }
       if (replay.n_trials !== undefined) $("tr-trials").value = String(replay.n_trials);
       if (replay.cv !== undefined) $("tr-cv").value = String(replay.cv);
       if (replay.n_jobs !== undefined) $("tr-jobs").value = String(replay.n_jobs);
