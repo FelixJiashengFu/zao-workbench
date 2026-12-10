@@ -277,7 +277,13 @@
           <div class="card">
             <div class="card-header-row">
               <h3 data-i18n="encode.preview_title">分子结构实时校验预览</h3>
-              <span class="muted-text" id="inspect-summary" role="status" aria-live="polite" data-i18n="encode.inspect_waiting">等待输入 SMILES…</span>
+              <div class="inspect-header-meta">
+                <span class="muted-text" id="inspect-summary" role="status" aria-live="polite" data-i18n="encode.inspect_waiting">等待输入 SMILES…</span>
+                <span class="inline-loading hidden" id="inspect-loading" role="status" aria-live="polite">
+                  <span class="btn-spinner" aria-hidden="true"></span>
+                  <span data-i18n="encode.inspect_loading">校验中… · 正在更新最新输入</span>
+                </span>
+              </div>
             </div>
             <div id="inspect-grid" class="mol-grid">
               <div class="empty-state" data-i18n="encode.inspect_empty">在上方输入 SMILES 或点击「载入示例」，将自动渲染 2D 结构并校验分子量 (100~1000 Da)、原子数 (≤100) 与 MMFF94 力场兼容性。</div>

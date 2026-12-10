@@ -483,6 +483,56 @@ code {
   cursor: not-allowed;
 }
 
+@keyframes zao-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.btn-spinner {
+  display: inline-block;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  animation: zao-spin 0.75s linear infinite;
+  flex-shrink: 0;
+}
+
+.btn.is-busy,
+.file-label.is-busy {
+  opacity: 0.72;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+.inspect-header-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.inline-loading {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--accent);
+}
+
+.mol-grid {
+  transition: opacity 0.2s ease;
+}
+
+.mol-grid.is-loading {
+  opacity: 0.58;
+  pointer-events: none;
+}
+
 .btn-sm {
   padding: 5px 10px;
   font-size: var(--text-sm);
