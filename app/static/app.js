@@ -9,16 +9,24 @@
     systemTimer: null,
     queueTimer: null,
     isShutdown: false,
+    activeTab: "tab-btn-encode",
+    librariesLoaded: false,
+    librariesLoadedAt: 0,
+    librariesStale: false,
+    lastOutputsSig: null,
+    domSigs: {
+      systemCards: null,
+      systemModels: null,
+      systemOutputs: null,
+      modelsDropdown: null,
+      queuePanel: null,
+    },
     egmofStatus: null,
     egmofMofs: [],
     egmofExtracted: null,
     egmofMofCsvName: null,
     lastSystem: null,
     lastSystemOk: null,
-    lastSystemCardsKey: null,
-    lastSystemModelsKey: null,
-    lastSystemOutputsKey: null,
-    lastModelsDropdownKey: null,
     lastInspect: null,
     lastEncodeCsvInfo: null,
     lastEncodeStatus: null,
@@ -476,6 +484,67 @@
     return document.querySelector(".tab-panel.active")?.id || "panel-encode";
   }
 
+  const SYSTEM_POLL_MS = 5000;
+  const QUEUE_POLL_BUSY_MS = 2000;
+  const QUEUE_POLL_IDLE_MS = 10000;
+  const LIBRARIES_TTL_MS = 30000;
+
+  function clearDomSignatures() {
+    state.domSigs.systemCards = null;
+    state.domSigs.systemModels = null;
+    state.domSigs.systemOutputs = null;
+    state.domSigs.modelsDropdown = null;
+    state.domSigs.queuePanel = null;
+  }
+
+  function stopPolling() {
+    if (state.systemTimer !== null) {
+      clearInterval(state.systemTimer);
+      state.systemTimer = null;
+    }
+    if (state.queueTimer !== null) {
+      clearTimeout(state.queueTimer);
+      state.queueTimer = null;
+    }
+  }
+
+  function scheduleQueuePoll(isBusy) {
+    if (state.queueTimer !== null) {
+      clearTimeout(state.queueTimer);
+      state.queueTimer = null;
+    }
+    if (document.hidden || state.isShutdown) return;
+    const delay = isBusy ? QUEUE_POLL_BUSY_MS : QUEUE_POLL_IDLE_MS;
+    state.queueTimer = setTimeout(() => {
+      state.queueTimer = null;
+      if (!document.hidden && !state.isShutdown) {
+        refreshQueue();
+      }
+    }, delay);
+  }
+
+  function startPolling() {
+    if (document.hidden || state.isShutdown) return;
+    if (state.systemTimer === null) {
+      state.systemTimer = setInterval(() => {
+        if (!document.hidden && !state.isShutdown) {
+          refreshTelemetry();
+        }
+      }, SYSTEM_POLL_MS);
+    }
+  }
+
+  function handleVisibilityChange() {
+    if (state.isShutdown) return;
+    if (document.hidden) {
+      stopPolling();
+    } else {
+      startPolling();
+      refreshTelemetry();
+      refreshQueue();
+    }
+  }
+
   const tabLoaderInFlight = {
     libraries: false,
     history: false,
@@ -484,12 +553,7 @@
 
   function runTabLazyLoaders(tabBtnId) {
     if (tabBtnId === "tab-btn-search" || tabBtnId === "tab-btn-cluster") {
-      if (!tabLoaderInFlight.libraries) {
-        tabLoaderInFlight.libraries = true;
-        Promise.resolve(loadLibraries()).finally(() => {
-          tabLoaderInFlight.libraries = false;
-        });
-      }
+      ensureLibrariesLoaded({ loadMolecules: tabBtnId === "tab-btn-search" });
     } else if (tabBtnId === "tab-btn-history") {
       if (!tabLoaderInFlight.queue) {
         tabLoaderInFlight.queue = true;
@@ -689,8 +753,17 @@
       }
     }
 
-    if (panelId === "panel-system" && persist !== false) {
-      refreshSystem(false);
+    state.activeTab = tabBtnId;
+
+    if (panelId === "panel-system") {
+      if (state.lastSystem && state.lastSystemOk) {
+        renderSystemTab(state.lastSystem);
+      }
+      if (persist !== false) {
+        refreshSystem(false);
+      }
+    } else if (panelId === "panel-history" && state.lastQueue) {
+      renderQueue(state.lastQueue);
     }
     runTabLazyLoaders(tabBtnId);
     if (persist !== false) {
@@ -833,6 +906,12 @@
         setEngine("windows");
       }
 
+      const outputsSig = JSON.stringify(data.outputs || []);
+      if (state.lastOutputsSig !== null && outputsSig !== state.lastOutputsSig) {
+        state.librariesStale = true;
+      }
+      state.lastOutputsSig = outputsSig;
+
       renderSystemTab(data);
       renderModelsDropdown(data.models || []);
     } catch (err) {
@@ -847,7 +926,10 @@
   }
 
   function renderSystemCards(data, force = false) {
-    const cardsKey = JSON.stringify({
+    const panel = $("panel-system");
+    if (!panel || !panel.classList.contains("active")) return;
+
+    const cardsSig = JSON.stringify({
       lang: currentLang(),
       gpu: data.gpu,
       ram: data.ram,
@@ -855,8 +937,7 @@
       wsl2: data.wsl2,
       egmof: data.egmof,
     });
-    if (!force && cardsKey === state.lastSystemCardsKey) return;
-    state.lastSystemCardsKey = cardsKey;
+    if (!force && cardsSig === state.domSigs.systemCards) return;
 
     let gpuStr = t("system.gpu_none");
     if (data.gpu?.apple_mps === true) {
@@ -879,16 +960,19 @@
       <div class="sys-kv"><span>${escapeHtml(t("system.kv_egmof"))}</span><span>${escapeHtml(egStr)}</span></div>
       <div class="sys-kv"><span>${escapeHtml(t("system.kv_hf"))}</span><span>${escapeHtml(data.windows.weights_cached ? t("system.hf_cached") : t("system.hf_uncached"))}</span></div>
     `;
+    state.domSigs.systemCards = cardsSig;
   }
 
   function renderSystemTab(data, force = false) {
+    const panel = $("panel-system");
+    if (!panel || !panel.classList.contains("active")) return;
+
     renderSystemCards(data, force);
 
     const lang = currentLang();
     const models = data.models || [];
-    const modelsKey = JSON.stringify({ lang, models });
-    if (force || modelsKey !== state.lastSystemModelsKey) {
-      state.lastSystemModelsKey = modelsKey;
+    const modelsSig = JSON.stringify({ lang, models });
+    if (force || modelsSig !== state.domSigs.systemModels) {
       $("sys-models-tbody").innerHTML = models.length
         ? models
             .map((m) => {
@@ -896,48 +980,49 @@
                 .map(([k, v]) => `${k}=${v}`)
                 .join(", ") || "-";
               return `<tr>
-                <td><strong>${escapeHtml(m.name)}</strong></td>
-                <td>${escapeHtml(m.task_type)}</td>
-                <td><code>${escapeHtml(engineLabel(m.engine))}</code></td>
-                <td class="mono-cell">${escapeHtml(metricTxt)}</td>
-                <td><a class="btn btn-secondary btn-sm" href="/api/download/models/${encodeURIComponent(m.filename)}" download>${escapeHtml(t("common.download"))}</a></td>
-              </tr>`;
+              <td><strong>${escapeHtml(m.name)}</strong></td>
+              <td>${escapeHtml(m.task_type)}</td>
+              <td><code>${escapeHtml(engineLabel(m.engine))}</code></td>
+              <td class="mono-cell">${escapeHtml(metricTxt)}</td>
+              <td><a class="btn btn-secondary btn-sm" href="/api/download/models/${encodeURIComponent(m.filename)}" download>${escapeHtml(t("common.download"))}</a></td>
+            </tr>`;
             })
             .join("")
         : `<tr><td colspan="5" class="muted-text">${escapeHtml(t("system.no_models"))}</td></tr>`;
+      state.domSigs.systemModels = modelsSig;
     }
 
     const outputs = data.outputs || [];
-    const outputsKey = JSON.stringify({ lang, outputs });
-    if (force || outputsKey !== state.lastSystemOutputsKey) {
-      state.lastSystemOutputsKey = outputsKey;
+    const outputsSig = JSON.stringify({ lang, outputs });
+    if (force || outputsSig !== state.domSigs.systemOutputs) {
       $("sys-outputs-tbody").innerHTML = outputs.length
         ? outputs
             .map(
               (f) => `<tr>
-                <td class="mono-cell">${escapeHtml(f.name)}</td>
-                <td>${f.size_kb} KB</td>
-                <td>${escapeHtml(f.mtime)}</td>
-                <td><a class="btn btn-secondary btn-sm" href="/api/download/outputs/${encodeURIComponent(f.name)}" download>${escapeHtml(t("common.download"))}</a></td>
-              </tr>`
+              <td class="mono-cell">${escapeHtml(f.name)}</td>
+              <td>${f.size_kb} KB</td>
+              <td>${escapeHtml(f.mtime)}</td>
+              <td><a class="btn btn-secondary btn-sm" href="/api/download/outputs/${encodeURIComponent(f.name)}" download>${escapeHtml(t("common.download"))}</a></td>
+            </tr>`
             )
             .join("")
         : `<tr><td colspan="4" class="muted-text">${escapeHtml(t("system.no_outputs"))}</td></tr>`;
+      state.domSigs.systemOutputs = outputsSig;
     }
   }
 
   function renderModelsDropdown(models, force = false) {
-    const dropdownKey = JSON.stringify({
+    const sig = JSON.stringify({
       lang: currentLang(),
-      models: models.map((m) => ({ name: m.name, task_type: m.task_type, engine: m.engine })),
+      models: models.map((m) => [m.name, m.task_type, m.engine]),
     });
-    if (!force && dropdownKey === state.lastModelsDropdownKey) return;
-    state.lastModelsDropdownKey = dropdownKey;
+    if (!force && sig === state.domSigs.modelsDropdown) return;
 
     const sel = $("pred-model-select");
     const prev = sel.value;
     if (!models.length) {
       sel.innerHTML = `<option value="">${escapeHtml(t("predict.no_models"))}</option>`;
+      state.domSigs.modelsDropdown = sig;
       return;
     }
     sel.innerHTML = models
@@ -950,36 +1035,8 @@
     if (targetModel && models.some((m) => m.name === targetModel)) {
       sel.value = targetModel;
     }
+    state.domSigs.modelsDropdown = sig;
     state.savedPredModel = null;
-  }
-
-  function stopPolling() {
-    if (state.systemTimer) {
-      clearInterval(state.systemTimer);
-      state.systemTimer = null;
-    }
-    if (state.queueTimer) {
-      clearInterval(state.queueTimer);
-      state.queueTimer = null;
-    }
-  }
-
-  function startPolling() {
-    if (state.isShutdown || document.hidden) return;
-    stopPolling();
-    state.systemTimer = setInterval(refreshTelemetry, 5000);
-    state.queueTimer = setInterval(refreshQueue, 2000);
-  }
-
-  function handleVisibilityChange() {
-    if (state.isShutdown) return;
-    if (document.hidden) {
-      stopPolling();
-    } else {
-      refreshTelemetry();
-      refreshQueue();
-      startPolling();
-    }
   }
 
   $("btn-unload-vram").addEventListener("click", async () => {
@@ -1031,6 +1088,7 @@
         }
         if (job.status === "done") {
           clearInterval(timer);
+          state.librariesStale = true;
           refreshSystem();
           onDone(job.result);
         } else if (job.status === "error") {
@@ -2559,8 +2617,29 @@
       return;
     }
     state.libraries = data.libraries || [];
+    state.librariesLoaded = true;
+    state.librariesLoadedAt = Date.now();
+    state.librariesStale = false;
     renderLibraryDropdowns(selectedStem);
-    if (loadMolecules) {
+    if (loadMolecules || activePanelId() === "panel-search") {
+      await loadLibraryMolecules();
+    }
+  }
+
+  async function ensureLibrariesLoaded({ loadMolecules = true } = {}) {
+    if (tabLoaderInFlight.libraries) return;
+    const needsLibs =
+      !state.librariesLoaded ||
+      state.librariesStale ||
+      Date.now() - state.librariesLoadedAt > LIBRARIES_TTL_MS;
+    if (needsLibs) {
+      tabLoaderInFlight.libraries = true;
+      try {
+        await loadLibraries(undefined, { loadMolecules });
+      } finally {
+        tabLoaderInFlight.libraries = false;
+      }
+    } else if (loadMolecules && !state.lastLibraryMolecules && $("search-library").value) {
       await loadLibraryMolecules();
     }
   }
@@ -3201,6 +3280,12 @@
     const busy = Boolean(snap.running);
     const waiting = snap.queued.length;
 
+    const historyPanel = $("panel-history");
+    if (!historyPanel || !historyPanel.classList.contains("active")) return;
+
+    const queueSig = JSON.stringify({ running: snap.running, queued: snap.queued });
+    if (queueSig === state.domSigs.queuePanel) return;
+
     $("queue-meta").textContent = busy ? t("history.queue_busy", { waiting }) : t("history.idle");
     const now = $("queue-now");
     now.classList.toggle("busy", busy);
@@ -3230,23 +3315,33 @@
           )
           .join("")
       : `<div class="empty-state">${escapeHtml(t("history.queue_empty"))}</div>`;
+    state.domSigs.queuePanel = queueSig;
   }
 
   async function refreshQueue() {
+    if (state.queueTimer !== null) {
+      clearTimeout(state.queueTimer);
+      state.queueTimer = null;
+    }
     if (state.isShutdown || document.hidden) return;
     let snap;
     try {
       snap = await apiJson("/api/queue");
     } catch {
+      scheduleQueuePoll(false);
       return;
     }
     renderQueue(snap);
 
-    // A job just left the queue → the history probably has a new row.
-    if (state.lastQueueTotal !== undefined && snap.total < state.lastQueueTotal && $("panel-history").classList.contains("active")) {
-      loadHistory();
+    // A job just left the queue → the history probably has a new row and outputs may have changed.
+    if (state.lastQueueTotal !== undefined && snap.total < state.lastQueueTotal) {
+      state.librariesStale = true;
+      if ($("panel-history").classList.contains("active")) {
+        loadHistory();
+      }
     }
     state.lastQueueTotal = snap.total;
+    scheduleQueuePoll(snap.total > 0);
   }
 
   function historyItem(rec) {
@@ -3360,9 +3455,9 @@
     loadHistory();
   });
 
-  // Lazy-load data the first time (and every time) a new tab is opened.
-  $("tab-btn-search").addEventListener("click", () => loadLibraries());
-  $("tab-btn-cluster").addEventListener("click", () => loadLibraries(undefined, { loadMolecules: false }));
+  // Lazy-load libraries on Search/Cluster tab open only when unloaded or stale.
+  $("tab-btn-search").addEventListener("click", () => ensureLibrariesLoaded({ loadMolecules: true }));
+  $("tab-btn-cluster").addEventListener("click", () => ensureLibrariesLoaded({ loadMolecules: false }));
   $("tab-btn-history").addEventListener("click", () => {
     refreshQueue();
     loadHistory();
@@ -3568,6 +3663,7 @@
     }
   });
   function rerenderOnLangChange() {
+    clearDomSignatures();
     muteDuring(() => {
       updateSessionStatusIndicator();
       if (state.lastSystem && state.lastSystemOk) {
@@ -3612,6 +3708,10 @@
   async function init() {
     restoreWorkbenchState();
     wirePersistenceListeners();
+    const activeNav = document.querySelector(".nav-item.active");
+    if (activeNav && activeNav.id) {
+      state.activeTab = activeNav.id;
+    }
     try {
       state.presets = await apiJson("/api/presets");
     } catch {
@@ -3625,9 +3725,9 @@
     await refreshSystem(false);
     await refreshEgmofStatus();
     document.addEventListener("visibilitychange", handleVisibilityChange);
-    if (!document.hidden) {
-      refreshQueue();
+    if (!document.hidden && !state.isShutdown) {
       startPolling();
+      refreshQueue();
     }
   }
 

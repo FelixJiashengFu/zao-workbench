@@ -185,6 +185,28 @@ class DiscoveryTests(unittest.TestCase):
         discovered = sim.discover_libraries(self.out)
         self.assertEqual([d["stem"] for d in discovered], ["lib"])
 
+    def test_describe_library_caches_csv_row_count_until_file_changes(self):
+        from unittest import mock
+
+        sim.clear_library_description_cache()
+        npy_path = self.out / "cached.npy"
+        csv_path = self.out / "cached.csv"
+        npy_path.write_bytes(b"\x93NUMPY")
+        write_csv(csv_path, ["name", "smiles", "zao0"], [["A", "C", "1"], ["B", "CC", "2"]])
+
+        with mock.patch.object(sim, "_count_csv_rows", wraps=sim._count_csv_rows) as spy:
+            first = sim.discover_libraries(self.out)[0]
+            second = sim.discover_libraries(self.out)[0]
+            self.assertEqual(spy.call_count, 1)
+            self.assertEqual(first["n_molecules"], 2)
+            self.assertEqual(second["n_molecules"], 2)
+
+            # Mutate the CSV (different size) -> must rescan once.
+            write_csv(csv_path, ["name", "smiles", "zao0"], [["A", "C", "1"], ["B", "CC", "2"], ["C", "CCC", "3"]])
+            third = sim.discover_libraries(self.out)[0]
+            self.assertEqual(spy.call_count, 2)
+            self.assertEqual(third["n_molecules"], 3)
+
     def test_pca_helpers_delegate_without_duplicate_svd(self):
         """server.py and wsl_worker.py must delegate to similarity.pca_2d."""
         for rel in ("app/server.py", "app/wsl_worker.py"):
