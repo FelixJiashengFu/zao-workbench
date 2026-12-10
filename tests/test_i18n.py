@@ -137,6 +137,21 @@ class I18nDictionaryTests(unittest.TestCase):
             self.assertIn(key, self.dicts["zh"], f"JS key {key!r} missing in zh")
             self.assertIn(key, self.dicts["en"], f"JS key {key!r} missing in en")
 
+    def test_pagination_and_molecule_search_keys_exist(self):
+        required = {
+            "common.prev_page": set(),
+            "common.next_page": set(),
+            "encode.page_info": {"page", "pages", "total"},
+            "search.mol_filter_ph": set(),
+            "search.mol_summary": {"start", "end", "total"},
+            "search.mol_no_match": set(),
+        }
+        for key, expected_vars in required.items():
+            self.assertIn(key, self.dicts["zh"], f"missing zh key {key}")
+            self.assertIn(key, self.dicts["en"], f"missing en key {key}")
+            self.assertEqual(_placeholders(self.dicts["zh"][key]), expected_vars, f"zh placeholders for {key}")
+            self.assertEqual(_placeholders(self.dicts["en"][key]), expected_vars, f"en placeholders for {key}")
+
 
 class TheoryEnglishTests(unittest.TestCase):
     @classmethod

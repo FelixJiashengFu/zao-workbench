@@ -38,6 +38,7 @@ from zao.preprocess.standardize import standardize_smiles
 
 from . import history as job_history
 from . import similarity as sim
+from .csv_safety import sanitize_csv_row
 from .egmof_bridge import (
     CAPPING_MODES,
     DEFAULT_SUBPROCESS_TIMEOUT_SEC,
@@ -54,7 +55,7 @@ from .egmof_bridge import (
     validate_egmof_config,
 )
 from .jobqueue import FifoJobLock, QueueFullError
-from .local_guard import LocalOnlyGuard
+from .local_guard import ALLOW_REMOTE_EGMOF_CONFIG_ENV, LocalOnlyGuard, is_egmof_http_config_allowed
 from .model_io import load_verified_model, save_signed_model
 
 WORKSPACE_DIR = Path(__file__).resolve().parent.parent
@@ -507,34 +508,47 @@ def compute_cosine_matrix(valid_emb: np.ndarray) -> list[list[float]]:
 
 
 def list_recent_files(folder: Path, limit: int = 25) -> list[dict[str, Any]]:
-    items = []
-    for p in sorted(folder.iterdir(), key=lambda x: x.stat().st_mtime, reverse=True):
-        if (
-            p.is_file()
-            and not p.name.startswith("._")
-            and not p.name.endswith(".meta.json")
-            and not p.name.endswith(".sig")
-        ):
-            st = p.stat()
-            items.append(
-                {
-                    "name": p.name,
-                    "size_kb": round(st.st_size / 1024, 1),
-                    "mtime": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(st.st_mtime)),
-                }
-            )
-            if len(items) >= limit:
-                break
-    return items
+    entries: list[tuple[float, str, os.stat_result]] = []
+    with os.scandir(folder) as it:
+        for entry in it:
+            name = entry.name
+            if name.startswith("._") or name.endswith(".meta.json") or name.endswith(".sig"):
+                continue
+            try:
+                if not entry.is_file():
+                    continue
+                st = entry.stat()
+            except OSError:
+                continue
+            entries.append((st.st_mtime, name, st))
+    entries.sort(key=lambda item: item[0], reverse=True)
+    return [
+        {
+            "name": name,
+            "size_kb": round(st.st_size / 1024, 1),
+            "mtime": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(st.st_mtime)),
+        }
+        for _, name, st in entries[:limit]
+    ]
 
 
 def list_saved_models() -> list[dict[str, Any]]:
+    entries: list[tuple[float, Path, os.stat_result]] = []
+    with os.scandir(MODELS_DIR) as it:
+        for entry in it:
+            name = entry.name
+            if name.startswith("._") or not name.endswith(".joblib"):
+                continue
+            try:
+                if not entry.is_file():
+                    continue
+                st = entry.stat()
+            except OSError:
+                continue
+            entries.append((st.st_mtime, Path(entry.path), st))
+    entries.sort(key=lambda item: item[0], reverse=True)
     models = []
-    for p in sorted(
-        (m for m in MODELS_DIR.glob("*.joblib") if not m.name.startswith("._")),
-        key=lambda x: x.stat().st_mtime,
-        reverse=True,
-    ):
+    for _, p, st in entries:
         meta_path = p.with_suffix(".meta.json")
         meta = {}
         if meta_path.exists():
@@ -546,7 +560,7 @@ def list_saved_models() -> list[dict[str, Any]]:
             {
                 "name": p.stem,
                 "filename": p.name,
-                "size_kb": round(p.stat().st_size / 1024, 1),
+                "size_kb": round(st.st_size / 1024, 1),
                 "engine": meta.get("engine", "windows"),
                 "task_type": meta.get("task_type", "regression"),
                 "n_samples": meta.get("n_samples"),
@@ -554,7 +568,7 @@ def list_saved_models() -> list[dict[str, Any]]:
                 "metrics": meta.get("metrics", {}),
                 "created_at": meta.get(
                     "created_at",
-                    time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(p.stat().st_mtime)),
+                    time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(st.st_mtime)),
                 ),
             }
         )
@@ -1069,21 +1083,23 @@ def _write_egmof_linkers_csv(linkers: list[dict[str, Any]], csv_path: Path) -> N
             insp = item.get("inspection") or {}
             src_names = "; ".join(s.get("filename", "") for s in item.get("source_mofs", []))
             writer.writerow(
-                [
-                    item.get("linker_id", ""),
-                    item.get("source_kind", ""),
-                    item.get("cn", ""),
-                    item.get("caps_applied", ""),
-                    item.get("capped_smiles", ""),
-                    item.get("cap_confidence") or "",
-                    item.get("mof_count", 0),
-                    "" if item.get("best_wmse") is None else f"{item['best_wmse']:.6f}",
-                    "" if item.get("best_pred_value") is None else f"{item['best_pred_value']:.6f}",
-                    insp.get("eligible", ""),
-                    insp.get("reason", ""),
-                    "" if insp.get("mw") is None else insp.get("mw"),
-                    src_names,
-                ]
+                sanitize_csv_row(
+                    [
+                        item.get("linker_id", ""),
+                        item.get("source_kind", ""),
+                        item.get("cn", ""),
+                        item.get("caps_applied", ""),
+                        item.get("capped_smiles", ""),
+                        item.get("cap_confidence") or "",
+                        item.get("mof_count", 0),
+                        "" if item.get("best_wmse") is None else f"{item['best_wmse']:.6f}",
+                        "" if item.get("best_pred_value") is None else f"{item['best_pred_value']:.6f}",
+                        insp.get("eligible", ""),
+                        insp.get("reason", ""),
+                        "" if insp.get("mw") is None else insp.get("mw"),
+                        src_names,
+                    ]
+                )
             )
 
 
@@ -1105,6 +1121,17 @@ def favicon():
 @app.get("/api/health")
 def health():
     return {"status": "ok", "pid": os.getpid()}
+
+
+@app.get("/api/system/telemetry")
+def system_telemetry():
+    return {
+        "gpu": get_gpu_info(),
+        "ram": get_ram_info(),
+        "windows": {
+            "model_loaded": _win_transformer is not None and getattr(_win_transformer, "_model", None) is not None,
+        },
+    }
 
 
 @app.get("/api/system")
@@ -1257,7 +1284,10 @@ def start_encode(req: EncodeRequest):
                         writer = csv.writer(f)
                         writer.writerow(["name", "smiles"] + [f"zao{i}" for i in range(X.shape[1])])
                         for nm, smi, row in zip(names, req.smiles, X, strict=True):
-                            writer.writerow([nm, smi] + ["" if np.isnan(v) else f"{float(v):.9g}" for v in row])
+                            writer.writerow(
+                                sanitize_csv_row([nm, smi])
+                                + ["" if np.isnan(v) else f"{float(v):.9g}" for v in row]
+                            )
 
                     valid_mask = ~np.isnan(X[:, 0])
                     valid_indices = [int(i) for i in np.flatnonzero(valid_mask)]
@@ -1591,7 +1621,7 @@ def start_predict(req: PredictRequest):
                             else:
                                 val = str(p)
                                 str_val = str(p)
-                            writer.writerow([nm, smi, str_val])
+                            writer.writerow(sanitize_csv_row([nm, smi, str_val]))
                             rows.append({"index": i, "name": nm, "smiles": smi, "prediction": val})
 
                     res = {
@@ -1725,7 +1755,7 @@ def split_scaffolds(req: ScaffoldRequest):
         writer = csv.writer(f)
         writer.writerow(["name", "smiles", "scaffold", "split"])
         for nm, smi, scaf, split_val in zip(names, req.smiles, groups, assignments, strict=True):
-            writer.writerow([nm, smi, str(scaf), split_val])
+            writer.writerow(sanitize_csv_row([nm, smi, str(scaf), split_val]))
 
     max_cluster_pct = round(100.0 * sorted_scaffolds[0][1] / len(req.smiles), 1)
     return {
@@ -2181,6 +2211,14 @@ def egmof_status():
 
 @app.post("/api/egmof/config")
 def egmof_update_config(req: EgmofConfigRequest):
+    if not is_egmof_http_config_allowed():
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                "当前服务已通过 ZAO_ALLOWED_HOSTS 允许非本机访问，已禁用通过 HTTP 修改 EGMOF 路径配置。"
+                f"如确需启用，请设置环境变量 {ALLOW_REMOTE_EGMOF_CONFIG_ENV}=1。"
+            ),
+        )
     cfg = req.model_dump()
     errors = validate_egmof_config(cfg)
     if errors:
