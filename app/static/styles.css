@@ -1977,6 +1977,19 @@ math {
   }
 }
 
+.pagination-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pagination-info {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
 @media (forced-colors: active) {
   button:focus-visible,
   input:focus-visible,
