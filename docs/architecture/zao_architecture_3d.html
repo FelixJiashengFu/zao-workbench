@@ -127,7 +127,7 @@
     }
     .main-grid { display: grid; grid-template-columns: 1fr 310px; gap: 14px; }
     .canvas-card { padding: 8px; position: relative; }
-    #scene3d { width: 100%; height: 590px; display: block; border-radius: 6px; cursor: grab; }
+    #scene3d { width: 100%; height: 590px; display: block; border-radius: 6px; cursor: grab; touch-action: none; }
     #scene3d:active { cursor: grabbing; }
     .cam-toolbar {
       position: absolute;
@@ -147,6 +147,7 @@
     .cam-toolbar button {
       min-width: 28px;
       height: 28px;
+      touch-action: manipulation;
       padding: 0 8px;
       display: inline-flex;
       align-items: center;
@@ -222,7 +223,7 @@
         <div id="live-status" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
         <canvas id="scene3d" role="img" tabindex="0" aria-label="ZAO 4D 分子基础模型 3D 立体技术架构图，使用方向键旋转与俯仰，加减号缩放，0 或 R 重置视角"></canvas>
         <div id="hover-pill" class="hover-pill hidden" aria-hidden="true"></div>
-        <div class="cam-toolbar" role="toolbar" aria-label="3D 视角控制工具栏" data-i18n-aria="aria_cam_toolbar">
+        <div class="cam-toolbar" role="group" aria-label="3D 视角控制工具栏" data-i18n-aria="aria_cam_toolbar">
           <button type="button" id="cam-rot-left" aria-label="向左旋转视角" title="向左旋转视角" data-i18n-aria="aria_rot_left">⟲</button>
           <button type="button" id="cam-rot-right" aria-label="向右旋转视角" title="向右旋转视角" data-i18n-aria="aria_rot_right">⟳</button>
           <button type="button" id="cam-tilt-up" aria-label="向上俯仰视角" title="向上俯仰视角" data-i18n-aria="aria_tilt_up">↑</button>
@@ -398,8 +399,17 @@
       let selectedId = "ensemble_tx";
       let hoveredId = null;
       let hitBoxes = [];
-      let dragging = false;
-      let lastPtr = { x: 0, y: 0 };
+      let drag = null;
+      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+      const particleControl = document.getElementById("chk-particles");
+      const rotateControl = document.getElementById("chk-autorotate");
+      function applyMotionPreference() {
+        if (!reducedMotion.matches) return;
+        rotateControl.checked = false;
+        particleControl.checked = false;
+      }
+      applyMotionPreference();
+      reducedMotion.addEventListener("change", applyMotionPreference);
       window.__pauseLoop = false;
 
       function getThemeColors() {
@@ -555,10 +565,12 @@
         });
       }
       function orbitCamera(dYaw, dPitch) {
+        setActiveCamPreset(null);
         targetCam.yaw += dYaw;
         targetCam.pitch = Math.max(-1.35, Math.min(1.45, targetCam.pitch + dPitch));
       }
       function zoomCamera(dDist) {
+        setActiveCamPreset(null);
         targetCam.dist = Math.max(380, Math.min(1550, targetCam.dist + dDist));
       }
       function resetCamera() {
@@ -582,8 +594,8 @@
       function resizeCanvas() {
         const rect = canvas.getBoundingClientRect();
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        canvas.width = Math.max(300, Math.round(rect.width * dpr));
-        canvas.height = Math.max(300, Math.round(rect.height * dpr));
+        canvas.width = Math.max(1, Math.round(rect.width * dpr));
+        canvas.height = Math.max(1, Math.round(rect.height * dpr));
       }
       window.addEventListener("resize", resizeCanvas);
       resizeCanvas();
@@ -728,12 +740,9 @@
 
       function loop() {
         if (!window.__pauseLoop) {
-          if (document.getElementById("chk-autorotate").checked && !dragging) targetCam.yaw += 0.004;
-          cam.yaw += (targetCam.yaw - cam.yaw) * 0.12;
-          cam.pitch += (targetCam.pitch - cam.pitch) * 0.12;
-          cam.dist += (targetCam.dist - cam.dist) * 0.12;
-          cam.targetX += (targetCam.targetX - cam.targetX) * 0.12;
-          cam.targetY += (targetCam.targetY - cam.targetY) * 0.12;
+          if (rotateControl.checked && !drag) targetCam.yaw += 0.004;
+          const step = reducedMotion.matches ? 1 : 0.12;
+          for (const key of Object.keys(cam)) cam[key] += (targetCam[key] - cam[key]) * step;
           drawFrame(true);
         }
         requestAnimationFrame(loop);
@@ -747,29 +756,52 @@
         drawFrame(false);
       };
 
-      canvas.addEventListener("pointerdown", (e) => { dragging = true; lastPtr = { x: e.clientX, y: e.clientY }; canvas._moved = false; });
-      window.addEventListener("pointermove", (e) => {
-        if (dragging) {
-          const dx = e.clientX - lastPtr.x, dy = e.clientY - lastPtr.y;
-          if (Math.abs(dx) + Math.abs(dy) > 3) canvas._moved = true;
-          targetCam.yaw += dx * 0.007;
-          targetCam.pitch = Math.max(-1.35, Math.min(1.45, targetCam.pitch + dy * 0.007));
-          lastPtr = { x: e.clientX, y: e.clientY };
-          return;
-        }
+      function moduleAtPointer(e) {
         const rect = canvas.getBoundingClientRect();
         const mx = e.clientX - rect.left, my = e.clientY - rect.top;
-        if (mx < 0 || my < 0 || mx > rect.width || my > rect.height) { hoveredId = null; hoverPill.classList.add("hidden"); return; }
         const hits = hitBoxes.filter((b) => mx >= b.minX && mx <= b.maxX && my >= b.minY && my <= b.maxY);
         hits.sort((a, b) => a.z - b.z);
-        hoveredId = hits.length ? hits[0].id : null;
+        return hits[0]?.id ?? null;
+      }
+      function clearHover() {
+        hoveredId = null;
+        hoverPill.classList.add("hidden");
+      }
+      canvas.addEventListener("pointerdown", (e) => {
+        if (drag || !e.isPrimary || e.button !== 0) return;
+        drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
+        canvas.setPointerCapture(e.pointerId);
+        clearHover();
+      });
+      canvas.addEventListener("pointermove", (e) => {
+        if (drag) {
+          if (e.pointerId !== drag.id) return;
+          const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+          if (!drag.moved && Math.hypot(dx, dy) <= 4) return;
+          orbitCamera(dx * 0.007, dy * 0.007);
+          drag.x = e.clientX;
+          drag.y = e.clientY;
+          drag.moved = true;
+          return;
+        }
+        if (e.pointerType === "touch") return;
+        hoveredId = moduleAtPointer(e);
         if (hoveredId) {
           const m = MODULES.find((x) => x.id === hoveredId);
           hoverPill.textContent = `${m[currentLang].title} · ${m[currentLang].params}`;
           hoverPill.classList.remove("hidden");
         } else hoverPill.classList.add("hidden");
       });
-      window.addEventListener("pointerup", () => { if (dragging && !canvas._moved && hoveredId) selectModule(hoveredId, false); dragging = false; });
+      canvas.addEventListener("pointerleave", clearHover);
+      canvas.addEventListener("pointerup", (e) => {
+        if (drag?.id !== e.pointerId) return;
+        const selected = !drag.moved && moduleAtPointer(e);
+        drag = null;
+        if (selected) selectModule(selected, false);
+      });
+      canvas.addEventListener("lostpointercapture", (e) => {
+        if (drag?.id === e.pointerId) drag = null;
+      });
       canvas.addEventListener("wheel", (e) => { e.preventDefault(); zoomCamera(e.deltaY * 0.7); }, { passive: false });
       canvas.addEventListener("keydown", (e) => {
         switch (e.key) {

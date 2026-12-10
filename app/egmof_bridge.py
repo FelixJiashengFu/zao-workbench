@@ -261,6 +261,10 @@ def _resolve_executable(
         return None
     if require_executable and os.name != "nt" and not os.access(resolved, os.X_OK):
         return None
+    if key == "egmof_python_bin":
+        # Validate the target but invoke the original interpreter path so Python
+        # finds pyvenv.cfg beside the virtual environment's bin directory.
+        return candidate.absolute()
     return resolved
 
 

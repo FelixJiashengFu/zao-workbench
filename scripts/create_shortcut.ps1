@@ -3,6 +3,10 @@ $pyw = Join-Path $ws ".venv\Scripts\pythonw.exe"
 $py = Join-Path $ws ".venv\Scripts\python.exe"
 $ico = Join-Path $ws "app\zao.ico"
 
+if (-not (Test-Path $pyw -PathType Leaf)) {
+    throw "Python venv not found at $pyw. Create the project's .venv before creating its Desktop shortcut."
+}
+
 if (-not (Test-Path $ico)) {
     if (Test-Path $py) {
         & $py (Join-Path $ws "app\make_icon.py")

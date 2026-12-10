@@ -18,15 +18,17 @@ if [ ! -f "$LAUNCHER" ]; then
   exit 1
 fi
 
-cat > "$COMMAND_FILE" <<EOF
-#!/usr/bin/env bash
-cd "$WS"
-PYTHON="$WS/.venv/bin/python3"
-if [ ! -x "\$PYTHON" ]; then
+{
+  printf '#!/usr/bin/env bash\nset -e\n'
+  printf 'cd -- %q\n' "$WS"
+  cat <<'EOF'
+PYTHON=".venv/bin/python3"
+if [ ! -x "$PYTHON" ]; then
   PYTHON="python3"
 fi
-"\$PYTHON" "$LAUNCHER"
+exec "$PYTHON" launch_zao_ui_mac.py
 EOF
+} > "$COMMAND_FILE"
 
 chmod +x "$COMMAND_FILE"
 

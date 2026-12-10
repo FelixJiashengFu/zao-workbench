@@ -160,6 +160,18 @@ class FifoJobLockTests(unittest.TestCase):
             self.assertIsNone(t.started_at)
             self.assertEqual(lock.snapshot()["total"], 0)
 
+    def test_dropping_current_holder_leaves_slot_held_until_exit(self):
+        lock = FifoJobLock()
+        first = lock.submit("first", "encode")
+        second = lock.submit("second", "train")
+        with lock(first):
+            lock.drop(first)
+            snapshot = lock.snapshot()
+            self.assertEqual(snapshot["running"]["job_id"], "first")
+            self.assertEqual(lock.position(second), 1)
+        with lock(second):
+            self.assertEqual(lock.snapshot()["running"]["job_id"], "second")
+
     def test_max_queue_size_enforced_and_reclaimed(self):
         lock = FifoJobLock(max_queue_size=2)
         self.assertEqual(lock.max_queue_size, 2)
@@ -259,6 +271,27 @@ class HistoryTests(unittest.TestCase):
         (history.history_dir(self.jobs) / "list.json").write_text(json.dumps([1, 2]), encoding="utf-8")
         self.assertEqual([r["job_id"] for r in history.list_records(self.jobs)], ["good"])
         self.assertIsNone(history.load_record(self.jobs, "bad"))
+
+    def test_cached_record_returns_independent_nested_values(self):
+        self._save("cached", replay={"smiles": ["CC"]}, params={"count": 1})
+        first = history.load_record(self.jobs, "cached")
+        first["replay"]["smiles"].append("CO")
+        first["params"]["count"] = 2
+        again = history.load_record(self.jobs, "cached")
+        self.assertEqual(again["replay"]["smiles"], ["CC"])
+        self.assertEqual(again["params"]["count"], 1)
+
+    def test_failed_history_replace_keeps_previous_record_and_removes_temp_file(self):
+        self._save("stable", status="done")
+        with mock.patch.object(Path, "replace", side_effect=PermissionError("busy")):
+            with self.assertRaises(PermissionError):
+                self._save("stable", status="error")
+        self.assertEqual(history.load_record(self.jobs, "stable")["status"], "done")
+        self.assertEqual([path.name for path in history.history_dir(self.jobs).iterdir()], ["stable.json"])
+
+    def test_invalid_history_stats_values_do_not_break_summary(self):
+        st = history.compute_stats([{"kind": [], "status": {}, "duration_sec": float("nan")}])
+        self.assertEqual(st, {"total": 1, "by_kind": {"?": 1}, "by_status": {"?": 1}, "total_runtime_sec": 0.0})
 
     def test_appledouble_files_are_ignored(self):
         self._save("good")

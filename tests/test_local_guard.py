@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from app import local_guard as lg  # noqa: E402
+from app import desktop_launch, local_guard as lg  # noqa: E402
 
 ALLOWED = lg.DEFAULT_ALLOWED_HOSTS
 
@@ -260,9 +260,10 @@ class ServerWiringTests(unittest.TestCase):
         self.assertIn("app.add_middleware(LocalOnlyGuard)", text)
 
     def test_launchers_still_bind_loopback(self):
+        self.assertEqual(desktop_launch.HOST, "127.0.0.1")
         for name in ("launch_zao_ui_mac.py", "launch_zao_ui.pyw"):
             text = (ROOT / name).read_text(encoding="utf-8")
-            self.assertIn("127.0.0.1", text, name)
+            self.assertIn("from app.desktop_launch import launch", text, name)
             self.assertNotIn("0.0.0.0", text, name)
 
 

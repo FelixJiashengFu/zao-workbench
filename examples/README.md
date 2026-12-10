@@ -1,8 +1,8 @@
 # 进阶脚本速查 · `examples/`
 
-桌面 GUI 覆盖 80% 的日常操作；这 4 个 CLI 脚本负责 GUI 之外的「满血」场景：论文级基准、消融实验、十万～百万级大库、4D 骨架跃迁筛选。所有脚本都需要按 [README 安装指南](../README.md#快速安装与使用) 装好 `torch` + `zao` 与模型权重，并在**仓库根目录**执行。
+从仓库根目录运行这些脚本。先安装工作台依赖。数据体检无需模型权重，运行启用 ZAO 表征的步骤前需取得权重访问权限。 [平台安装](../README.md#安装与平台) · [权重访问](../README.md#访问-zao-权重)
 
-> 完整科研路线见 [实验实战指南](../docs/guides/EXPERIMENT_GUIDE.md)；防泄漏与能力边界见 [README § 能力边界](../README.md#能力边界与使用限制)。
+数据准备、划分检查和结果解读见 [实验指南](../docs/guides/EXPERIMENT_GUIDE.md) · [输入、输出与复跑](../README.md#输入输出与复跑)。
 
 ---
 
@@ -21,7 +21,7 @@
 
 | 文件 | 内容 | 用途 |
 | --- | --- | --- |
-| [`esol_demo_24.csv`](data/esol_demo_24.csv) | 24 个分子的 ESOL 水溶性 `logS` | GUI Tab 2 一键载入；**仅 9 秒教学演示，不可用于泛化结论** |
+| [`esol_demo_24.csv`](data/esol_demo_24.csv) | 24 个分子的 ESOL 水溶性 `logS` | 性质预测建模面板的教学示例。评估泛化需单独留出测试集 |
 | [`cns_bbb_demo_30.csv`](data/cns_bbb_demo_30.csv) | 30 个分子的 CNS / BBB 分类标签 | 分类建模与骨架划分演示 |
 | [`demo_library.smi`](data/demo_library.smi) | SMILES 库 | 流式编码与虚拟筛选的迷你样例 |
 

@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -67,6 +68,12 @@ class PathTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertFalse(doctor.check_weights(Path(tmp) / "nope"))
 
+    def test_named_directory_does_not_count_as_checkpoint(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = Path(tmp)
+            (cache / "model.safetensors").mkdir()
+            self.assertFalse(doctor.check_weights(cache))
+
     def test_resolve_hf_hub_dir_respects_env_vars(self):
         fake_home = Path("/tmp/fake-home")
         self.assertEqual(
@@ -83,6 +90,16 @@ class PathTests(unittest.TestCase):
         self.assertEqual(
             doctor.resolve_hf_hub_dir(home=fake_home, env={}),
             fake_home / ".cache" / "huggingface" / "hub" / "models--syntheticgestalt--zao",
+        )
+
+    def test_resolve_hf_hub_dir_respects_fallbacks(self):
+        self.assertEqual(
+            doctor.resolve_hf_hub_dir(env={"HUGGINGFACE_HUB_CACHE": "/tmp/legacy-hub", "HF_HOME": "/tmp/hf-home"}),
+            Path("/tmp/legacy-hub/models--syntheticgestalt--zao"),
+        )
+        self.assertEqual(
+            doctor.resolve_hf_hub_dir(env={"XDG_CACHE_HOME": "/tmp/xdg-cache"}),
+            Path("/tmp/xdg-cache/huggingface/hub/models--syntheticgestalt--zao"),
         )
 
 
@@ -143,8 +160,21 @@ class ReportTests(unittest.TestCase):
         self.assertTrue(any("Missing required packages" in hint for hint in report["hints"]))
 
     def test_missing_static_assets_mark_report_incomplete(self):
-        (self.root / "app" / "static" / "app.js").unlink()
+        (self.root / "app" / "static" / "i18n.js").unlink()
         self.assertEqual(self.report()["status"], "incomplete")
+
+    def test_file_blocking_runtime_directory_marks_report_incomplete(self):
+        (self.root / "jobs").rmdir()
+        (self.root / "jobs").touch()
+        report = self.report()
+        self.assertEqual(report["status"], "incomplete")
+        self.assertIn("jobs", " ".join(report["hints"]))
+
+    def test_unsupported_python_marks_report_incomplete(self):
+        with mock.patch.object(doctor.sys, "version_info", (3, 10, 0)):
+            report = self.report()
+        self.assertFalse(report["python"]["meets_minimum"])
+        self.assertEqual(report["status"], "incomplete")
 
     def test_missing_weights_adds_hint(self):
         report = self.report()

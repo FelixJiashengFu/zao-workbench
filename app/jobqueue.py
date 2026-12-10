@@ -96,6 +96,8 @@ class FifoJobLock:
     def drop(self, ticket: _Ticket) -> None:
         """Give up a place without ever running (submission failed, or cancelled while queued)."""
         with self._cv:
+            if ticket.started_at is not None:
+                return  # The current holder releases its own slot on exit.
             ticket.dropped = True
             if ticket in self._queue:
                 self._queue.remove(ticket)

@@ -58,10 +58,10 @@ jobs:
           python -c "import platform; print('platform:', platform.system(), platform.machine()); assert platform.machine() in ('arm64', 'aarch64'), 'expected an arm64 macOS runner'"
 
       - name: Compile all Python sources
-        run: >-
-          python -m compileall -q
-          app examples scripts tests
-          smoke_test.py launch_zao_ui.pyw launch_zao_ui_mac.py
+        run: python -m compileall -q app examples scripts tests smoke_test.py
+
+      - name: Compile desktop entry points
+        run: python -m py_compile launch_zao_ui.pyw launch_zao_ui_mac.py
 
       - name: Dependency-free unit tests
         run: python -m unittest discover -s tests -v

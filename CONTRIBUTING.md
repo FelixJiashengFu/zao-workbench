@@ -34,7 +34,7 @@ python -m unittest discover -s tests -v   # 零依赖单元测试
 ## 1. 开发环境
 
 - **Python 3.12**（Windows / macOS 均以此为准；WSL2 侧支持 3.11–3.14）。
-- 依赖安装见 [README.md § 快速安装与使用](README.md#快速安装与使用) 与 [README.en.md § Quick Installation](README.en.md#quick-installation--usage)。`requirements.txt` 只列工作台直接依赖，`torch` 与 `zao` 需按平台单独安装（CUDA 版 torch 走 `--torch-backend=cu128`）。
+- `requirements.txt` 包含 `zao` 和工作台依赖。按平台选择 PyTorch 构建，再安装工作台依赖。 [平台安装](README.md#安装与平台) · [Installation and platforms](README.en.md#installation-and-platforms)
 - 权重来自 `syntheticgestalt/zao`（`SG-TVAR-1.0` 协议），需先在 Hugging Face 同意协议并 `hf auth login`。**仓库不包含也不分发权重**。
 - 启动调试：`python -m uvicorn app.server:app --host 127.0.0.1 --port 8765`，浏览器打开 `http://127.0.0.1:8765/`。
 

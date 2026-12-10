@@ -17,6 +17,7 @@ import time
 import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -369,6 +370,35 @@ class LibraryApiTests(unittest.TestCase):
         self.assertEqual(rec["replay"]["split_mode"], "kfold")
         self.assertEqual(rec["replay"]["n_splits"], 3)
         self.assertEqual(len(rec["replay"]["smiles"]), 6)
+
+    def test_scaffold_and_search_keep_separate_exports_in_same_second(self):
+        with mock.patch.object(self.server.time, "strftime", return_value="20261210_000000"):
+            for endpoint, payload in (
+                ("scaffold", {"smiles": [s for _, s in LIBRARY[:3]], "n_splits": 2}),
+                ("search", {"library": self.stem, "query_index": 0, "render_svg": False}),
+            ):
+                with self.subTest(endpoint=endpoint):
+                    files = []
+                    for _ in range(2):
+                        response = self.client.post(f"/api/{endpoint}", json=payload)
+                        self.assertEqual(response.status_code, 200, response.text)
+                        data = response.json()
+                        result = self.wait(data["job_id"])["result"] if endpoint == "search" else data
+                        files.append(result["output_csv_name"])
+                    self.assertNotEqual(files[0], files[1])
+                    self.assertTrue(all((self.server.OUTPUTS_DIR / name).is_file() for name in files))
+
+    def test_scaffold_rejects_test_fraction_that_uses_all_groups(self):
+        response = self.client.post("/api/scaffold", json={
+            "smiles": [s for _, s in LIBRARY[:2]],
+            "split_mode": "shuffle",
+            "test_size": 0.9,
+        })
+        self.assertEqual(response.status_code, 400, response.text)
+
+    def test_cluster_rejects_sample_cap_below_requested_cluster_count(self):
+        response = self.client.post("/api/cluster", json={"library": self.stem, "k": 11, "max_molecules": 10})
+        self.assertEqual(response.status_code, 400, response.text)
 
     def test_queue_endpoint_shape(self):
         snap = self.client.get("/api/queue").json()
