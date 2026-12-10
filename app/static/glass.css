@@ -1257,9 +1257,12 @@ input[type="range"].slider::-moz-range-thumb {
   gap: 6px;
 }
 
-.control-stack > label {
+.control-stack > label,
+.control-stack > .field-label {
   font-size: var(--text-sm);
+  font-weight: normal;
   color: var(--text-secondary);
+  margin-bottom: 0;
 }
 
 .control-row {
