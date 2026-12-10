@@ -209,6 +209,44 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(history.list_records(self.jobs), [])
         self.assertTrue(appledouble.is_file())
 
+    def test_list_records_with_stats_parses_each_file_once_and_caches(self):
+        history.clear_record_cache()
+        for i, kind in enumerate(["encode", "search", "cluster"]):
+            self._save(f"c{i}", kind=kind, status="error" if i == 1 else "done")
+            path = history.history_dir(self.jobs) / f"c{i}.json"
+            os.utime(path, (1_700_000_000 + i, 1_700_000_000 + i))
+
+        with mock.patch.object(history.json, "loads", wraps=history.json.loads) as spy:
+            records, st = history.list_records_with_stats(self.jobs, limit=2, kind="encode")
+            self.assertEqual([r["job_id"] for r in records], ["c0"])
+            self.assertEqual(st["total"], 3)
+            self.assertEqual(st["by_kind"], {"encode": 1, "search": 1, "cluster": 1})
+            self.assertEqual(st["by_status"], {"done": 2, "error": 1})
+            self.assertEqual(spy.call_count, 3)
+
+            # Second call with no file changes should hit the per-file cache (0 JSON parses).
+            records2, st2 = history.list_records_with_stats(self.jobs, limit=50)
+            self.assertEqual([r["job_id"] for r in records2], ["c2", "c1", "c0"])
+            self.assertEqual(st2, st)
+            self.assertEqual(spy.call_count, 3)
+
+            # Saving an updated record invalidates its cache entry and parses only the changed file.
+            self._save("c0", kind="encode", status="error")
+            records3, st3 = history.list_records_with_stats(self.jobs, limit=50)
+            self.assertEqual(spy.call_count, 4)
+            self.assertEqual(st3["by_status"]["error"], 2)
+            self.assertEqual(len(records3), 3)
+
+            # Deleting and clearing immediately reflect in results.
+            self.assertTrue(history.delete_record(self.jobs, "c1"))
+            records4, st4 = history.list_records_with_stats(self.jobs, limit=50)
+            self.assertEqual(st4["total"], 2)
+            self.assertEqual(len(records4), 2)
+            self.assertEqual(history.clear_records(self.jobs), 2)
+            records5, st5 = history.list_records_with_stats(self.jobs, limit=50)
+            self.assertEqual(records5, [])
+            self.assertEqual(st5["total"], 0)
+
     def test_replay_inline_and_legacy_omission(self):
         legacy = self._save("legacy1", kind="encode", params={"分子数": 2})
         self.assertNotIn("replay", legacy)
