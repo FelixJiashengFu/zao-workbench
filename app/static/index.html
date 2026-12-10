@@ -31,13 +31,15 @@
 
         <div class="engine-switch" role="group" aria-label="计算引擎切换" data-i18n-aria-label="engine.aria">
           <button type="button" class="engine-btn active" id="eng-btn-windows" data-engine="windows">
-            <span class="dot ok" id="dot-windows"></span>
+            <span class="dot ok" id="dot-windows" aria-hidden="true"></span>
             <span data-i18n="engine.local">本机引擎</span>
+            <span class="engine-state ok" id="state-windows" data-i18n="engine.status_ready">就绪</span>
             <small data-i18n="engine.local_sub">CPU 构象与本机推理</small>
           </button>
           <button type="button" class="engine-btn" id="eng-btn-wsl2" data-engine="wsl2">
-            <span class="dot" id="dot-wsl2"></span>
+            <span class="dot warn" id="dot-wsl2" aria-hidden="true"></span>
             <span data-i18n="engine.wsl2">WSL2 全 GPU</span>
+            <span class="engine-state warn" id="state-wsl2" data-i18n="engine.status_unavailable">不可用</span>
             <small data-i18n="engine.wsl2_sub">nvMolKit + GPU 推理</small>
           </button>
         </div>
@@ -322,7 +324,14 @@
             </div>
 
             <div class="card">
-              <h3 data-i18n="encode.table_title">编码明细表</h3>
+              <div class="card-header-row">
+                <h3 data-i18n="encode.table_title">编码明细表</h3>
+                <div class="pagination-bar hidden" id="encode-pagination">
+                  <button type="button" class="btn btn-secondary btn-sm" id="btn-encode-prev" data-i18n="common.prev_page">上一页</button>
+                  <span class="muted-text pagination-info" id="encode-page-info"></span>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btn-encode-next" data-i18n="common.next_page">下一页</button>
+                </div>
+              </div>
               <div class="table-wrap">
                 <table class="data-table">
                   <caption class="sr-only" data-i18n="encode.table_caption">分子编码明细与向量范数表</caption>

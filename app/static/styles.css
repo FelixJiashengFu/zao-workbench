@@ -238,7 +238,6 @@ code {
 
 .engine-btn small {
   font-size: var(--text-xs);
-  opacity: 0.85;
 }
 
 .engine-btn.active {
@@ -253,18 +252,23 @@ code {
 }
 
 .dot {
-  width: 8px;
-  height: 8px;
+  width: 9px;
+  height: 9px;
   border-radius: 50%;
-  background: #9ca3af;
+  box-sizing: border-box;
+  border: 2px solid #9ca3af;
+  background: transparent;
+  flex-shrink: 0;
 }
 
 .dot.ok {
   background: var(--success);
+  border-color: var(--success);
 }
 
 .dot.warn {
-  background: var(--warn);
+  background: transparent;
+  border-color: var(--warn);
 }
 
 .telemetry-group {
@@ -1608,25 +1612,25 @@ math {
 .kind-impl {
   background: var(--success-soft);
   color: var(--success);
-  border-color: rgba(21, 128, 61, 0.25);
+  border-color: color-mix(in srgb, var(--success) 32%, transparent);
 }
 
 .kind-std {
   background: #e0f2fe;
   color: #0369a1;
-  border-color: rgba(3, 105, 161, 0.22);
+  border-color: rgba(3, 105, 161, 0.28);
 }
 
 .kind-est {
   background: var(--warn-soft);
   color: var(--warn);
-  border-color: rgba(180, 83, 9, 0.25);
+  border-color: color-mix(in srgb, var(--warn) 32%, transparent);
 }
 
 [data-theme="dark"] .kind-std {
   background: rgba(56, 189, 248, 0.15);
   color: #7dd3fc;
-  border-color: rgba(125, 211, 252, 0.3);
+  border-color: rgba(125, 211, 252, 0.35);
 }
 
 /* callouts */
@@ -2054,6 +2058,19 @@ math {
   *, *::before, *::after {
     transition-duration: 0.01ms !important;
   }
+}
+
+.pagination-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pagination-info {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  white-space: nowrap;
 }
 
 @media (forced-colors: active) {
