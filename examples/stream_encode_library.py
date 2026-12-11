@@ -8,12 +8,19 @@ from __future__ import annotations
 
 import argparse
 import csv
+import sys
 import time
 from pathlib import Path
 
 import numpy as np
 import torch
 from zao import ZAOTransformer
+
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from app.csv_safety import sanitize_csv_row
 
 
 def iter_input_records(input_path: Path, smiles_col: str, name_col: str | None) -> list[tuple[str, str]]:
@@ -101,11 +108,11 @@ def main() -> None:
             if emb is None:
                 emb_mmap[i] = np.nan
                 failed_count += 1
-                writer.writerow([i, nm, smi, 0])
+                writer.writerow(sanitize_csv_row([i, nm, smi, 0]))
             else:
                 emb_mmap[i] = emb
                 valid_count += 1
-                writer.writerow([i, nm, smi, 1])
+                writer.writerow(sanitize_csv_row([i, nm, smi, 1]))
 
     emb_mmap.flush()
     del emb_mmap

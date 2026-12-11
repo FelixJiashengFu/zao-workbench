@@ -24,6 +24,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from app.advisor import audit_dataset, inspect_smiles_eligibility
+from app.csv_safety import sanitize_csv_cell
 
 
 def load_records(
@@ -156,13 +157,13 @@ def main() -> None:
             if extra_col not in out_fields:
                 out_fields.append(extra_col)
         with out_path.open("w", encoding="utf-8", newline="") as f:
-            writer = csv.DictWriter(f, fieldnames=out_fields)
-            writer.writeheader()
+            writer = csv.writer(f)
+            writer.writerow([sanitize_csv_cell(col) for col in out_fields])
             for (row, std), scaf in zip(dedup_rows, primary_groups, strict=True):
                 out_row = dict(row)
                 out_row["canonical_smiles"] = std
                 out_row["scaffold"] = str(scaf)
-                writer.writerow(out_row)
+                writer.writerow([sanitize_csv_cell(out_row.get(col, "")) for col in out_fields])
         print(f"Saved {len(dedup_rows)} cleaned rows to: {out_path}")
 
 
