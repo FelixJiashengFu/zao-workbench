@@ -126,7 +126,7 @@ class _AsgiClient:
     def __init__(self, app) -> None:
         self._app = app
 
-    def request(
+    async def async_request(
         self,
         method: str,
         path: str,
@@ -198,8 +198,21 @@ class _AsgiClient:
             elif message["type"] == "http.response.body":
                 chunks.append(message.get("body", b""))
 
-        asyncio.run(self._app(scope, receive, send))
+        await self._app(scope, receive, send)
         return _Response(status_code, b"".join(chunks))
+
+    def request(
+        self,
+        method: str,
+        path: str,
+        *,
+        json_body=None,
+        files: dict[str, tuple[str, bytes, str]] | None = None,
+    ) -> _Response:
+        return asyncio.run(self.async_request(method, path, json_body=json_body, files=files))
+
+    async def async_get(self, path: str) -> _Response:
+        return await self.async_request("GET", path)
 
     def get(self, path: str) -> _Response:
         return self.request("GET", path)
@@ -319,6 +332,98 @@ class ServerLimitsTests(unittest.TestCase):
                     "/api/parse-csv", files={"file": ("bad.csv", source, "text/csv")}
                 )
                 self.assertEqual(response.status_code, 400)
+
+    def test_csv_parsing_offloads_to_worker_thread_and_keeps_event_loop_responsive(self):
+        """Both CSV upload endpoints must run parsing off the event loop so /api/health and timers stay responsive."""
+        n_rows = 5_000
+        mol_csv = (
+            "\n".join(
+                ["name,smiles,tag,logS,active"]
+                + [f"Mol_{i},CCO,grp_{i % 50},{-1.5 - (i % 100) * 0.01:.3f},{i % 2}" for i in range(n_rows)]
+            )
+            + "\n"
+        ).encode("utf-8")
+        mof_csv = (
+            "\n".join(
+                ["filename,wmse,pred_value"]
+                + [f"pcu+N{i % 20}+L{i},0.123,{25.0 + (i % 50) * 0.1:.2f}" for i in range(n_rows)]
+            )
+            + "\n"
+        ).encode("utf-8")
+
+        class _AsyncUpload:
+            def __init__(self, data: bytes, filename: str) -> None:
+                self._data = data
+                self._pos = 0
+                self.filename = filename
+
+            async def read(self, size: int = -1) -> bytes:
+                if self._pos >= len(self._data):
+                    return b""
+                chunk = self._data[self._pos :] if size < 0 else self._data[self._pos : self._pos + size]
+                self._pos += len(chunk)
+                await asyncio.sleep(0)
+                return chunk
+
+        orig_parse_csv = self.server._parse_csv_payload
+        orig_parse_mof = self.server._parse_egmof_csv_payload
+        loop_thread_id: int | None = None
+        worker_threads: dict[str, int] = {}
+
+        def _spy_parse_csv(raw_bytes: bytes, filename: str):
+            worker_threads["csv"] = threading.get_ident()
+            return orig_parse_csv(raw_bytes, filename)
+
+        def _spy_parse_mof(raw_bytes: bytes):
+            worker_threads["mof"] = threading.get_ident()
+            return orig_parse_mof(raw_bytes)
+
+        async def _run_concurrent(parse_coro):
+            nonlocal loop_thread_id
+            loop_thread_id = threading.get_ident()
+            ticks = 0
+            health_codes: list[int] = []
+            done = False
+
+            async def _heartbeat():
+                nonlocal ticks
+                while not done:
+                    await asyncio.sleep(0.005)
+                    ticks += 1
+
+            async def _probe_health():
+                await asyncio.sleep(0)
+                resp = await self.client.async_get("/api/health")
+                health_codes.append(resp.status_code)
+
+            hb_task = asyncio.create_task(_heartbeat())
+            health_task = asyncio.create_task(_probe_health())
+            result = await parse_coro
+            done = True
+            await asyncio.gather(hb_task, health_task)
+            return result, ticks, health_codes
+
+        with (
+            mock.patch.object(self.server, "_parse_csv_payload", side_effect=_spy_parse_csv),
+            mock.patch.object(self.server, "_parse_egmof_csv_payload", side_effect=_spy_parse_mof),
+        ):
+            csv_res, csv_ticks, csv_health = asyncio.run(
+                _run_concurrent(self.server.parse_csv(_AsyncUpload(mol_csv, "bulk.csv")))
+            )
+            self.assertEqual(csv_res["row_count"], n_rows)
+            self.assertEqual(csv_health, [200])
+            self.assertGreaterEqual(csv_ticks, 1)
+            self.assertIn("csv", worker_threads)
+            self.assertNotEqual(worker_threads["csv"], loop_thread_id)
+
+            mof_res, mof_ticks, mof_health = asyncio.run(
+                _run_concurrent(self.server.egmof_parse_mof_csv(_AsyncUpload(mof_csv, "bulk_mof.csv")))
+            )
+            self.assertEqual(mof_res["row_count"], n_rows)
+            self.assertEqual(mof_health, [200])
+            self.assertGreaterEqual(mof_ticks, 1)
+            self.assertIn("mof", worker_threads)
+            self.assertNotEqual(worker_threads["mof"], loop_thread_id)
 
     # -- Requirement 2: schema list caps ------------------------------------
 

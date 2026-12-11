@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import csv
 import ctypes
@@ -1767,14 +1768,12 @@ def preflight_audit(req: PreflightRequest):
     return result
 
 
-@app.post("/api/parse-csv")
-async def parse_csv(file: UploadFile = File(...)):
-    raw_bytes = await _read_upload_limited(file)
+def _parse_csv_payload(raw_bytes: bytes, filename: str) -> dict[str, Any]:
     text = raw_bytes.decode("utf-8-sig", errors="replace")
     if not text.strip():
         raise HTTPException(status_code=400, detail="上传文件为空")
 
-    fname = (file.filename or "").lower()
+    fname = filename.lower()
     if fname.endswith(".smi"):
         rows = []
         for idx, line in enumerate(text.splitlines()):
@@ -1822,6 +1821,12 @@ async def parse_csv(file: UploadFile = File(...)):
         "target_profiles": target_profiles,
         "rows": rows,
     }
+
+
+@app.post("/api/parse-csv")
+async def parse_csv(file: UploadFile = File(...)):
+    raw_bytes = await _read_upload_limited(file)
+    return await asyncio.to_thread(_parse_csv_payload, raw_bytes, file.filename or "")
 
 
 @app.post("/api/encode")
@@ -3208,9 +3213,7 @@ def egmof_demo():
     return {"mofs": DEMO_EGMOF_MOFS}
 
 
-@app.post("/api/egmof/parse-mof-csv")
-async def egmof_parse_mof_csv(file: UploadFile = File(...)):
-    raw_bytes = await _read_upload_limited(file)
+def _parse_egmof_csv_payload(raw_bytes: bytes) -> dict[str, Any]:
     text = raw_bytes.decode("utf-8-sig", errors="replace").strip()
     if not text:
         raise HTTPException(status_code=400, detail="上传文件为空")
@@ -3218,6 +3221,12 @@ async def egmof_parse_mof_csv(file: UploadFile = File(...)):
     if not mofs:
         raise HTTPException(status_code=400, detail="未能从文件中解析出任何 MOF 序列")
     return {"row_count": len(mofs), "mofs": mofs}
+
+
+@app.post("/api/egmof/parse-mof-csv")
+async def egmof_parse_mof_csv(file: UploadFile = File(...)):
+    raw_bytes = await _read_upload_limited(file)
+    return await asyncio.to_thread(_parse_egmof_csv_payload, raw_bytes)
 
 
 @app.post("/api/egmof/extract-linkers")
