@@ -210,6 +210,41 @@ class PreflightAuditTests(unittest.TestCase):
         self.assertEqual(res["recommended_cv"], 3)
         self.assertTrue(res["cv_feasible"])
         self.assertEqual(len(res["dedup_indices"]), 4)
+        self.assertEqual(res["ineligible_indices"], [0])
+
+    def test_include_groups_omitted_by_default_and_full_audit_returns_ineligible_indices(self):
+        smiles = [f"BAD_{i}" if i in (2, 505) else f"MOL_{i}" for i in range(520)]
+
+        def fake_inspect(smi: str):
+            if smi.startswith("BAD_"):
+                return False, "invalid_smiles", None
+            return True, "ok", smi
+
+        def fake_scaffolds(parents, kind):
+            return [f"S_{i % 5}" for i in range(len(parents))]
+
+        default_res = audit_dataset(
+            smiles,
+            max_rows=500,
+            inspect_fn=fake_inspect,
+            scaffold_fn=fake_scaffolds,
+        )
+        self.assertTrue(default_res["sampled"])
+        self.assertNotIn("dedup_indices", default_res)
+        self.assertNotIn("ineligible_indices", default_res)
+
+        full_res = audit_dataset(
+            smiles,
+            max_rows=None,
+            include_groups=True,
+            inspect_fn=fake_inspect,
+            scaffold_fn=fake_scaffolds,
+        )
+        self.assertFalse(full_res["sampled"])
+        self.assertEqual(full_res["evaluated_rows"], 520)
+        self.assertEqual(full_res["ineligible_indices"], [2, 505])
+        self.assertEqual(len(full_res["dedup_indices"]), 518)
+        self.assertEqual(len(full_res["dedup_parents"]), 518)
 
     def test_large_dataset_sampling_caps_evaluated_rows(self):
         smiles = [f"MOL_{i}" for i in range(1000)]
@@ -238,6 +273,8 @@ class StaticWiringTests(unittest.TestCase):
         cli_src = PREFLIGHT_CLI.read_text(encoding="utf-8")
         self.assertIn("from .advisor import", server_src)
         self.assertIn('@app.post("/api/preflight")', server_src)
+        self.assertIn("include_groups: bool = False", server_src)
+        self.assertIn("full_audit: bool = False", server_src)
         self.assertIn('"hardware_profile": build_hardware_profile', server_src)
         self.assertIn('"target_profiles": target_profiles', server_src)
         self.assertIn("from app.advisor import audit_dataset, inspect_smiles_eligibility", cli_src)
@@ -257,6 +294,9 @@ class StaticWiringTests(unittest.TestCase):
             "btn-dismiss-train-rec",
             "btn-apply-cluster-rec",
             "btn-dismiss-cluster-rec",
+            "btn-clean-train-dataset",
+            "btn-clean-encode",
+            "btn-clean-scaffold",
         ):
             self.assertIn(f'id="{btn_id}"', html)
         self.assertIn('"/api/preflight"', js)

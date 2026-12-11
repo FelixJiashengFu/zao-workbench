@@ -940,6 +940,10 @@ fieldset.checkbox-row {
 
 /* Toast */
 .toast {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   padding: 10px 14px;
   border-radius: var(--radius-sm);
   margin-bottom: 14px;
@@ -947,6 +951,33 @@ fieldset.checkbox-row {
   font-weight: 500;
   border: 1px solid var(--border-default);
   background: var(--bg-surface);
+}
+
+.toast-msg {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.toast-action-btn {
+  flex-shrink: 0;
+  padding: 4px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid currentColor;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, opacity 0.15s ease;
+}
+
+.toast-action-btn:hover {
+  background: rgba(15, 23, 42, 0.08);
+}
+
+.toast-action-btn:focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: 2px;
 }
 
 .toast.error {
@@ -1403,6 +1434,19 @@ math {
 
 [data-theme="dark"] .toast.info {
   border-color: rgba(251, 191, 36, 0.45);
+}
+
+[data-theme="dark"] .toast-action-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+[data-theme="dark"] .rec-clean-bar {
+  background: rgba(251, 191, 36, 0.12);
+  border-color: rgba(251, 191, 36, 0.32);
+}
+
+[data-theme="dark"] .rec-clean-summary {
+  color: #fde68a;
 }
 
 [data-theme="dark"] .engine-btn.active {
@@ -2065,6 +2109,34 @@ math {
 
 .rec-bullet.rec-bullet-warn::before {
   background: var(--danger);
+}
+
+.rec-clean-bar {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--warn-soft);
+  border: 1px solid rgba(217, 119, 6, 0.28);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.rec-clean-summary {
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.45;
+  color: #92400e;
+  flex: 1 1 220px;
+}
+
+.rec-clean-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
 }
 
 @media (max-width: 1080px) {

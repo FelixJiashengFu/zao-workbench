@@ -37,7 +37,13 @@ class FrontendBrowserTests(unittest.TestCase):
         self.page.set_default_timeout(5000)
         self.errors = []
         self.inspect_inputs = []
+        self.preflight_inputs = []
+        self.scaffold_inputs = []
         self.search_inputs = []
+        self.inspect_handler = None
+        self.parse_csv_handler = None
+        self.preflight_handler = None
+        self.scaffold_handler = None
         self.queue = {"running": None, "queued": [], "background": [], "total": 0, "active_total": 0}
         self.records = []
         self.hold_molecule_page = False
@@ -70,13 +76,30 @@ class FrontendBrowserTests(unittest.TestCase):
             stats = {"total": len(self.records), "by_status": {}, "by_kind": {}, "total_runtime_sec": 0}
             return route.fulfill(json={"stats": stats, "records": self.records})
         if path == "/api/parse-csv":
+            if self.parse_csv_handler:
+                return self.parse_csv_handler(route)
             return route.fulfill(json={
                 "columns": ["name", "smiles"], "smiles_col": "smiles", "row_count": 2,
                 "rows": [{"name": '#Label, "A"', "smiles": "CC"}, {"name": "Plain", "smiles": "CO"}],
             })
         if path == "/api/inspect":
-            self.inspect_inputs.append(route.request.post_data_json)
+            payload = route.request.post_data_json
+            self.inspect_inputs.append(payload)
+            if self.inspect_handler:
+                return self.inspect_handler(route, payload)
             return route.fulfill(status=503, json={"detail": "Preview response controlled by test"})
+        if path == "/api/preflight":
+            payload = route.request.post_data_json
+            self.preflight_inputs.append(payload)
+            if self.preflight_handler:
+                return self.preflight_handler(route, payload)
+            return route.fulfill(status=404, json={"detail": "Absent in browser test"})
+        if path == "/api/scaffold":
+            payload = route.request.post_data_json
+            self.scaffold_inputs.append(payload)
+            if self.scaffold_handler:
+                return self.scaffold_handler(route, payload)
+            return route.fulfill(status=404, json={"detail": "Absent in browser test"})
         if path == "/api/libraries":
             return route.fulfill(json={"libraries": [
                 {"stem": stem, "usable": True, "n_molecules": 401, "dim": 2, "size_kb": 1, "mtime": ""}
@@ -185,6 +208,200 @@ class FrontendBrowserTests(unittest.TestCase):
                     const main = document.querySelector('main');
                     return document.documentElement.scrollWidth <= innerWidth && main.scrollWidth <= main.clientWidth;
                 }"""))
+
+    def _mock_preflight_eval(self, payload):
+        smiles = payload.get("smiles") or []
+        ineligible = []
+        dedup = []
+        dedup_parents = []
+        seen = set()
+        collisions = {}
+        for idx, smi in enumerate(smiles):
+            if smi.startswith("BAD"):
+                ineligible.append(idx)
+                continue
+            parent = smi.split(".")[0]
+            collisions.setdefault(parent, []).append(idx)
+            if parent not in seen:
+                seen.add(parent)
+                dedup.append(idx)
+                dedup_parents.append(parent)
+        coll_groups = {p: idxs for p, idxs in collisions.items() if len(idxs) > 1}
+        eligible = len(smiles) - len(ineligible)
+        res = {
+            "total_rows": len(smiles),
+            "evaluated_rows": len(smiles),
+            "sampled": False,
+            "valid_rdkit": eligible,
+            "eligible_count": eligible,
+            "pass_rate": round(100.0 * eligible / len(smiles), 1) if smiles else 0.0,
+            "failure_breakdown": {"invalid_smiles": len(ineligible)} if ineligible else {},
+            "unique_parents": len(dedup),
+            "salt_collision_groups": len(coll_groups),
+            "salt_collision_rows": sum(len(v) for v in coll_groups.values()),
+            "salt_collision_examples": [],
+            "target_conflicts": 1 if coll_groups else 0,
+            "generic_scaffolds": min(5, len(dedup)),
+            "murcko_scaffolds": min(5, len(dedup)),
+            "max_scaffold_count": 1 if dedup else 0,
+            "max_scaffold_pct": round(100.0 / len(dedup), 1) if dedup else 0.0,
+            "dominant_scaffold_warning": False,
+            "recommended_cv": min(5, len(dedup)),
+            "cv_feasible": len(dedup) >= 2,
+            "elapsed_ms": 1.0,
+        }
+        if payload.get("include_groups"):
+            res["dedup_indices"] = dedup
+            res["dedup_parents"] = dedup_parents
+            res["ineligible_indices"] = ineligible
+            res["gen_groups"] = [f"G{i}" for i in range(len(dedup))]
+            res["mur_groups"] = [f"M{i}" for i in range(len(dedup))]
+        return res
+
+    def test_train_clean_deduplicate_and_undo(self):
+        self.parse_csv_handler = lambda route: route.fulfill(json={
+            "columns": ["smiles", "logS"],
+            "smiles_col": "smiles",
+            "target_candidates": ["logS"],
+            "target_profiles": {"logS": {"inferred_task": "regression", "non_empty_count": 5, "unique_count": 5, "recommended_scoring": "r2"}},
+            "row_count": 5,
+            "rows": [
+                {"smiles": "BAD_1", "logS": "-1.0"},
+                {"smiles": "CCO.Cl", "logS": "-1.2"},
+                {"smiles": "CCO.Na", "logS": "-1.5"},
+                {"smiles": "CCC", "logS": "-2.0"},
+                {"smiles": "CCCC", "logS": "-2.5"},
+            ],
+        })
+        self.preflight_handler = lambda route, payload: route.fulfill(json=self._mock_preflight_eval(payload))
+
+        self.page.locator("#tab-btn-train").click()
+        with self.page.expect_response(lambda r: r.url.endswith("/api/preflight")):
+            self.page.locator("#train-file-input").set_input_files({
+                "name": "noisy.csv",
+                "mimeType": "text/csv",
+                "buffer": b"smiles,logS\nBAD_1,-1.0\nCCO.Cl,-1.2\nCCO.Na,-1.5\nCCC,-2.0\nCCCC,-2.5\n",
+            })
+
+        clean_bar = self.page.locator("#train-clean-bar")
+        clean_btn = self.page.locator("#btn-clean-train-dataset")
+        expect(clean_bar).to_be_visible()
+        expect(clean_btn).to_be_enabled()
+        expect(self.page.locator("#train-clean-summary")).to_contain_text("1 ineligible")
+        expect(self.page.locator("#train-dataset-status")).to_contain_text("5 valid")
+
+        with self.page.expect_response(lambda r: r.url.endswith("/api/preflight")):
+            clean_btn.click()
+
+        full_calls = [p for p in self.preflight_inputs if p.get("full_audit") and p.get("include_groups")]
+        self.assertTrue(full_calls, "Expected full_audit + include_groups preflight call")
+        expect(self.page.locator("#train-dataset-status")).to_contain_text("3 valid")
+        expect(clean_bar).to_be_hidden()
+        expect(clean_btn).to_be_disabled()
+
+        toast = self.page.locator("#global-toast")
+        expect(toast).to_contain_text("1 invalid")
+        toast.locator(".toast-action-btn").click()
+
+        expect(self.page.locator("#train-dataset-status")).to_contain_text("5 valid")
+        expect(clean_bar).to_be_visible()
+        expect(clean_btn).to_be_enabled()
+
+    def test_encode_remove_ineligible_beyond_36_and_undo(self):
+        self.inspect_handler = lambda route, payload: route.fulfill(json={
+            "total_received": len(payload["smiles"]),
+            "inspected": min(36, len(payload["smiles"])),
+            "items": [
+                {
+                    "name": (payload.get("names") or [])[i] if i < len(payload.get("names") or []) else f"Mol_{i+1}",
+                    "smiles": smi,
+                    "eligible": not smi.startswith("BAD"),
+                    "mw": None if smi.startswith("BAD") else 180.0,
+                    "atoms_with_h": 0 if smi.startswith("BAD") else 21,
+                    "reason": "无效 SMILES" if smi.startswith("BAD") else "通过",
+                    "svg": "",
+                }
+                for i, smi in enumerate(payload["smiles"][:36])
+            ],
+        })
+        self.preflight_handler = lambda route, payload: route.fulfill(json=self._mock_preflight_eval(payload))
+
+        lines = [f"Mol_{i+1},{'BAD_SMI' if i in (1, 38) else f'CCC{i}'}" for i in range(40)]
+        original_text = "\n".join(lines)
+        textarea = self.page.locator("#encode-smiles-input")
+        with self.page.expect_response(lambda r: r.url.endswith("/api/inspect")):
+            textarea.fill(original_text)
+
+        clean_btn = self.page.locator("#btn-clean-encode")
+        expect(clean_btn).to_be_visible()
+
+        with self.page.expect_response(lambda r: r.url.endswith("/api/preflight")):
+            clean_btn.click()
+
+        self.assertTrue(self.preflight_inputs[-1].get("full_audit"))
+        self.assertTrue(self.preflight_inputs[-1].get("include_groups"))
+        cleaned_lines = textarea.input_value().splitlines()
+        self.assertEqual(len(cleaned_lines), 38)
+        self.assertNotIn("Mol_2,BAD_SMI", cleaned_lines)
+        self.assertNotIn("Mol_39,BAD_SMI", cleaned_lines)
+
+        self.page.locator("#global-toast .toast-action-btn").click()
+        expect(textarea).to_have_value(original_text)
+
+    def test_scaffold_clean_recovery_undo_and_zero_eligible_guard(self):
+        self.preflight_handler = lambda route, payload: route.fulfill(json=self._mock_preflight_eval(payload))
+
+        def handle_scaffold(route, payload):
+            if any(s.startswith("BAD") for s in payload["smiles"]):
+                return route.fulfill(status=400, json={"detail": "SMILES parse failed"})
+            return route.fulfill(json={
+                "total_molecules": len(payload["smiles"]),
+                "unique_scaffolds": len(payload["smiles"]),
+                "max_cluster_count": 1,
+                "max_cluster_pct": 50.0,
+                "top_scaffolds": [],
+                "rows": [],
+                "csv_download": "",
+            })
+
+        self.scaffold_handler = handle_scaffold
+
+        self.page.locator("#tab-btn-scaffold").click()
+        textarea = self.page.locator("#scaffold-smiles-input")
+        original = "Good1,CCO\nBad1,BAD_1\nGood2,CCC"
+        textarea.fill(original)
+
+        with self.page.expect_response(lambda r: r.url.endswith("/api/scaffold")):
+            self.page.locator("#btn-run-scaffold").click()
+
+        # Error toast offers one-click recovery
+        recovery_btn = self.page.locator("#global-toast .toast-action-btn")
+        expect(recovery_btn).to_be_visible()
+        with self.page.expect_response(lambda r: r.url.endswith("/api/preflight")):
+            recovery_btn.click()
+
+        expect(textarea).to_have_value("Good1,CCO\nGood2,CCC")
+
+        # Now split succeeds
+        with self.page.expect_response(lambda r: r.url.endswith("/api/scaffold")):
+            self.page.locator("#btn-run-scaffold").click()
+        expect(self.page.locator("#scaffold-results")).to_be_visible()
+
+        # Undo restores original textarea when triggered right after clean
+        textarea.fill(original)
+        with self.page.expect_response(lambda r: r.url.endswith("/api/preflight")):
+            self.page.locator("#btn-clean-scaffold").click()
+        expect(textarea).to_have_value("Good1,CCO\nGood2,CCC")
+        self.page.locator("#global-toast .toast-action-btn").click()
+        expect(textarea).to_have_value(original)
+
+        # Guardrail: zero eligible molecules blocks cleaning
+        all_bad = "Bad1,BAD_1\nBad2,BAD_2"
+        textarea.fill(all_bad)
+        with self.page.expect_response(lambda r: r.url.endswith("/api/preflight")):
+            self.page.locator("#btn-clean-scaffold").click()
+        expect(textarea).to_have_value(all_bad)
+        expect(self.page.locator("#global-toast")).to_contain_text("zero eligible")
 
 
 if __name__ == "__main__":

@@ -327,8 +327,8 @@ def audit_dataset(
     max_seconds:
         Optional wall-clock budget in seconds for the per-row inspection loop.
     include_groups:
-        When ``True``, also return ``dedup_indices``, ``dedup_parents``, ``gen_groups``,
-        and ``mur_groups`` for CLI clean export.
+        When ``True``, also return ``dedup_indices``, ``dedup_parents``, ``ineligible_indices``,
+        ``gen_groups``, and ``mur_groups`` for CLI clean export and UI cleaning.
     inspect_fn / scaffold_fn:
         Optional injectable callbacks for dependency-free unit testing.
     """
@@ -345,6 +345,7 @@ def audit_dataset(
 
     reasons: Counter[str] = Counter()
     eligible_entries: list[tuple[int, str]] = []
+    ineligible_indices: list[int] = []
     parent_groups: dict[str, list[tuple[int, str, str | None]]] = defaultdict(list)
 
     evaluated = 0
@@ -364,6 +365,8 @@ def audit_dataset(
         if ok and std is not None:
             parent_groups[std].append((idx, nm, tgt))
             eligible_entries.append((idx, std))
+        else:
+            ineligible_indices.append(idx)
 
     valid_rdkit = evaluated - reasons["empty_smiles"] - reasons["invalid_smiles"]
     n_eligible = reasons["ok"]
@@ -445,6 +448,7 @@ def audit_dataset(
     if include_groups:
         result["dedup_indices"] = dedup_indices
         result["dedup_parents"] = dedup_parents
+        result["ineligible_indices"] = ineligible_indices
         result["gen_groups"] = gen_groups
         result["mur_groups"] = mur_groups
     return result

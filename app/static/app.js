@@ -81,6 +81,11 @@
     savedPredModel: null,
     saveTimer: null,
     smilesImporters: [],
+    cleanSnapshots: {
+      train: null,
+      encode: null,
+      scaffold: null,
+    },
   };
 
   const STATE_STORAGE_KEY = "zao-workbench-state";
@@ -211,13 +216,31 @@
   };
   window.ZAO_ANNOUNCE = ZAO_ANNOUNCE;
 
-  function showToast(msg, type = "success") {
+  function showToast(msg, type = "success", options = null) {
     const el = $("global-toast");
-    el.textContent = msg;
+    el.innerHTML = "";
+    const msgSpan = document.createElement("span");
+    msgSpan.className = "toast-msg";
+    msgSpan.textContent = msg;
+    el.appendChild(msgSpan);
+    const hasAction = Boolean(options && options.actionLabel && typeof options.onAction === "function");
+    if (hasAction) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "toast-action-btn";
+      btn.textContent = options.actionLabel;
+      btn.addEventListener("click", () => {
+        clearTimeout(el._hideTimer);
+        el.classList.add("hidden");
+        options.onAction();
+      });
+      el.appendChild(btn);
+    }
     el.className = `toast ${type}`;
     el.classList.remove("hidden");
     clearTimeout(el._hideTimer);
-    el._hideTimer = setTimeout(() => el.classList.add("hidden"), 5000);
+    const duration = Number.isFinite(options?.duration) ? options.duration : (hasAction ? 8000 : 5000);
+    el._hideTimer = setTimeout(() => el.classList.add("hidden"), duration);
     if (type === "error") {
       ZAO_ANNOUNCE.alert(msg);
     } else {
@@ -464,6 +487,7 @@
   function parseSmilesLines(text) {
     const smiles = [];
     const names = [];
+    const lineIndices = [];
     const lines = text.split(/\r?\n/);
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i].trim();
@@ -472,6 +496,7 @@
       if (quoted) {
         names.push(quoted[1].replaceAll('""', '"'));
         smiles.push(quoted[2].trim());
+        lineIndices.push(i);
       } else if (line.includes(",")) {
         const idx = line.indexOf(",");
         const left = line.slice(0, idx).trim();
@@ -479,17 +504,35 @@
         if (left && right) {
           names.push(left);
           smiles.push(right);
+          lineIndices.push(i);
         }
       } else if (/\s+/.test(line)) {
         const parts = line.split(/\s+/);
         smiles.push(parts[0]);
         names.push(parts.slice(1).join(" ") || `Mol_${smiles.length}`);
+        lineIndices.push(i);
       } else {
         smiles.push(line);
         names.push(`Mol_${smiles.length}`);
+        lineIndices.push(i);
       }
     }
-    return { smiles, names };
+    return { smiles, names, lineIndices };
+  }
+
+  function filterSmilesTextareaByRemovedIndices(text, removedIndices) {
+    const { lineIndices } = parseSmilesLines(text);
+    const dropLines = new Set();
+    (removedIndices || []).forEach((idx) => {
+      if (idx >= 0 && idx < lineIndices.length) {
+        dropLines.add(lineIndices[idx]);
+      }
+    });
+    if (!dropLines.size) return text;
+    return text
+      .split(/\r?\n/)
+      .filter((_, lineIdx) => !dropLines.has(lineIdx))
+      .join("\n");
   }
 
   function isAbortError(err) {
@@ -1354,6 +1397,49 @@
       return;
     }
     setRecBullets("train-rec-bullets", bullets);
+
+    const cleanBar = $("train-clean-bar");
+    const cleanSummary = $("train-clean-summary");
+    const cleanBtn = $("btn-clean-train-dataset");
+    const needsClean = Boolean(
+      pf &&
+      !state.trainPreflightLoading &&
+      !state.trainPreflightError &&
+      state.trainDataset &&
+      state.trainDataset.smiles.length > 0 &&
+      (pf.pass_rate < 100 || pf.salt_collision_groups > 0)
+    );
+    if (cleanBar && cleanSummary && cleanBtn) {
+      if (needsClean) {
+        const invalidCnt = Math.max(0, (pf.evaluated_rows || 0) - (pf.eligible_count || 0));
+        const dupCnt = Math.max(0, (pf.eligible_count || 0) - (pf.unique_parents || 0));
+        const remainCnt = pf.unique_parents || 0;
+        if (pf.sampled) {
+          cleanSummary.textContent = t("rec.clean_summary_sampled");
+        } else if (invalidCnt > 0 && dupCnt > 0) {
+          cleanSummary.textContent = t("rec.clean_summary_both", {
+            invalid: invalidCnt,
+            dup: dupCnt,
+            remain: remainCnt,
+          });
+        } else if (invalidCnt > 0) {
+          cleanSummary.textContent = t("rec.clean_summary_invalid", {
+            invalid: invalidCnt,
+            remain: remainCnt,
+          });
+        } else {
+          cleanSummary.textContent = t("rec.clean_summary_dup", {
+            dup: dupCnt,
+            remain: remainCnt,
+          });
+        }
+        cleanBtn.disabled = false;
+        cleanBar.classList.remove("hidden");
+      } else {
+        cleanBtn.disabled = true;
+        cleanBar.classList.add("hidden");
+      }
+    }
     card.classList.remove("hidden");
   }
 
@@ -1428,6 +1514,107 @@
     state.dismissedRecs.train = true;
     $("train-rec-card").classList.add("hidden");
   });
+
+  function undoTrainClean() {
+    const snap = state.cleanSnapshots.train;
+    if (!snap) return;
+    state.trainPreflightSeq += 1;
+    state.trainPreflightLoading = false;
+    state.trainPreflightError = null;
+    state.trainDataset = {
+      smiles: snap.dataset.smiles.slice(),
+      y: snap.dataset.y.slice(),
+      names: snap.dataset.names.slice(),
+    };
+    state.lastTrainDatasetInfo = snap.datasetInfo ? { ...snap.datasetInfo } : null;
+    state.trainTargetProfile = snap.targetProfile;
+    state.trainPreflight = snap.preflight;
+    state.cleanSnapshots.train = null;
+    renderTrainDatasetStatus();
+    renderTrainRecommendations();
+    saveWorkbenchState();
+    showToast(t("clean.undo_done"), "info");
+  }
+
+  const btnCleanTrain = $("btn-clean-train-dataset");
+  if (btnCleanTrain) {
+    btnCleanTrain.addEventListener("click", () => {
+      const ds = state.trainDataset;
+      if (!ds || !ds.smiles || !ds.smiles.length) return;
+      return runPendingAction(
+        btnCleanTrain,
+        async () => {
+          try {
+            const res = await apiJson("/api/preflight", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                smiles: ds.smiles,
+                y: ds.y || null,
+                names: ds.names || null,
+                include_groups: true,
+                full_audit: true,
+              }),
+            });
+            const dedup = Array.isArray(res.dedup_indices) ? res.dedup_indices : [];
+            if (dedup.length === 0) {
+              showToast(t("clean.toast_none_eligible"), "info");
+              return;
+            }
+            if (dedup.length >= ds.smiles.length) {
+              state.trainPreflight = res;
+              renderTrainRecommendations();
+              showToast(t("clean.toast_already_clean"), "info");
+              return;
+            }
+            const ineligibleCount = Array.isArray(res.ineligible_indices)
+              ? res.ineligible_indices.length
+              : Math.max(0, ds.smiles.length - (res.eligible_count ?? dedup.length));
+            const dupCount = Math.max(0, ds.smiles.length - dedup.length - ineligibleCount);
+            state.cleanSnapshots.train = {
+              dataset: {
+                smiles: ds.smiles.slice(),
+                y: ds.y.slice(),
+                names: ds.names.slice(),
+              },
+              datasetInfo: state.lastTrainDatasetInfo ? { ...state.lastTrainDatasetInfo } : null,
+              targetProfile: state.trainTargetProfile,
+              preflight: state.trainPreflight,
+            };
+            state.trainDataset = {
+              smiles: dedup.map((i) => ds.smiles[i]),
+              y: dedup.map((i) => ds.y[i]),
+              names: dedup.map((i) => ds.names[i]),
+            };
+            if (state.lastTrainDatasetInfo) {
+              state.lastTrainDatasetInfo = {
+                ...state.lastTrainDatasetInfo,
+                count: state.trainDataset.smiles.length,
+              };
+            }
+            renderTrainDatasetStatus();
+            saveWorkbenchState();
+            runTrainPreflight(state.trainDataset.smiles, state.trainDataset.y, state.trainDataset.names);
+            showToast(
+              t("clean.train_done", {
+                invalid: ineligibleCount,
+                dup: dupCount,
+                remain: state.trainDataset.smiles.length,
+              }),
+              "success",
+              {
+                actionLabel: t("clean.undo"),
+                onAction: undoTrainClean,
+              }
+            );
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        },
+        { busyKey: "pending.cleaning" }
+      );
+    });
+  }
 
   $("btn-apply-cluster-rec").addEventListener("click", () => {
     const rec = state.clusterRec;
@@ -2051,6 +2238,11 @@
       total: res.total_received,
       ok: okCount,
     });
+    const cleanEncodeBtn = $("btn-clean-encode");
+    if (cleanEncodeBtn) {
+      const hasIneligible = res.items.some((x) => !x.eligible) || res.total_received > res.inspected;
+      cleanEncodeBtn.classList.toggle("hidden", !hasIneligible);
+    }
     $("inspect-grid").innerHTML = res.items
       .map((item) => {
         const badgeCls = item.eligible ? "badge-ok" : "badge-err";
@@ -2087,6 +2279,8 @@
       inspectRunner.abort();
       setInspectLoading(false);
       state.lastInspect = null;
+      const cleanEncodeBtn = $("btn-clean-encode");
+      if (cleanEncodeBtn) cleanEncodeBtn.classList.add("hidden");
       $("inspect-summary").textContent = t("encode.inspect_waiting");
       $("inspect-grid").innerHTML = `<div class="empty-state">${escapeHtml(t("encode.inspect_empty"))}</div>`;
       return;
@@ -2117,6 +2311,75 @@
     clearTimeout(state.inspectTimer);
     state.inspectTimer = setTimeout(runInspect, 450);
   });
+
+  function undoEncodeClean() {
+    const snap = state.cleanSnapshots.encode;
+    if (!snap) return;
+    $("encode-smiles-input").value = snap.text;
+    state.cleanSnapshots.encode = null;
+    saveWorkbenchState();
+    runInspect();
+    showToast(t("clean.undo_done"), "info");
+  }
+
+  const btnCleanEncode = $("btn-clean-encode");
+  if (btnCleanEncode) {
+    btnCleanEncode.addEventListener("click", () => {
+      const rawText = $("encode-smiles-input").value;
+      const { smiles, names } = parseSmilesLines(rawText);
+      if (!smiles.length) {
+        showToast(t("encode.toast_no_smiles"), "error");
+        return;
+      }
+      return runPendingAction(
+        btnCleanEncode,
+        async () => {
+          try {
+            const res = await apiJson("/api/preflight", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                smiles,
+                names,
+                include_groups: true,
+                full_audit: true,
+              }),
+            });
+            const ineligible = Array.isArray(res.ineligible_indices) ? res.ineligible_indices : [];
+            if (ineligible.length === 0) {
+              if (smiles.length <= 36) {
+                btnCleanEncode.classList.add("hidden");
+              }
+              showToast(t("clean.toast_already_clean"), "info");
+              return;
+            }
+            if (ineligible.length >= smiles.length) {
+              showToast(t("clean.toast_none_eligible"), "info");
+              return;
+            }
+            state.cleanSnapshots.encode = { text: rawText };
+            $("encode-smiles-input").value = filterSmilesTextareaByRemovedIndices(rawText, ineligible);
+            saveWorkbenchState();
+            runInspect();
+            showToast(
+              t("clean.encode_done", {
+                removed: ineligible.length,
+                remain: smiles.length - ineligible.length,
+              }),
+              "success",
+              {
+                actionLabel: t("clean.undo"),
+                onAction: undoEncodeClean,
+              }
+            );
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        },
+        { busyKey: "pending.cleaning" }
+      );
+    });
+  }
 
   function attachSmilesFileImport({
     fileInputId,
@@ -2684,6 +2947,7 @@
       }
     });
 
+    state.cleanSnapshots.train = null;
     state.trainDataset = { smiles, y, names: smiles.map((_, i) => `Row_${i + 1}`) };
     state.lastTrainDatasetInfo = { mode: "ready", count: smiles.length, skipped, sCol, tCol };
     renderTrainDatasetStatus();
@@ -2720,6 +2984,7 @@
     state.trainCsvFileName = "esol_demo_24.csv";
     state.trainTargetProfile = null;
     state.trainPreflight = null;
+    state.cleanSnapshots.train = null;
     state.trainDataset = {
       smiles: rows.map((r) => r.smiles),
       y: rows.map((r) => r.logS),
@@ -3405,6 +3670,73 @@
   $("btn-scaffold-to-predict").addEventListener("click", () => sendScaffoldTo("predict"));
   $("btn-scaffold-to-encode").addEventListener("click", () => sendScaffoldTo("encode"));
 
+  function undoScaffoldClean() {
+    const snap = state.cleanSnapshots.scaffold;
+    if (!snap) return;
+    $("scaffold-smiles-input").value = snap.text;
+    state.cleanSnapshots.scaffold = null;
+    saveWorkbenchState();
+    showToast(t("clean.undo_done"), "info");
+  }
+
+  function cleanScaffoldInvalidSmiles() {
+    const btnCleanScaffold = $("btn-clean-scaffold");
+    const rawText = $("scaffold-smiles-input").value;
+    const { smiles, names } = parseSmilesLines(rawText);
+    if (!smiles.length) {
+      showToast(t("scaffold.toast_no_smiles"), "error");
+      return;
+    }
+    const doClean = async () => {
+      try {
+        const res = await apiJson("/api/preflight", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            smiles,
+            names,
+            include_groups: true,
+            full_audit: true,
+          }),
+        });
+        const ineligible = Array.isArray(res.ineligible_indices) ? res.ineligible_indices : [];
+        if (ineligible.length === 0) {
+          showToast(t("clean.toast_already_clean"), "info");
+          return;
+        }
+        if (ineligible.length >= smiles.length) {
+          showToast(t("clean.toast_none_eligible"), "info");
+          return;
+        }
+        state.cleanSnapshots.scaffold = { text: rawText };
+        $("scaffold-smiles-input").value = filterSmilesTextareaByRemovedIndices(rawText, ineligible);
+        saveWorkbenchState();
+        showToast(
+          t("clean.scaffold_done", {
+            removed: ineligible.length,
+            remain: smiles.length - ineligible.length,
+          }),
+          "success",
+          {
+            actionLabel: t("clean.undo"),
+            onAction: undoScaffoldClean,
+          }
+        );
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    };
+    if (btnCleanScaffold) {
+      return runPendingAction(btnCleanScaffold, doClean, { busyKey: "pending.cleaning" });
+    }
+    return doClean();
+  }
+
+  const btnCleanScaffoldEl = $("btn-clean-scaffold");
+  if (btnCleanScaffoldEl) {
+    btnCleanScaffoldEl.addEventListener("click", () => cleanScaffoldInvalidSmiles());
+  }
+
   $("btn-run-scaffold").addEventListener("click", () => {
     const rawText = $("scaffold-smiles-input").value;
     const { smiles, names } = parseSmilesLines(rawText);
@@ -3440,7 +3772,14 @@
           showToast(t("scaffold.toast_done", { total: res.total_molecules, unique: res.unique_scaffolds }));
           refreshSystem();
         } catch (err) {
-          showToast(err.message, "error");
+          if (err && err.status === 400) {
+            showToast(err.message, "error", {
+              actionLabel: t("scaffold.clean_btn"),
+              onAction: () => cleanScaffoldInvalidSmiles(),
+            });
+          } else {
+            showToast(err.message, "error");
+          }
         }
       },
       { busyKey: "pending.splitting" }
