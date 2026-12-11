@@ -978,10 +978,92 @@
     });
   }
 
+  const FOCUSABLE_SELECTOR = [
+    "button:not([disabled])",
+    "a[href]",
+    'input:not([disabled]):not([type="hidden"])',
+    "select:not([disabled])",
+    "textarea:not([disabled])",
+    "summary",
+    '[tabindex]:not([tabindex="-1"])',
+  ].join(", ");
+
+  function isElementVisibleForFocus(el) {
+    if (!el || el.disabled || el.hidden) return false;
+    if (el.closest(".hidden, [hidden], [aria-hidden='true']")) return false;
+    const style = window.getComputedStyle(el);
+    if (style.display === "none" || style.visibility === "hidden") return false;
+    return true;
+  }
+
+  function getVisibleFocusables(container) {
+    if (!container || typeof container.querySelectorAll !== "function") return [];
+    return Array.from(container.querySelectorAll(FOCUSABLE_SELECTOR)).filter(isElementVisibleForFocus);
+  }
+
+  function focusProgrammatic(el, opts = {}) {
+    if (!el || typeof el.focus !== "function") return false;
+    if (!el.hasAttribute("tabindex") && el.tabIndex < 0) {
+      el.setAttribute("tabindex", "-1");
+    }
+    try {
+      el.focus(opts);
+    } catch {
+      el.focus();
+    }
+    return document.activeElement === el;
+  }
+
+  function restoreFocusAfterRemoval(container, index, fallbackEl, opts = {}) {
+    const safeIndex = typeof index === "number" && Number.isFinite(index) && index >= 0 ? index : 0;
+    if (container && opts.itemSelector) {
+      const rows = Array.from(container.querySelectorAll(opts.itemSelector)).filter(isElementVisibleForFocus);
+      if (rows.length > 0) {
+        const targetRow = rows[Math.min(safeIndex, rows.length - 1)];
+        if (targetRow.tagName === "DETAILS" && opts.openDetails !== false) {
+          targetRow.open = true;
+        }
+        const selectors = Array.isArray(opts.controlSelectors)
+          ? opts.controlSelectors
+          : opts.controlSelector
+            ? [opts.controlSelector]
+            : [FOCUSABLE_SELECTOR];
+        for (const sel of selectors) {
+          const match = Array.from(targetRow.querySelectorAll(sel)).find(isElementVisibleForFocus);
+          if (match) return focusProgrammatic(match);
+        }
+        return focusProgrammatic(targetRow);
+      }
+      return focusProgrammatic(fallbackEl);
+    }
+    const items = getVisibleFocusables(container);
+    if (items.length > 0) {
+      return focusProgrammatic(items[Math.min(safeIndex, items.length - 1)]);
+    }
+    return focusProgrammatic(fallbackEl);
+  }
+
+  function guardPanelHide(prevPanel, nextPanel) {
+    const activeEl = document.activeElement;
+    return Boolean(prevPanel && activeEl && prevPanel !== nextPanel && prevPanel.contains(activeEl));
+  }
+
+  const ZaoFocus = {
+    focusProgrammatic,
+    restoreFocusAfterRemoval,
+    guardPanelHide,
+    getVisibleFocusables,
+  };
+
   function activateTab(tabBtnId, options = {}) {
     const btn = $(tabBtnId);
     if (!btn) return;
-    const { focusTarget = "none", persist = true } = options;
+    const explicitFocusTarget = options.focusTarget;
+    const { persist = true } = options;
+    const prevPanel = document.querySelector(".tab-panel.active");
+    const panelId = btn.getAttribute("aria-controls");
+    const panel = $(panelId);
+    const focusWasInPrevPanel = guardPanelHide(prevPanel, panel);
     document.querySelectorAll(".nav-item").forEach((b) => {
       b.classList.remove("active");
       b.setAttribute("aria-selected", "false");
@@ -991,8 +1073,6 @@
     btn.classList.add("active");
     btn.setAttribute("aria-selected", "true");
     btn.setAttribute("tabindex", "0");
-    const panelId = btn.getAttribute("aria-controls");
-    const panel = $(panelId);
     if (panel) {
       panel.classList.add("active");
     }
@@ -1023,16 +1103,19 @@
     if (persist !== false) {
       saveWorkbenchState();
     }
-    if (focusTarget === "tab") {
+    if (explicitFocusTarget === "tab") {
       btn.focus();
-    } else if (focusTarget === "panel" && panel) {
-      panel.focus();
+    } else if (explicitFocusTarget === "panel" && panel) {
+      focusProgrammatic(panel);
+    } else if (explicitFocusTarget === undefined && focusWasInPrevPanel && panel) {
+      focusProgrammatic(panel);
     }
 
     window.dispatchEvent(new CustomEvent("zao-tab-change", { detail: { panelId, tabBtnId } }));
   }
 
   window.ZaoNav = { activateTab };
+  window.ZaoFocus = ZaoFocus;
 
   const navList = document.querySelector(".nav-list");
   document.querySelectorAll(".nav-item").forEach((btn) => {
@@ -1393,9 +1476,21 @@
     );
   });
 
+  function dismissRecommendationCard(key, cardId, panelId) {
+    state.dismissedRecs[key] = true;
+    const card = $(cardId);
+    const panel = $(panelId);
+    if (!card) return;
+    const focusablesBefore = panel ? ZaoFocus.getVisibleFocusables(panel) : [];
+    const cardIdx = focusablesBefore.findIndex((el) => card.contains(el));
+    card.classList.add("hidden");
+    if (panel) {
+      ZaoFocus.restoreFocusAfterRemoval(panel, cardIdx >= 0 ? cardIdx : 0, panel);
+    }
+  }
+
   $("btn-dismiss-encode-rec").addEventListener("click", () => {
-    state.dismissedRecs.encode = true;
-    $("encode-rec-card").classList.add("hidden");
+    dismissRecommendationCard("encode", "encode-rec-card", "panel-encode");
   });
 
   $("btn-apply-train-rec").addEventListener("click", () => {
@@ -1425,8 +1520,7 @@
   });
 
   $("btn-dismiss-train-rec").addEventListener("click", () => {
-    state.dismissedRecs.train = true;
-    $("train-rec-card").classList.add("hidden");
+    dismissRecommendationCard("train", "train-rec-card", "panel-train");
   });
 
   $("btn-apply-cluster-rec").addEventListener("click", () => {
@@ -1444,8 +1538,7 @@
   });
 
   $("btn-dismiss-cluster-rec").addEventListener("click", () => {
-    state.dismissedRecs.cluster = true;
-    $("cluster-rec-card").classList.add("hidden");
+    dismissRecommendationCard("cluster", "cluster-rec-card", "panel-cluster");
   });
 
   async function refreshTelemetry() {
@@ -1687,12 +1780,13 @@
           systemRunner.abort();
           document.removeEventListener("visibilitychange", handleVisibilityChange);
           document.body.innerHTML = `
-            <div style="display:flex;align-items:center;justify-content:center;height:100vh;background:var(--bg-canvas,#f6f8fa);font-family:var(--font-sans,'Segoe UI',sans-serif);">
+            <main style="display:flex;align-items:center;justify-content:center;height:100vh;background:var(--bg-canvas,#f6f8fa);font-family:var(--font-sans,'Segoe UI',sans-serif);">
               <div style="background:var(--bg-surface,#fff);border:1px solid var(--border-default,#dde3ea);border-radius:12px;padding:28px 36px;text-align:center;max-width:420px;">
-                <h2 style="margin:0 0 8px;color:var(--text-primary,#111827);">${escapeHtml(t("shutdown.title"))}</h2>
+                <h2 id="shutdown-heading" tabindex="-1" style="margin:0 0 8px;color:var(--text-primary,#111827);">${escapeHtml(t("shutdown.title"))}</h2>
                 <p style="margin:0;color:var(--text-secondary,#556275);">${escapeHtml(t("shutdown.desc"))}</p>
               </div>
-            </div>`;
+            </main>`;
+          ZaoFocus.focusProgrammatic($("shutdown-heading"));
         } catch (err) {
           showToast(err.message, "error");
         }
@@ -5438,7 +5532,7 @@
 
   async function inspectQueueJobLog(jobId, kind) {
     const tabBtnId = jobKindToTabBtnId(kind);
-    activateTab(tabBtnId);
+    activateTab(tabBtnId, { focusTarget: "panel" });
     const slot = normalizeJobSlot(kind);
     if (!activePollers[slot] || activePollers[slot].jobId !== jobId) {
       try {
@@ -5594,7 +5688,7 @@
                 : ""
             }
           </div>
-          <pre id="queue-running-log-box" class="qn-log-box${logOpen ? "" : " hidden"}">${escapeHtml(logText || t("common.log_empty"))}</pre>
+          <pre id="queue-running-log-box" class="qn-log-box${logOpen ? "" : " hidden"}" tabindex="0">${escapeHtml(logText || t("common.log_empty"))}</pre>
         `;
 
         const toggleBtn = $("btn-queue-toggle-log");
@@ -5840,7 +5934,7 @@
       if (molecules.length) {
         await handoffToPanel("encode", { molecules, prefix: replay.save_prefix, silent: true });
       } else {
-        activateTab("tab-btn-encode");
+        activateTab("tab-btn-encode", { focusTarget: "panel" });
       }
       if (error) {
         showToast(t("history.toast_csv_fallback_err", { file: replay.source_csv, msg: error }), "error");
@@ -5938,7 +6032,7 @@
       if (molecules.length) {
         await handoffToPanel("scaffold", { molecules, targetCol: replay.target_col, targets: replay.targets, silent: true });
       } else {
-        activateTab("tab-btn-scaffold");
+        activateTab("tab-btn-scaffold", { focusTarget: "panel" });
       }
       if (error) {
         showToast(t("history.toast_csv_fallback_err", { file: replay.source_csv, msg: error }), "error");
@@ -5983,7 +6077,7 @@
     }
 
     if (kind === "egmof_generate") {
-      activateTab("tab-btn-egmof");
+      activateTab("tab-btn-egmof", { focusTarget: "panel" });
       if (replay.target !== undefined) $("egmof-target").value = String(replay.target);
       if (replay.num_samples !== undefined) $("egmof-num-samples").value = String(replay.num_samples);
       if (replay.sampler) $("egmof-sampler").value = String(replay.sampler);
@@ -6001,7 +6095,7 @@
     }
 
     if (kind === "egmof_cif") {
-      activateTab("tab-btn-egmof");
+      activateTab("tab-btn-egmof", { focusTarget: "panel" });
       if (replay.opt_engine) $("egmof-cif-opt").value = String(replay.opt_engine);
       if (replay.timeout_sec !== undefined) $("egmof-timeout").value = String(replay.timeout_sec);
       if (Array.isArray(replay.mof_names) && replay.mof_names.length) {
@@ -6079,12 +6173,27 @@
     $("history-list").querySelectorAll("[data-del]").forEach((b) =>
       b.addEventListener("click", (e) => {
         e.preventDefault();
+        const listEl = $("history-list");
+        const rowsBefore = listEl ? Array.from(listEl.querySelectorAll(".history-item")) : [];
+        const rowEl = b.closest(".history-item");
+        const deletedIndex = rowEl ? rowsBefore.indexOf(rowEl) : 0;
         return runPendingAction(
           b,
           async () => {
             try {
               await apiJson(`/api/history/${encodeURIComponent(b.dataset.del)}`, { method: "DELETE" });
-              await loadHistory();
+              const rendered = await loadHistory();
+              if (rendered && $("panel-history")?.classList.contains("active")) {
+                ZaoFocus.restoreFocusAfterRemoval(
+                  $("history-list"),
+                  deletedIndex >= 0 ? deletedIndex : 0,
+                  $("panel-history"),
+                  {
+                    itemSelector: ".history-item",
+                    controlSelectors: ["[data-del]", "[data-replay-load]", "summary"],
+                  }
+                );
+              }
             } catch (err) {
               if (!isAbortError(err)) showToast(err.message, "error");
             }
@@ -6116,16 +6225,17 @@
         apiJson(`/api/history?${params}`, { signal })
       );
     } catch (err) {
-      if (isAbortError(err)) return;
+      if (isAbortError(err)) return false;
       $("history-list").innerHTML = `<div class="empty-state">${escapeHtml(err.message)}</div>`;
-      return;
+      return false;
     } finally {
       if (!historyRunner.isPending()) {
         setHistoryLoading(false);
       }
     }
-    if (outcome.stale) return;
+    if (outcome.stale) return false;
     renderHistoryData(outcome.result);
+    return true;
   }
 
   $("history-status").addEventListener("change", loadHistory);
@@ -6358,8 +6468,8 @@
       }
     }
 
-    // ? toggles the shortcut help popover
-    if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key === "?") {
+    // Alt+/ toggles the shortcut help popover
+    if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === "/" || e.key === "?" || e.code === "Slash")) {
       const pop = $("shortcut-popover");
       if (pop) {
         e.preventDefault();

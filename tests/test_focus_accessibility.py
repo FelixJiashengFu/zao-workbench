@@ -136,6 +136,53 @@ class FocusTokenAndRuleTests(unittest.TestCase):
             self.assertIn("@media (forced-colors: active)", css, f"{name}: missing forced-colors media query")
             self.assertIn("outline: 2px solid Highlight;", css, f"{name}: missing Highlight outline")
 
+    def test_scrollable_regions_have_focus_visible_rules(self) -> None:
+        for name, css in (("styles.css", self.styles), ("glass.css", self.glass)):
+            for sel in (".table-wrap:focus-visible", ".log-box:focus-visible", ".qn-log-box:focus-visible"):
+                self.assertIn(sel, css, f"{name}: missing {sel}")
+
+
+class ScrollFocusAndShortcutTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.html = INDEX_HTML.read_text(encoding="utf-8")
+        self.app_js = (STATIC / "app.js").read_text(encoding="utf-8")
+        self.theory_js = (STATIC / "theory.js").read_text(encoding="utf-8")
+        self.i18n_js = (STATIC / "i18n.js").read_text(encoding="utf-8")
+
+    def test_all_table_wraps_and_log_boxes_have_tabindex_zero(self) -> None:
+        table_wraps = re.findall(r'<div\b[^>]*class="[^"]*\btable-wrap\b[^"]*"[^>]*>', self.html)
+        self.assertEqual(len(table_wraps), 7)
+        for tag in table_wraps:
+            self.assertIn('tabindex="0"', tag, f".table-wrap missing tabindex=0: {tag}")
+
+        log_boxes = re.findall(r'<pre\b[^>]*class="[^"]*\blog-box\b[^"]*"[^>]*>', self.html)
+        self.assertEqual(len(log_boxes), 7)
+        for tag in log_boxes:
+            self.assertIn('tabindex="0"', tag, f".log-box missing tabindex=0: {tag}")
+
+        self.assertRegex(
+            self.app_js,
+            r'<pre id="queue-running-log-box"[^>]*tabindex="0"',
+            "dynamic #queue-running-log-box must include tabindex='0'",
+        )
+
+    def test_zao_focus_helpers_and_wiring_exist(self) -> None:
+        self.assertIn("window.ZaoFocus = ZaoFocus;", self.app_js)
+        for fn in ("focusProgrammatic", "restoreFocusAfterRemoval", "guardPanelHide"):
+            self.assertIn(f"function {fn}(", self.app_js)
+        self.assertIn('id="shutdown-heading" tabindex="-1"', self.app_js)
+        self.assertIn('ZaoFocus.focusProgrammatic($("shutdown-heading"))', self.app_js)
+        self.assertIn('<article class="theory-section" id="th-${sec.id}" tabindex="-1">', self.theory_js)
+        self.assertIn("window.ZaoFocus.focusProgrammatic(el, { preventScroll: true })", self.theory_js)
+
+    def test_shortcut_uses_alt_slash_instead_of_bare_question_mark(self) -> None:
+        self.assertNotIn('!e.altKey && e.key === "?"', self.app_js)
+        self.assertIn('e.altKey && !e.ctrlKey && !e.metaKey && (e.key === "/" || e.key === "?" || e.code === "Slash")', self.app_js)
+        self.assertIn("<kbd>Alt</kbd>+<kbd>/</kbd>", self.html)
+        self.assertIn('title="键盘快捷键 (Alt+/)"', self.html)
+        self.assertIn('"shortcuts.btn_title": "键盘快捷键 (Alt+/)"', self.i18n_js)
+        self.assertIn('"shortcuts.btn_title": "Keyboard shortcuts (Alt+/)"', self.i18n_js)
+
 
 if __name__ == "__main__":
     unittest.main()

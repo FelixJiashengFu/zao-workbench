@@ -1066,7 +1066,7 @@
   // 渲染与交互
   // ---------------------------------------------------------------------------
   function sectionHtml(sec) {
-    return `<article class="theory-section" id="th-${sec.id}">
+    return `<article class="theory-section" id="th-${sec.id}" tabindex="-1">
       <header class="theory-section-head">
         <span class="theory-no">${sec.no}</span>
         <div><h3>${sec.title}</h3><span class="theory-tag">${sec.tag}</span></div>
@@ -1152,7 +1152,16 @@
 
   function gotoTheoryTarget(id) {
     const el = document.getElementById(id);
-    if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (!el) return;
+    el.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (window.ZaoFocus && typeof window.ZaoFocus.focusProgrammatic === "function") {
+      window.ZaoFocus.focusProgrammatic(el, { preventScroll: true });
+    } else if (typeof el.focus === "function") {
+      if (typeof el.hasAttribute === "function" && !el.hasAttribute("tabindex") && el.tabIndex < 0) {
+        el.setAttribute("tabindex", "-1");
+      }
+      el.focus({ preventScroll: true });
+    }
   }
 
   function ensureTheoryRendered(opts = {}) {
