@@ -18,13 +18,51 @@ import re
 import tempfile
 import threading
 import time
-from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
 _RECORD_CACHE_LOCK = threading.Lock()
-_RECORD_CACHE: dict[Path, tuple[tuple[int, int, int, int], dict[str, Any] | None]] = {}
+_RECORD_CACHE: dict[str, tuple[tuple[int, int, int, int], dict[str, Any] | None]] = {}
 _RECORD_CACHE_MAX_ENTRIES = 1024
+_JSON_SCALAR_TYPES = frozenset((str, int, float, bool, type(None)))
+
+
+def _clone_json_value(value: Any) -> Any:
+    """Clone decoded JSON containers while reusing immutable scalars."""
+    value_type = type(value)
+    if value_type is dict:
+        return {
+            k: v if type(v) in _JSON_SCALAR_TYPES else _clone_json_value(v)
+            for k, v in value.items()
+        }
+    if value_type is list:
+        return [
+            item if type(item) in _JSON_SCALAR_TYPES else _clone_json_value(item)
+            for item in value
+        ]
+    if isinstance(value, dict):
+        return {k: _clone_json_value(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_clone_json_value(item) for item in value]
+    return value
+
+
+def _resolved_dir_prefix(hist: Path) -> str:
+    resolved = str(hist.resolve())
+    return resolved if resolved.endswith(os.sep) else f"{resolved}{os.sep}"
+
+
+def _cache_key(
+    path: Path | str,
+    resolved_prefix: str | None = None,
+    name: str | None = None,
+) -> str:
+    if resolved_prefix is not None:
+        if name is None:
+            name = path.name if isinstance(path, Path) else os.path.basename(path)
+        return os.path.normcase(resolved_prefix + name)
+    path_obj = path if isinstance(path, Path) else Path(path)
+    return os.path.normcase(str(path_obj.resolve()))
 
 
 def clear_record_cache() -> None:
@@ -33,8 +71,14 @@ def clear_record_cache() -> None:
         _RECORD_CACHE.clear()
 
 
-def _evict_record_cache(path: Path) -> None:
-    key = path.resolve()
+def _evict_record_cache(
+    path: Path | str,
+    *,
+    resolved_prefix: str | None = None,
+    name: str | None = None,
+    cache_key: str | None = None,
+) -> None:
+    key = cache_key if cache_key is not None else _cache_key(path, resolved_prefix, name)
     with _RECORD_CACHE_LOCK:
         _RECORD_CACHE.pop(key, None)
 
@@ -148,31 +192,51 @@ def save_record(jobs_dir: Path, record: dict[str, Any]) -> Path:
         tmp.replace(path)
     finally:
         tmp.unlink(missing_ok=True)
-    _evict_record_cache(path)
+    _evict_record_cache(path, resolved_prefix=_resolved_dir_prefix(hist), name=path.name)
     prune_records(jobs_dir)
     return path
 
 
+def _is_history_json_name(name: str) -> bool:
+    return os.path.normcase(name).endswith(".json") and not name.startswith("._")
+
+
 def _history_files(hist: Path) -> list[Path]:
     """Return history JSON files, skipping macOS ExFAT AppleDouble (``._*``) files."""
-    return [p for p in hist.glob("*.json") if not p.name.startswith("._")]
+    files: list[Path] = []
+    with os.scandir(hist) as it:
+        for entry in it:
+            if _is_history_json_name(entry.name):
+                files.append(Path(entry.path))
+    return files
 
 
-def _read_record_cached(path: Path, st: os.stat_result | None = None) -> dict[str, Any] | None:
-    key = path.resolve()
+def _read_record_cached(
+    path: Path | str,
+    st: os.stat_result | None = None,
+    *,
+    resolved_prefix: str | None = None,
+    name: str | None = None,
+    copy: bool = True,
+) -> dict[str, Any] | None:
+    key = _cache_key(path, resolved_prefix, name)
     if st is None:
         try:
-            st = path.stat()
+            st = path.stat() if isinstance(path, Path) else os.stat(path)
         except OSError:
-            _evict_record_cache(path)
+            _evict_record_cache(path, cache_key=key)
             return None
     sig = (st.st_mtime_ns, st.st_ctime_ns, st.st_size, st.st_ino)
     with _RECORD_CACHE_LOCK:
         cached = _RECORD_CACHE.get(key)
     if cached is not None and cached[0] == sig:
-        return deepcopy(cached[1])
+        data = cached[1]
+        if data is None:
+            return None
+        return _clone_json_value(data) if copy else data
     try:
-        parsed = json.loads(path.read_text(encoding="utf-8"), parse_constant=lambda _: None)
+        path_obj = path if isinstance(path, Path) else Path(path)
+        parsed = json.loads(path_obj.read_text(encoding="utf-8"), parse_constant=lambda _: None)
         data = parsed if isinstance(parsed, dict) else None
     except (json.JSONDecodeError, UnicodeDecodeError, OSError):
         data = None
@@ -180,26 +244,65 @@ def _read_record_cached(path: Path, st: os.stat_result | None = None) -> dict[st
         if len(_RECORD_CACHE) >= _RECORD_CACHE_MAX_ENTRIES:
             _RECORD_CACHE.clear()
         _RECORD_CACHE[key] = (sig, data)
-    return deepcopy(data)
+    if data is None:
+        return None
+    return _clone_json_value(data) if copy else data
 
 
-def _sorted_history_entries(hist: Path) -> list[tuple[Path, os.stat_result]]:
-    entries: list[tuple[Path, os.stat_result]] = []
-    for path in _history_files(hist):
-        try:
-            entries.append((path, path.stat()))
-        except OSError:
-            _evict_record_cache(path)
-    entries.sort(key=lambda item: (item[1].st_mtime_ns, item[0].name), reverse=True)
+def _sorted_history_entries(
+    hist: Path,
+    resolved_prefix: str | None = None,
+) -> list[tuple[str, str, os.stat_result]]:
+    entries: list[tuple[str, str, os.stat_result]] = []
+    with os.scandir(hist) as it:
+        for entry in it:
+            name = entry.name
+            if not _is_history_json_name(name):
+                continue
+            try:
+                # The cache signature needs the file ID, which DirEntry.stat omits on Windows.
+                st = os.stat(entry.path)
+            except OSError:
+                _evict_record_cache(entry.path, resolved_prefix=resolved_prefix, name=name)
+                continue
+            entries.append((name, entry.path, st))
+    entries.sort(key=lambda item: (item[2].st_mtime_ns, item[0]), reverse=True)
     return entries
 
 
+def _iter_valid_records(
+    hist: Path,
+    resolved_prefix: str,
+    max_valid: int,
+) -> list[dict[str, Any]]:
+    """Read up to ``max_valid`` newest valid records without cloning."""
+    if max_valid <= 0:
+        return []
+    records: list[dict[str, Any]] = []
+    for name, entry_path, st in _sorted_history_entries(hist, resolved_prefix):
+        data = _read_record_cached(
+            entry_path,
+            st,
+            resolved_prefix=resolved_prefix,
+            name=name,
+            copy=False,
+        )
+        if data is None:
+            continue
+        records.append(data)
+        if len(records) >= max_valid:
+            break
+    return records
+
+
 def load_record(jobs_dir: Path, job_id: str) -> dict[str, Any] | None:
-    path = _record_path(history_dir(jobs_dir), job_id)
+    hist = history_dir(jobs_dir)
+    resolved_prefix = _resolved_dir_prefix(hist)
+    path = _record_path(hist, job_id)
     if not path.is_file():
-        _evict_record_cache(path)
+        _evict_record_cache(path, resolved_prefix=resolved_prefix, name=path.name)
         return None
-    return _read_record_cached(path)
+    return _read_record_cached(path, resolved_prefix=resolved_prefix, name=path.name)
 
 
 def list_records(
@@ -213,39 +316,49 @@ def list_records(
     cap = max(int(limit), 0)
     if cap == 0:
         return []
+    resolved_prefix = _resolved_dir_prefix(hist)
     out: list[dict[str, Any]] = []
-    for path, st in _sorted_history_entries(hist):
-        data = _read_record_cached(path, st)
+    for name, entry_path, st in _sorted_history_entries(hist, resolved_prefix):
+        data = _read_record_cached(
+            entry_path,
+            st,
+            resolved_prefix=resolved_prefix,
+            name=name,
+            copy=False,
+        )
         if data is None:
             continue
         if kind and data.get("kind") != kind:
             continue
         if status and data.get("status") != status:
             continue
-        out.append(data)
+        out.append(_clone_json_value(data))
         if len(out) >= cap:
             break
     return out
 
 
 def delete_record(jobs_dir: Path, job_id: str) -> bool:
-    path = _record_path(history_dir(jobs_dir), job_id)
+    hist = history_dir(jobs_dir)
+    resolved_prefix = _resolved_dir_prefix(hist)
+    path = _record_path(hist, job_id)
     try:
         path.unlink()
     except (FileNotFoundError, IsADirectoryError):
-        _evict_record_cache(path)
+        _evict_record_cache(path, resolved_prefix=resolved_prefix, name=path.name)
         return False
-    _evict_record_cache(path)
+    _evict_record_cache(path, resolved_prefix=resolved_prefix, name=path.name)
     return True
 
 
 def clear_records(jobs_dir: Path) -> int:
     hist = history_dir(jobs_dir)
+    resolved_prefix = _resolved_dir_prefix(hist)
     removed = 0
     for path in _history_files(hist):
         try:
             path.unlink()
-            _evict_record_cache(path)
+            _evict_record_cache(path, resolved_prefix=resolved_prefix, name=path.name)
             removed += 1
         except OSError:
             continue
@@ -255,12 +368,31 @@ def clear_records(jobs_dir: Path) -> int:
 def prune_records(jobs_dir: Path, keep: int = DEFAULT_KEEP) -> int:
     """Drop the oldest records beyond ``keep``. Returns how many were removed."""
     hist = history_dir(jobs_dir)
-    entries = _sorted_history_entries(hist)
-    removed = 0
-    for path, _st in entries[max(int(keep), 0):]:
+    keep_count = max(int(keep), 0)
+    json_entries: list[os.DirEntry[str]] = []
+    with os.scandir(hist) as it:
+        for entry in it:
+            if _is_history_json_name(entry.name):
+                json_entries.append(entry)
+    if len(json_entries) <= keep_count:
+        return 0
+
+    resolved_prefix = _resolved_dir_prefix(hist)
+    entries: list[tuple[str, str, os.stat_result]] = []
+    for entry in json_entries:
+        name = entry.name
         try:
-            path.unlink()
-            _evict_record_cache(path)
+            st = entry.stat()
+        except OSError:
+            _evict_record_cache(entry.path, resolved_prefix=resolved_prefix, name=name)
+            continue
+        entries.append((name, entry.path, st))
+    entries.sort(key=lambda item: (item[2].st_mtime_ns, item[0]), reverse=True)
+    removed = 0
+    for name, entry_path, _st in entries[keep_count:]:
+        try:
+            os.unlink(entry_path)
+            _evict_record_cache(entry_path, resolved_prefix=resolved_prefix, name=name)
             removed += 1
         except OSError:
             continue
@@ -295,7 +427,9 @@ _compute_stats = compute_stats
 
 def stats(jobs_dir: Path) -> dict[str, Any]:
     """Counts by kind and status across the whole history."""
-    return compute_stats(list_records(jobs_dir, limit=DEFAULT_KEEP))
+    hist = history_dir(jobs_dir)
+    resolved_prefix = _resolved_dir_prefix(hist)
+    return compute_stats(_iter_valid_records(hist, resolved_prefix, DEFAULT_KEEP))
 
 
 def list_records_with_stats(
@@ -305,13 +439,20 @@ def list_records_with_stats(
     status: str | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Scan history once to return both filtered records and overall stats."""
+    hist = history_dir(jobs_dir)
+    resolved_prefix = _resolved_dir_prefix(hist)
     cap = max(int(limit), 0)
-    all_records = list_records(jobs_dir, limit=max(DEFAULT_KEEP, cap))
+    all_records = _iter_valid_records(hist, resolved_prefix, max(DEFAULT_KEEP, cap))
     summary = compute_stats(all_records[:DEFAULT_KEEP])
-    filtered = [
-        rec
-        for rec in all_records
-        if (not kind or rec.get("kind") == kind)
-        and (not status or rec.get("status") == status)
-    ][:cap]
+    if cap == 0:
+        return [], summary
+    filtered: list[dict[str, Any]] = []
+    for rec in all_records:
+        if kind and rec.get("kind") != kind:
+            continue
+        if status and rec.get("status") != status:
+            continue
+        filtered.append(_clone_json_value(rec))
+        if len(filtered) >= cap:
+            break
     return filtered, summary
