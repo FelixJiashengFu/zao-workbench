@@ -1508,7 +1508,11 @@ math {
   min-width: 18px;
   font-family: var(--font-mono);
   font-size: 11px;
-  opacity: 0.75;
+  color: var(--text-counter, var(--text-muted));
+}
+
+.toc-item.active .toc-no {
+  color: inherit;
 }
 
 .theory-body {
@@ -1547,7 +1551,7 @@ math {
   height: 36px;
   border-radius: 10px;
   background: var(--accent-grad);
-  color: #ffffff;
+  color: var(--text-on-accent, #ffffff);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1558,7 +1562,7 @@ math {
 }
 
 [data-theme="dark"] .theory-no {
-  color: #04302c;
+  color: var(--text-on-accent, #ffffff);
 }
 
 .theory-tag {
