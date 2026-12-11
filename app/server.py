@@ -26,7 +26,7 @@ from typing import Any, Literal
 import numpy as np
 import torch
 import zao as zao_pkg
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -67,7 +67,13 @@ from .egmof_bridge import (
 )
 from .hf_cache import check_weights, resolve_hf_hub_dir
 from .jobqueue import FifoJobLock, QueueFullError
-from .local_guard import ALLOW_REMOTE_EGMOF_CONFIG_ENV, LocalOnlyGuard, is_egmof_http_config_allowed
+from .local_guard import (
+    ALLOW_REMOTE_EGMOF_CONFIG_ENV,
+    ALLOW_REMOTE_HOST_CONTROL_ENV,
+    LocalOnlyGuard,
+    is_egmof_http_config_allowed,
+    is_host_control_allowed,
+)
 from .model_io import load_verified_model, save_signed_model, signature_path_for
 
 WORKSPACE_DIR = Path(__file__).resolve().parent.parent
@@ -3027,8 +3033,22 @@ def download_file(folder: str, filename: str):
     return FileResponse(path=str(target), filename=target.name)
 
 
+def _require_host_control(request: Request | None) -> None:
+    host_header = request.headers.get("host", "") if request is not None else None
+    client_host = request.client.host if request is not None and request.client else None
+    if not is_host_control_allowed(host_header, client_host=client_host):
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                "当前访问条件不允许控制本机文件夹或关闭服务。"
+                f"如确需启用，请设置环境变量 {ALLOW_REMOTE_HOST_CONTROL_ENV}=1。"
+            ),
+        )
+
+
 @app.post("/api/open-folder")
-def open_folder(req: OpenFolderRequest):
+def open_folder(req: OpenFolderRequest, request: Request = None):
+    _require_host_control(request)
     target = OUTPUTS_DIR if req.folder == "outputs" else MODELS_DIR if req.folder == "models" else WORKSPACE_DIR
     if not target.is_dir():
         raise HTTPException(status_code=404, detail="目录不存在")
@@ -3051,7 +3071,8 @@ def unload_gpu():
 
 
 @app.post("/api/shutdown")
-def shutdown_server():
+def shutdown_server(request: Request = None):
+    _require_host_control(request)
     unload_windows_model()
 
     def _delayed_exit():
