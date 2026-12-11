@@ -9,7 +9,7 @@
 
 A local browser and desktop-window interface for SyntheticGestalt ZAO, a model that represents small molecules using multiple conformers. The workbench brings structure checks, molecular encoding, embedding library analysis, property modeling, scaffold splitting, and run history into one place. It runs a local FastAPI service and ships its UI and theory assets with the repository.
 
-As of **2026-12-10**, the latest public workbench release is **v0.7.0** and the upstream `zao` package on PyPI is at **0.1.0**. The top bar shows the workbench version. System details show the upstream package version. The screenshots show this release running on Linux CPU. [GitHub Release](https://github.com/FelixJiashengFu/zao-workbench/releases/tag/v0.7.0) · [Changelog](CHANGELOG.md) · [PyPI](https://pypi.org/project/zao/)
+**v0.8.0 · 2026-12-11** lets you filter predictions, select molecules and send them to another panel. Scaffold splits retain a target column so you can train on selected rows or restore them from history. The top bar shows the workbench version. System details show the installed upstream `zao` package version. [Release notes](https://github.com/FelixJiashengFu/zao-workbench/releases/tag/v0.8.0) · [Changelog](CHANGELOG.md) · [Upstream Python package](https://pypi.org/project/zao/)
 
 [Quick start](#quick-start) · [Screenshots from a live run](#screenshots-from-a-live-run) · [Features and data flow](#features-and-data-flow) · [Installation and platforms](#installation-and-platforms) · [Troubleshooting and checks](#troubleshooting-and-checks) · [Documentation](#documentation)
 
@@ -32,7 +32,7 @@ For a first encoding run, start with a few molecules that passed structure check
 
 ## Screenshots from a live run
 
-These screenshots come from a live run on **Debian GNU/Linux 13, Chromium 156, and CPU**. The browser used a local FastAPI server with Python 3.12.14, PyTorch 2.15.0+cpu, RDKit 2026.9.3, and `zao` 0.1.0. Structure checks, scaffold splitting, and classical-descriptor training ran with the installed dependencies. The environment had no authorized Hugging Face token, and the weight download returned HTTP 401. The illustrated workflows ran without pretrained weights.
+These screenshots show **v0.7.0** running on **Debian GNU/Linux 13, Chromium 156, and CPU**. The browser used a local FastAPI server with Python 3.12.14, PyTorch 2.15.0+cpu, RDKit 2026.9.3, and `zao` 0.1.0. Structure checks, scaffold splitting, and classical-descriptor training ran with the installed dependencies. The environment had no authorized Hugging Face token, and the weight download returned HTTP 401. The illustrated workflows ran without pretrained weights.
 
 ### Structure checks
 

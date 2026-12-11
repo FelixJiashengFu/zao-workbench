@@ -9,7 +9,7 @@
 
 用本机浏览器或独立应用窗口操作 SyntheticGestalt ZAO 小分子多构象模型。工作台将结构校验、分子编码、表征库分析、性质建模、骨架划分和任务记录集中在一个界面。FastAPI 服务在本机运行，界面与原理页资源随仓库提供。
 
-截至 **2026-12-10**，工作台最新公开发行版是 **v0.7.0**，上游 Python 包 `zao` 的 PyPI 版本为 **0.1.0**。顶栏显示工作台版本，环境详情显示上游包版本。下文截图来自该版本的 Linux CPU 实测。 [GitHub Release](https://github.com/FelixJiashengFu/zao-workbench/releases/tag/v0.7.0) · [更新日志](CHANGELOG.md) · [PyPI](https://pypi.org/project/zao/)
+**v0.8.0 · 2026-12-11** 支持筛选预测结果、勾选分子并将它们送入下游面板。骨架划分可保留目标列，将选中的样本送入训练，也可从历史记录恢复。顶栏显示工作台版本，环境详情显示已安装的上游 `zao` 包版本。[发行说明](https://github.com/FelixJiashengFu/zao-workbench/releases/tag/v0.8.0) · [更新日志](CHANGELOG.md) · [上游 Python 包](https://pypi.org/project/zao/)
 
 [快速开始](#快速开始) · [实测截图](#实测截图) · [功能与数据流](#功能与数据流) · [安装与平台](#安装与平台) · [排查与自检](#排查与自检) · [文档索引](#文档索引)
 
@@ -32,7 +32,7 @@
 
 ## 实测截图
 
-这些截图来自本次 **Debian GNU/Linux 13、Chromium 156、CPU** 实测。浏览器连接本机 FastAPI 服务，使用 Python 3.12.14、PyTorch 2.15.0+cpu、RDKit 2026.9.3 和 `zao` 0.1.0。结构校验、骨架划分和经典描述符建模均通过真实依赖运行。本次环境没有获授权的 Hugging Face token，权重下载请求返回 HTTP 401，因此截图中的工作流均在无预训练权重的条件下完成。
+这些截图来自 **v0.7.0** 在 **Debian GNU/Linux 13、Chromium 156、CPU** 上的实测。浏览器连接本机 FastAPI 服务，使用 Python 3.12.14、PyTorch 2.15.0+cpu、RDKit 2026.9.3 和 `zao` 0.1.0。结构校验、骨架划分和经典描述符建模均通过真实依赖运行。本次环境没有获授权的 Hugging Face token，权重下载请求返回 HTTP 401，因此截图中的工作流均在无预训练权重的条件下完成。
 
 ### 分子结构校验
 
