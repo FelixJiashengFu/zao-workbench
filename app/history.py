@@ -87,7 +87,7 @@ DEFAULT_KEEP = 300
 MAX_INLINE_REPLAY_ROWS = 500
 JOB_ID_RE = re.compile(r"^[A-Za-z0-9_\-]{1,64}$")
 
-_BULK_REPLAY_KEYS = ("smiles", "names", "y", "mof_names")
+_BULK_REPLAY_KEYS = ("smiles", "names", "y", "mof_names", "targets")
 
 
 def compact_replay(replay: dict[str, Any]) -> dict[str, Any]:

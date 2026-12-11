@@ -570,10 +570,47 @@
               </div>
 
               <div id="pred-results" class="hidden" style="margin-top: 12px;">
+                <div class="result-filter-bar" id="pred-filter-bar">
+                  <div class="toolbar-group">
+                    <label for="pred-sort-select" class="inline-label" data-i18n="predict.sort_label">排序</label>
+                    <select id="pred-sort-select" class="input-select input-sm">
+                      <option value="raw" data-i18n="predict.sort_raw">输入顺序</option>
+                      <option value="pred_desc" data-i18n="predict.sort_desc">预测值：从高到低</option>
+                      <option value="pred_asc" data-i18n="predict.sort_asc">预测值：从低到高</option>
+                    </select>
+                    <label class="check-item"><input type="checkbox" id="pred-filter-exclude-nan" /> <span data-i18n="predict.exclude_nan">隐藏 NaN</span></label>
+                  </div>
+                  <div class="toolbar-group">
+                    <label for="pred-filter-min" class="inline-label" data-i18n="predict.filter_min">最小</label>
+                    <input id="pred-filter-min" type="number" step="any" class="input-text input-xs" placeholder="-∞" aria-label="最小预测值" data-i18n-aria-label="predict.filter_min_aria" />
+                    <label for="pred-filter-max" class="inline-label" data-i18n="predict.filter_max">最大</label>
+                    <input id="pred-filter-max" type="number" step="any" class="input-text input-xs" placeholder="+∞" aria-label="最大预测值" data-i18n-aria-label="predict.filter_max_aria" />
+                    <label for="pred-filter-top-n" class="inline-label" data-i18n="predict.filter_top_n">Top N</label>
+                    <input id="pred-filter-top-n" type="number" min="1" step="1" class="input-text input-xs" placeholder="全部" data-i18n-placeholder="predict.filter_all_ph" aria-label="仅保留前 N 条" data-i18n-aria-label="predict.filter_top_n_aria" />
+                  </div>
+                </div>
+                <div class="bridge-bar bridge-bar-accent" id="pred-bridge-bar">
+                  <div class="bridge-bar-left">
+                    <div class="bridge-bar-head">
+                      <span class="bridge-bar-title"><span class="bridge-bar-dot" aria-hidden="true"></span><strong id="pred-bridge-meta"></strong></span>
+                      <span class="bridge-sel-actions">
+                        <button type="button" class="bridge-link-btn" id="btn-pred-select-all" data-i18n="handoff.select_all">全选</button>
+                        <span class="bridge-sep" aria-hidden="true">|</span>
+                        <button type="button" class="bridge-link-btn muted" id="btn-pred-clear" data-i18n="handoff.clear_sel">清空</button>
+                      </span>
+                    </div>
+                  </div>
+                  <div class="toolbar-group">
+                    <button type="button" class="btn btn-primary btn-sm" id="btn-pred-to-encode" data-i18n="handoff.send_encode">送入分子编码</button>
+                    <button type="button" class="btn btn-secondary btn-sm" id="btn-pred-to-scaffold" data-i18n="handoff.send_scaffold">送入骨架划分</button>
+                    <button type="button" class="btn btn-secondary btn-sm" id="btn-pred-to-cluster" data-i18n="predict.encode_for_cluster">编码后聚类</button>
+                    <button type="button" class="btn btn-secondary btn-sm" id="btn-pred-to-search" data-i18n="handoff.send_search">送入相似检索</button>
+                  </div>
+                </div>
                 <div class="table-wrap">
                   <table class="data-table">
                     <caption class="sr-only" data-i18n="predict.table_caption">新分子性质预测结果表</caption>
-                    <thead><tr><th scope="col" data-i18n="common.col_idx">#</th><th scope="col" data-i18n="common.col_name">名称</th><th scope="col" data-i18n="common.col_smiles">SMILES</th><th scope="col" data-i18n="predict.col_pred">预测结果</th></tr></thead>
+                    <thead><tr><th scope="col" class="col-check"><input type="checkbox" id="pred-select-all" checked title="全选/取消全选" aria-label="全选/取消全选" data-i18n-title="egmof.select_all_title" data-i18n-aria-label="egmof.select_all_title" /></th><th scope="col" data-i18n="common.col_idx">#</th><th scope="col" data-i18n="common.col_name">名称</th><th scope="col" data-i18n="common.col_smiles">SMILES</th><th scope="col" data-i18n="predict.col_pred">预测结果</th></tr></thead>
                     <tbody id="pred-result-tbody"></tbody>
                   </table>
                 </div>
@@ -628,6 +665,10 @@
                 <label for="scaffold-csv-name-col" data-i18n="encode.csv_name_col">名称列</label>
                 <select id="scaffold-csv-name-col" class="input-select input-sm"></select>
               </span>
+              <span class="csv-mapper-field">
+                <label for="scaffold-csv-target-col" data-i18n="scaffold.csv_target_col">目标列（可选）</label>
+                <select id="scaffold-csv-target-col" class="input-select input-sm"></select>
+              </span>
             </div>
 
             <label for="scaffold-smiles-input" class="field-label" data-i18n-html="scaffold.smiles_label_html">SMILES 列表（每行一个，支持 <code>名称,SMILES</code>）</label>
@@ -651,10 +692,31 @@
 
             <div class="card">
               <h3 data-i18n="scaffold.table_title">逐分子划分结果</h3>
+              <div class="bridge-bar bridge-bar-accent" id="scaffold-bridge-bar" style="margin-top: 10px;">
+                <div class="bridge-bar-left">
+                  <div class="bridge-bar-head">
+                    <span class="bridge-bar-title"><span class="bridge-bar-dot" aria-hidden="true"></span><strong id="scaffold-bridge-meta"></strong></span>
+                    <span class="bridge-sel-actions">
+                      <button type="button" class="bridge-link-btn" id="btn-scaffold-select-all" data-i18n="handoff.select_all">全选</button>
+                      <span class="bridge-sep" aria-hidden="true">|</span>
+                      <button type="button" class="bridge-link-btn muted" id="btn-scaffold-clear" data-i18n="handoff.clear_sel">清空</button>
+                    </span>
+                  </div>
+                  <div class="toolbar-group" style="margin-top: 2px;">
+                    <label for="scaffold-split-filter" class="inline-label" data-i18n="scaffold.split_filter_label">筛选划分</label>
+                    <select id="scaffold-split-filter" class="input-select input-sm"></select>
+                  </div>
+                </div>
+                <div class="toolbar-group">
+                  <button type="button" class="btn btn-primary btn-sm" id="btn-scaffold-to-train" data-i18n="handoff.send_train">送入模型训练</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btn-scaffold-to-predict" data-i18n="handoff.send_predict">送入性质预测</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btn-scaffold-to-encode" data-i18n="handoff.send_encode">送入分子编码</button>
+                </div>
+              </div>
               <div class="table-wrap">
                 <table class="data-table">
                   <caption class="sr-only" data-i18n="scaffold.table_caption">逐分子骨架归属与数据集划分表</caption>
-                  <thead><tr><th scope="col" data-i18n="common.col_idx">#</th><th scope="col" data-i18n="common.col_name">名称</th><th scope="col" data-i18n="common.col_smiles">SMILES</th><th scope="col" data-i18n="scaffold.col_scaffold">所属骨架</th><th scope="col" data-i18n="scaffold.col_split">划分归属</th></tr></thead>
+                  <thead><tr><th scope="col" class="col-check"><input type="checkbox" id="scaffold-select-all" checked title="全选/取消全选" aria-label="全选/取消全选" data-i18n-title="egmof.select_all_title" data-i18n-aria-label="egmof.select_all_title" /></th><th scope="col" data-i18n="common.col_idx">#</th><th scope="col" data-i18n="common.col_name">名称</th><th scope="col" data-i18n="common.col_smiles">SMILES</th><th scope="col" data-i18n="scaffold.col_scaffold">所属骨架</th><th scope="col" data-i18n="scaffold.col_split">划分归属</th><th scope="col" id="scaffold-target-th" class="hidden" data-i18n="scaffold.col_target">目标值</th></tr></thead>
                   <tbody id="scaffold-result-tbody"></tbody>
                 </table>
               </div>
@@ -872,9 +934,16 @@
                 <div class="metric-box"><span class="metric-label" data-i18n="egmof.stat_eligible">通过 ZAO 校验</span><strong id="egmof-stat-eligible">-</strong></div>
               </div>
 
-              <div class="bridge-bar">
+              <div class="bridge-bar bridge-bar-accent" id="egmof-linker-bridge-bar">
                 <div class="bridge-bar-left">
-                  <strong data-i18n="egmof.bridge_title">ZAO 4D 下游工作流串联</strong>
+                  <div class="bridge-bar-head">
+                    <span class="bridge-bar-title"><span class="bridge-bar-dot" aria-hidden="true"></span><strong id="egmof-linker-bridge-meta" data-i18n="egmof.bridge_title">ZAO 4D 下游工作流串联</strong></span>
+                    <span class="bridge-sel-actions">
+                      <button type="button" class="bridge-link-btn" id="btn-egmof-linker-select-all" data-i18n="handoff.select_all">全选</button>
+                      <span class="bridge-sep" aria-hidden="true">|</span>
+                      <button type="button" class="bridge-link-btn muted" id="btn-egmof-linker-clear" data-i18n="handoff.clear_sel">清空</button>
+                    </span>
+                  </div>
                   <label class="check-item"><input type="checkbox" id="egmof-only-eligible" checked /> <span data-i18n="egmof.only_eligible">仅发送通过 ZAO 校验的配体（100~1000 Da / ≤100 原子 / MMFF94）</span></label>
                 </div>
                 <div class="toolbar-group">
@@ -891,6 +960,7 @@
                   <caption class="sr-only" data-i18n="egmof.linker_table_caption">提取的有机配体与 ZAO 域校验结果表</caption>
                   <thead>
                     <tr>
+                      <th scope="col" class="col-check"><input type="checkbox" id="egmof-select-all-linkers" checked title="全选/取消全选" aria-label="全选/取消全选" data-i18n-title="egmof.select_all_title" data-i18n-aria-label="egmof.select_all_title" /></th>
                       <th scope="col" data-i18n="common.col_idx">#</th>
                       <th scope="col" data-i18n="egmof.col_linker_id">配体 ID</th>
                       <th scope="col" data-i18n="egmof.col_source_type">来源类型</th>
@@ -997,9 +1067,16 @@
                 </div>
               </div>
               <div class="query-strip" id="search-query-strip"></div>
-              <div class="bridge-bar hidden" id="search-bridge-bar" style="margin-top: 14px; margin-bottom: 0;">
+              <div class="bridge-bar bridge-bar-accent hidden" id="search-bridge-bar" style="margin-top: 14px; margin-bottom: 0;">
                 <div class="bridge-bar-left">
-                  <span class="bridge-bar-title"><span class="bridge-bar-dot" aria-hidden="true"></span><strong id="search-bridge-meta"></strong></span>
+                  <div class="bridge-bar-head">
+                    <span class="bridge-bar-title"><span class="bridge-bar-dot" aria-hidden="true"></span><strong id="search-bridge-meta"></strong></span>
+                    <span class="bridge-sel-actions">
+                      <button type="button" class="bridge-link-btn" id="btn-search-select-all" data-i18n="handoff.select_all">全选</button>
+                      <span class="bridge-sep" aria-hidden="true">|</span>
+                      <button type="button" class="bridge-link-btn muted" id="btn-search-clear" data-i18n="handoff.clear_sel">清空</button>
+                    </span>
+                  </div>
                 </div>
                 <div class="toolbar-group">
                   <button type="button" class="btn btn-primary btn-sm" id="btn-search-to-predict" data-i18n="handoff.send_predict">送入性质预测</button>
@@ -1095,9 +1172,16 @@
               </div>
             </div>
 
-            <div class="bridge-bar" id="cluster-bridge-bar">
+            <div class="bridge-bar bridge-bar-accent" id="cluster-bridge-bar">
               <div class="bridge-bar-left">
-                <span class="bridge-bar-title"><span class="bridge-bar-dot" aria-hidden="true"></span><strong id="cluster-bridge-meta"></strong></span>
+                <div class="bridge-bar-head">
+                  <span class="bridge-bar-title"><span class="bridge-bar-dot" aria-hidden="true"></span><strong id="cluster-bridge-meta"></strong></span>
+                  <span class="bridge-sel-actions">
+                    <button type="button" class="bridge-link-btn" id="btn-cluster-select-all" data-i18n="handoff.select_all">全选</button>
+                    <span class="bridge-sep" aria-hidden="true">|</span>
+                    <button type="button" class="bridge-link-btn muted" id="btn-cluster-clear" data-i18n="handoff.clear_sel">清空</button>
+                  </span>
+                </div>
                 <div class="segmented segmented-sm" role="group" aria-label="下游分子来源" data-i18n-aria-label="cluster.bridge_source_aria">
                   <button type="button" class="active" id="cluster-bridge-src-picked" data-src="picked" data-i18n="cluster.bridge_src_picked">MaxMin 挑选</button>
                   <button type="button" id="cluster-bridge-src-reps" data-src="reps" data-i18n="cluster.bridge_src_reps">簇代表分子</button>

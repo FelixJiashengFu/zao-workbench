@@ -48,7 +48,7 @@ from .advisor import (
     infer_csv_target_profiles,
     infer_target_profile,
 )
-from .csv_safety import sanitize_csv_row
+from .csv_safety import sanitize_csv_row, unsanitize_csv_cell
 from .egmof_bridge import (
     CAPPING_MODES,
     DEFAULT_SUBPROCESS_TIMEOUT_SEC,
@@ -1230,6 +1230,8 @@ VALID_SCAFFOLD_TYPES = ("generic", "murcko")
 class ScaffoldRequest(BaseModel):
     smiles: list[str] = Field(max_length=MAX_SMILES_PER_REQUEST)
     names: list[str] | None = Field(default=None, max_length=MAX_SMILES_PER_REQUEST)
+    targets: list[str | float | int | None] | None = Field(default=None, max_length=MAX_SMILES_PER_REQUEST)
+    target_col: str | None = Field(default=None, max_length=128)
     scaffold_type: Literal["generic", "murcko"] = "generic"
     split_mode: str = "kfold"
     n_splits: int = Field(default=5, ge=2, le=20)
@@ -2486,6 +2488,14 @@ def split_scaffolds(req: ScaffoldRequest):
     if len(names) != len(req.smiles):
         names = [f"Mol_{i + 1}" for i in range(len(req.smiles))]
 
+    has_targets = req.targets is not None
+    if has_targets and len(req.targets) != len(req.smiles):
+        raise HTTPException(
+            status_code=400,
+            detail=f"targets 长度 ({len(req.targets)}) 与 smiles 长度 ({len(req.smiles)}) 不一致",
+        )
+    target_col_name = (req.target_col or "").strip() or "target"
+
     try:
         groups = scaffold_groups(req.smiles, scaffold=req.scaffold_type)
     except ValueError as exc:
@@ -2540,13 +2550,33 @@ def split_scaffolds(req: ScaffoldRequest):
     out_csv = OUTPUTS_DIR / f"scaffold_{safe_scaffold}_{ts}.csv"
     if not out_csv.resolve().is_relative_to(OUTPUTS_DIR.resolve()):
         raise HTTPException(status_code=400, detail="非法输出路径")
+    fields = ["name", "smiles", "scaffold", "split"]
+    if has_targets:
+        fields.append(f"{target_col_name}_target" if target_col_name.casefold() in fields else target_col_name)
+    csv_header = sanitize_csv_row(fields)
     with out_csv.open("w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
-        writer.writerow(["name", "smiles", "scaffold", "split"])
-        for nm, smi, scaf, split_val in zip(names, req.smiles, groups, assignments, strict=True):
-            writer.writerow(sanitize_csv_row([nm, smi, str(scaf), split_val]))
+        writer.writerow(csv_header)
+        for i, (nm, smi, scaf, split_val) in enumerate(zip(names, req.smiles, groups, assignments, strict=True)):
+            row = [nm, smi, str(scaf), split_val]
+            if has_targets:
+                row.append(req.targets[i])
+            writer.writerow(sanitize_csv_row(row))
 
     max_cluster_pct = round(100.0 * sorted_scaffolds[0][1] / len(req.smiles), 1)
+    rows = []
+    for i in range(len(req.smiles)):
+        row_obj = {
+            "index": i,
+            "name": names[i],
+            "smiles": req.smiles[i],
+            "scaffold": str(groups[i]) if groups[i] else "(Acyclic)",
+            "split": assignments[i],
+        }
+        if has_targets:
+            row_obj["target"] = req.targets[i]
+        rows.append(row_obj)
+
     res = {
         "total_molecules": len(req.smiles),
         "unique_scaffolds": n_unique,
@@ -2554,17 +2584,10 @@ def split_scaffolds(req: ScaffoldRequest):
         "max_cluster_pct": max_cluster_pct,
         "output_csv_name": out_csv.name,
         "top_scaffolds": top_scaffolds,
-        "rows": [
-            {
-                "index": i,
-                "name": names[i],
-                "smiles": req.smiles[i],
-                "scaffold": str(groups[i]) if groups[i] else "(Acyclic)",
-                "split": assignments[i],
-            }
-            for i in range(len(req.smiles))
-        ],
+        "rows": rows,
     }
+    if has_targets:
+        res["target_col"] = target_col_name
     record_history(
         job_id,
         "scaffold",
@@ -2586,6 +2609,7 @@ def split_scaffolds(req: ScaffoldRequest):
             "smiles": req.smiles,
             "names": names,
             "scaffold_type": req.scaffold_type,
+            **({"targets": req.targets, "target_col": target_col_name, "csv_target_col": csv_header[-1]} if has_targets else {}),
             "split_mode": req.split_mode,
             "n_splits": req.n_splits,
             "test_size": req.test_size,
@@ -3034,14 +3058,42 @@ def get_history(limit: int = 50, kind: str | None = None, status: str | None = N
     }
 
 
+def _restore_scaffold_inputs(replay: dict[str, Any]) -> dict[str, Any]:
+    """Recover the synchronized columns from a large scaffold run's saved export."""
+    base = OUTPUTS_DIR.resolve()
+    path = (base / replay["source_csv"]).resolve()
+    if path.parent != base or path.suffix != ".csv" or not path.is_file():
+        raise HTTPException(status_code=404, detail="找不到骨架划分导出的 CSV")
+    names, smiles, targets = [], [], []
+    try:
+        with path.open(encoding="utf-8", newline="") as stream:
+            reader = csv.reader(stream, strict=True)
+            if next(reader, None) != ["name", "smiles", "scaffold", "split", replay["csv_target_col"]]:
+                raise ValueError("表头与保存的目标列不匹配")
+            for row in reader:
+                if len(row) != 5 or len(names) >= MAX_SMILES_PER_REQUEST:
+                    raise ValueError("列数或行数不符合预期")
+                names.append(unsanitize_csv_cell(row[0]))
+                smiles.append(unsanitize_csv_cell(row[1]))
+                targets.append(unsanitize_csv_cell(row[4]))
+            if len(names) != replay.get("total_rows"):
+                raise ValueError("行数与历史记录不匹配")
+    except (OSError, ValueError, csv.Error) as exc:
+        raise HTTPException(status_code=400, detail=f"无法恢复骨架划分数据：{exc}") from exc
+    return {**replay, "names": names, "smiles": smiles, "targets": targets}
+
+
 @app.get("/api/history/{job_id}")
-def get_history_record(job_id: str):
+def get_history_record(job_id: str, restore_inputs: bool = False):
     try:
         record = job_history.load_record(JOBS_DIR, job_id)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if record is None:
         raise HTTPException(status_code=404, detail="找不到该历史记录")
+    replay = record.get("replay") or {}
+    if restore_inputs and record.get("kind") == "scaffold" and replay.get("truncated") and replay.get("csv_target_col"):
+        record["replay"] = _restore_scaffold_inputs(replay)
     return record
 
 
