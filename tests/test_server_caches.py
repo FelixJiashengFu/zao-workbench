@@ -8,6 +8,7 @@ import json
 import os
 import sys
 import tempfile
+import threading
 import types
 import unittest
 from pathlib import Path
@@ -195,6 +196,10 @@ class ServerCacheTests(unittest.TestCase):
         with self.server._saved_models_cache_lock:
             self.server._saved_models_cache.clear()
             self.server._model_meta_cache.clear()
+        with self.server._library_cache_lock:
+            self.server._library_cache.clear()
+        with self.server._library_index_cache_lock:
+            self.server._library_index_cache.clear()
         self.tmp = tempfile.TemporaryDirectory()
         self.tmp_path = Path(self.tmp.name)
 
@@ -205,6 +210,10 @@ class ServerCacheTests(unittest.TestCase):
         with self.server._saved_models_cache_lock:
             self.server._saved_models_cache.clear()
             self.server._model_meta_cache.clear()
+        with self.server._library_cache_lock:
+            self.server._library_cache.clear()
+        with self.server._library_index_cache_lock:
+            self.server._library_index_cache.clear()
         self.tmp.cleanup()
 
     def test_get_gpu_info_uses_5s_ttl_and_unload_invalidates(self):
@@ -294,6 +303,233 @@ class ServerCacheTests(unittest.TestCase):
                 third = self.server.list_saved_models()
                 self.assertEqual(spy.call_count, 2)
                 self.assertEqual({m["name"] for m in third}, {"m1", "m2"})
+
+    @staticmethod
+    def _write_fake_index_library(out_dir: Path, stem: str, rows: list[tuple[str, str, int]], mtime: float) -> None:
+        """Write a valid v1 .npy header + _index.csv without requiring numpy."""
+        npy_path = out_dir / f"{stem}.npy"
+        csv_path = out_dir / f"{stem}_index.csv"
+        header = f"{{'descr': '<f4', 'fortran_order': False, 'shape': ({len(rows)}, 4), }}"
+        header += " " * (63 - len(header) % 64) + "\n"
+        npy_path.write_bytes(
+            b"\x93NUMPY\x01\x00" + len(header).to_bytes(2, "little") + header.encode("latin1") + b"\0" * (len(rows) * 16)
+        )
+        lines = ["index,name,smiles,ok"]
+        for i, (name, smi, ok) in enumerate(rows):
+            lines.append(f"{i},{name},{smi},{ok}")
+        csv_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        os.utime(npy_path, (mtime, mtime))
+        os.utime(csv_path, (mtime, mtime))
+
+    @staticmethod
+    def _fake_matrix(n_rows: int, dim: int = 4):
+        class _FakeMatrix:
+            def __init__(self):
+                self.shape = (n_rows, dim)
+                self.ndim = 2
+
+            def __getitem__(self, _mask):
+                return self
+
+        return _FakeMatrix()
+
+    def test_library_cache_evicts_lru_not_oldest_mtime(self):
+        out_dir = self.tmp_path / "outputs"
+        out_dir.mkdir()
+        base = 1_700_000_000.0
+        # older_lib has the OLDEST mtime, newer_0..newer_3 have newer mtimes
+        self._write_fake_index_library(out_dir, "older_lib", [("A", "CCO", 1), ("B", "CCN", 1)], base + 1.0)
+        for j in range(4):
+            self._write_fake_index_library(out_dir, f"newer_{j}", [(f"N{j}", "CCC", 1)], base + 100.0 + j * 10.0)
+
+        sim = self.server.sim
+        with (
+            mock.patch.object(self.server, "OUTPUTS_DIR", out_dir),
+            mock.patch.object(sim, "load_matrix", side_effect=lambda p: self._fake_matrix(2 if p.stem == "older_lib" else 1)) as load_spy,
+            mock.patch.object(sim, "valid_row_mask", side_effect=lambda m: [True] * m.shape[0]),
+            mock.patch.object(sim, "normalize_rows", side_effect=lambda m: m),
+        ):
+            # Fill cache with 4 newer libraries: [newer_0, newer_1, newer_2, newer_3]
+            for j in range(4):
+                self.server.get_library(f"newer_{j}")
+            self.assertEqual(list(self.server._library_cache.keys()), ["newer_0", "newer_1", "newer_2", "newer_3"])
+
+            # Touch newer_0 so newer_1 becomes the least recently used
+            self.server.get_library("newer_0")
+            self.assertEqual(list(self.server._library_cache.keys()), ["newer_1", "newer_2", "newer_3", "newer_0"])
+
+            # Load older_lib (oldest mtime): must evict newer_1 (LRU), NOT older_lib!
+            self.server.get_library("older_lib")
+            self.assertEqual(list(self.server._library_cache.keys()), ["newer_2", "newer_3", "newer_0", "older_lib"])
+            self.assertEqual(load_spy.call_count, 5)
+
+            # Subsequent hits on older_lib must NOT reload
+            for _ in range(4):
+                self.server.get_library("older_lib")
+            self.assertEqual(load_spy.call_count, 5)
+
+    def test_library_molecules_browsing_skips_matrix_load_and_avoids_self_eviction(self):
+        out_dir = self.tmp_path / "outputs"
+        out_dir.mkdir()
+        base = 1_700_000_000.0
+        rows = [(f"Mol_{i}", "CCO", 0 if i % 3 == 0 else 1) for i in range(12)]
+        self._write_fake_index_library(out_dir, "old_archive", rows, base + 1.0)
+        for j in range(4):
+            self._write_fake_index_library(out_dir, f"new_{j}", [(f"N{j}", "CCC", 1)], base + 100.0 + j * 10.0)
+
+        sim = self.server.sim
+        with (
+            mock.patch.object(self.server, "OUTPUTS_DIR", out_dir),
+            mock.patch.object(sim, "load_matrix", side_effect=lambda p: self._fake_matrix(1)) as load_spy,
+            mock.patch.object(sim, "valid_row_mask", side_effect=lambda m: [True] * m.shape[0]),
+            mock.patch.object(sim, "normalize_rows", side_effect=lambda m: m) as norm_spy,
+        ):
+            # Occupy all 4 slots of _library_cache with newer libraries
+            for j in range(4):
+                self.server.get_library(f"new_{j}")
+            load_spy.reset_mock()
+            norm_spy.reset_mock()
+
+            with mock.patch.object(sim, "read_library_index_with_ok", wraps=sim.read_library_index_with_ok) as read_spy:
+                for page in range(5):
+                    resp = self.server.library_molecules("old_archive", offset=page * 2, limit=2)
+                    self.assertEqual(resp["total"], 12)
+                    self.assertEqual(len(resp["molecules"]), 2)
+                # 1 cold metadata load, 0 reloads, 0 matrix loads, 0 normalizations
+                self.assertEqual(read_spy.call_count, 1)
+                self.assertEqual(load_spy.call_count, 0)
+                self.assertEqual(norm_spy.call_count, 0)
+
+            # invalidate_system_caches must clear _library_index_cache
+            self.assertIn("old_archive", self.server._library_index_cache)
+            self.server.invalidate_system_caches()
+            self.assertEqual(len(self.server._library_index_cache), 0)
+
+    def test_index_and_full_library_refresh_when_only_older_csv_changes(self):
+        out_dir = self.tmp_path / "outputs"
+        out_dir.mkdir()
+        base = 1_700_000_000
+        self._write_fake_index_library(out_dir, "paired", [("Old", "CCO", 1)], base)
+        os.utime(out_dir / "paired.npy", (base + 100, base + 100))
+        sim = self.server.sim
+        with (
+            mock.patch.object(self.server, "OUTPUTS_DIR", out_dir),
+            mock.patch.object(sim, "load_matrix", return_value=self._fake_matrix(1)),
+            mock.patch.object(sim, "valid_row_mask", return_value=[True]),
+            mock.patch.object(sim, "normalize_rows", side_effect=lambda matrix: matrix),
+        ):
+            self.assertEqual(self.server.get_library_index("paired")["names"], ["Old"])
+            self.assertEqual(self.server.get_library("paired")["names"], ["Old"])
+            index_path = out_dir / "paired_index.csv"
+            index_path.write_text("index,name,smiles,ok\n0,New,CCN,1\n", encoding="utf-8")
+            os.utime(index_path, (base + 1, base + 1))
+            self.assertEqual(self.server.get_library_index("paired")["names"], ["New"])
+            self.assertEqual(self.server.get_library("paired")["smiles"], ["CCN"])
+
+    def test_cross_cache_reuse_between_index_and_full_library(self):
+        out_dir = self.tmp_path / "outputs"
+        out_dir.mkdir()
+        self._write_fake_index_library(out_dir, "shared", [("A", "CCO", 1), ("B", "CCN", 0)], 1_700_000_050.0)
+
+        sim = self.server.sim
+        with (
+            mock.patch.object(self.server, "OUTPUTS_DIR", out_dir),
+            mock.patch.object(sim, "load_matrix", return_value=self._fake_matrix(2)),
+            mock.patch.object(sim, "valid_row_mask", return_value=[True, False]),
+            mock.patch.object(sim, "normalize_rows", side_effect=lambda m: m),
+        ):
+            # 1. Warm index cache first -> get_library reuses names/smiles without re-reading CSV
+            self.server.get_library_index("shared")
+            with mock.patch.object(sim, "read_library_index", wraps=sim.read_library_index) as csv_spy:
+                full = self.server.get_library("shared")
+                self.assertEqual(csv_spy.call_count, 0)
+                self.assertEqual(full["names"], ["A", "B"])
+
+            # 2. Clear index cache -> get_library_index fast-paths from _library_cache without reading CSV
+            self.server._library_index_cache.clear()
+            with mock.patch.object(sim, "read_library_index_with_ok", wraps=sim.read_library_index_with_ok) as idx_spy:
+                meta = self.server.get_library_index("shared")
+                self.assertEqual(idx_spy.call_count, 0)
+                self.assertEqual(meta["names"], ["A", "B"])
+                self.assertEqual(meta["valid_idx"], [0])
+
+    def test_single_flight_deduplicates_concurrent_cold_loads(self):
+        out_dir = self.tmp_path / "outputs"
+        out_dir.mkdir()
+        self._write_fake_index_library(out_dir, "concurrent_lib", [("A", "CCO", 1), ("B", "CCN", 1)], 1_700_000_100.0)
+
+        sim = self.server.sim
+        orig_read_ok = sim.read_library_index_with_ok
+        orig_read = sim.read_library_index
+        index_calls = 0
+        full_calls = 0
+        entered = threading.Event()
+        release = threading.Event()
+
+        def slow_read_ok(path):
+            nonlocal index_calls
+            index_calls += 1
+            entered.set()
+            release.wait(timeout=5.0)
+            return orig_read_ok(path)
+
+        def slow_load_matrix(_path):
+            nonlocal full_calls
+            full_calls += 1
+            entered.set()
+            release.wait(timeout=5.0)
+            return self._fake_matrix(2)
+
+        with mock.patch.object(self.server, "OUTPUTS_DIR", out_dir):
+            # 1. Concurrent get_library_index calls
+            results: list[dict] = []
+            errors: list[BaseException] = []
+            with mock.patch.object(sim, "read_library_index_with_ok", side_effect=slow_read_ok):
+                def worker_idx():
+                    try:
+                        results.append(self.server.get_library_index("concurrent_lib"))
+                    except BaseException as exc:
+                        errors.append(exc)
+
+                threads = [threading.Thread(target=worker_idx) for _ in range(5)]
+                for t in threads:
+                    t.start()
+                self.assertTrue(entered.wait(timeout=5.0))
+                release.set()
+                for t in threads:
+                    t.join(timeout=5.0)
+            self.assertEqual(errors, [])
+            self.assertEqual(len(results), 5)
+            self.assertEqual(index_calls, 1)
+            self.assertEqual(len(self.server._library_inflight_locks), 0)
+
+            # 2. Concurrent get_library calls
+            entered.clear()
+            release.clear()
+            results.clear()
+            with (
+                mock.patch.object(sim, "read_library_index", wraps=orig_read),
+                mock.patch.object(sim, "load_matrix", side_effect=slow_load_matrix),
+                mock.patch.object(sim, "valid_row_mask", return_value=[True, True]),
+                mock.patch.object(sim, "normalize_rows", side_effect=lambda m: m),
+            ):
+                def worker_full():
+                    try:
+                        results.append(self.server.get_library("concurrent_lib"))
+                    except BaseException as exc:
+                        errors.append(exc)
+
+                threads = [threading.Thread(target=worker_full) for _ in range(5)]
+                for t in threads:
+                    t.start()
+                self.assertTrue(entered.wait(timeout=5.0))
+                release.set()
+                for t in threads:
+                    t.join(timeout=5.0)
+            self.assertEqual(errors, [])
+            self.assertEqual(len(results), 5)
+            self.assertEqual(full_calls, 1)
+            self.assertEqual(len(self.server._library_inflight_locks), 0)
 
 
 if __name__ == "__main__":

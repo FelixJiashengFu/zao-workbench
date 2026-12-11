@@ -112,6 +112,10 @@ class LibraryApiTests(unittest.TestCase):
         from app import server
 
         cls.server = server
+        # Another test can import the server before install_stubs() runs.
+        fake_encoder = sys.modules["zao"].ZAOTransformer()
+        cls.enterClassContext(mock.patch.object(server, "get_windows_transformer", return_value=fake_encoder))
+        cls.enterClassContext(mock.patch.object(server, "scaffold_groups", sys.modules["zao"].scaffold_groups))
         cls.tmp = Path(tempfile.mkdtemp(prefix="zao-api-"))
         # Point outputs/ and jobs/ at a scratch folder so tests never touch real runs.
         cls._orig = (server.OUTPUTS_DIR, server.JOBS_DIR)
@@ -272,6 +276,85 @@ class LibraryApiTests(unittest.TestCase):
             self.client.get(f"/api/libraries/{self.stem}/molecules?limit=-10").status_code,
             (400, 422),
         )
+
+    def test_library_molecules_ok_flags_match_nan_mask_for_both_layouts(self):
+        import csv
+        import numpy as np
+
+        rng = np.random.default_rng(123)
+        mat = rng.standard_normal((12, 16)).astype(np.float32)
+        mat[0, :] = np.nan
+        mat[5, 3] = np.nan
+        mat[11, :] = np.nan
+        expected_ok = (~np.isnan(mat).any(axis=1)).tolist()
+
+        # 1. embedding_csv layout (<stem>.csv)
+        emb_stem = "ok_parity_emb"
+        np.save(self.server.OUTPUTS_DIR / f"{emb_stem}.npy", mat)
+        with (self.server.OUTPUTS_DIR / f"{emb_stem}.csv").open("w", newline="", encoding="utf-8") as fh:
+            w = csv.writer(fh)
+            w.writerow(["name", "smiles", "zao0"])
+            for i in range(len(expected_ok)):
+                w.writerow([f"Emb_{i}", "CCO", "0.0"])
+
+        # 2. index_csv layout (<stem>_index.csv)
+        idx_stem = "ok_parity_idx"
+        np.save(self.server.OUTPUTS_DIR / f"{idx_stem}.npy", mat)
+        with (self.server.OUTPUTS_DIR / f"{idx_stem}_index.csv").open("w", newline="", encoding="utf-8") as fh:
+            w = csv.writer(fh)
+            w.writerow(["index", "name", "smiles", "ok"])
+            for i, ok in enumerate(expected_ok):
+                w.writerow([i, f"Idx_{i}", "CCN", 1 if ok else 0])
+
+        self.server._library_cache.clear()
+        self.server._library_index_cache.clear()
+        sim = self.server.sim
+        with (
+            mock.patch.object(sim, "load_matrix", side_effect=AssertionError("browse must not call load_matrix")),
+            mock.patch.object(sim, "normalize_rows", side_effect=AssertionError("browse must not call normalize_rows")),
+        ):
+            for stem in (emb_stem, idx_stem):
+                res = self.client.get(f"/api/libraries/{stem}/molecules")
+                self.assertEqual(res.status_code, 200, res.text)
+                mols = res.json()["molecules"]
+                self.assertEqual([m["ok"] for m in mols], expected_ok)
+
+    def test_library_molecules_contract_errors_return_400(self):
+        import csv
+        import numpy as np
+
+        def write_pair(stem: str, arr, rows: list[list[str]], index_csv: bool = False):
+            np.save(self.server.OUTPUTS_DIR / f"{stem}.npy", arr)
+            csv_name = f"{stem}_index.csv" if index_csv else f"{stem}.csv"
+            with (self.server.OUTPUTS_DIR / csv_name).open("w", newline="", encoding="utf-8") as fh:
+                w = csv.writer(fh)
+                w.writerow(["index", "name", "smiles", "ok"] if index_csv else ["name", "smiles", "zao0"])
+                w.writerows(rows)
+
+        # 1. Non-2D matrix
+        write_pair("err_1d", np.ones(4, dtype=np.float32), [["A", "C", "1"]] * 4)
+        self.assertEqual(self.client.get("/api/libraries/err_1d/molecules").status_code, 400)
+
+        # 2. Row mismatch between .npy and .csv
+        write_pair("err_mismatch", np.ones((4, 8), dtype=np.float32), [["A", "C", "1"]] * 3)
+        self.assertEqual(self.client.get("/api/libraries/err_mismatch/molecules").status_code, 400)
+
+        # 3. All-NaN matrix (embedding_csv) and all ok=0 (index_csv)
+        write_pair("err_all_nan", np.full((3, 8), np.nan, dtype=np.float32), [["A", "C", "1"]] * 3)
+        self.assertEqual(self.client.get("/api/libraries/err_all_nan/molecules").status_code, 400)
+
+        write_pair(
+            "err_all_zero_idx",
+            np.full((3, 8), np.nan, dtype=np.float32),
+            [["0", "A", "C", "0"], ["1", "B", "CC", "0"], ["2", "D", "CCC", "0"]],
+            index_csv=True,
+        )
+        self.assertEqual(self.client.get("/api/libraries/err_all_zero_idx/molecules").status_code, 400)
+
+        # 4. Exceeds MAX_LIBRARY_ROWS
+        write_pair("err_too_big", np.ones((6, 4), dtype=np.float32), [["A", "C", "1"]] * 6)
+        with mock.patch.object(self.server.sim, "MAX_LIBRARY_ROWS", 5):
+            self.assertEqual(self.client.get("/api/libraries/err_too_big/molecules").status_code, 400)
 
     def test_in_library_search_ranks_analogues_first(self):
         job = self.wait(self.client.post("/api/search", json={

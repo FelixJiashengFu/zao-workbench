@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import csv
 import ctypes
 import gc
@@ -111,9 +112,17 @@ _TERMINAL_JOB_STATUSES = frozenset({"done", "error", "cancelled"})
 _job_lock = FifoJobLock(max_queue_size=MAX_QUEUE_SIZE)
 _jobs: OrderedDict[str, dict[str, Any]] = OrderedDict()
 _jobs_lock = threading.Lock()
-# Cache of loaded embedding libraries: stem -> (mtime, names, smiles, unit_matrix, valid_idx).
-_library_cache: dict[str, dict[str, Any]] = {}
+_LIBRARY_CACHE_MAX_ENTRIES = 4
+_LIBRARY_INDEX_CACHE_MAX_ENTRIES = 16
+# Cache of loaded embedding libraries: stem -> {stamp, names, smiles, valid_idx, valid_mask, unit, dim}.
+_library_cache: OrderedDict[str, dict[str, Any]] = OrderedDict()
 _library_cache_lock = threading.Lock()
+# Lightweight metadata-only LRU cache for browsing: stem -> {stamp, names, smiles, valid_idx, valid_mask, dim}.
+_library_index_cache: OrderedDict[str, dict[str, Any]] = OrderedDict()
+_library_index_cache_lock = threading.Lock()
+# Per-stem single-flight locks to deduplicate concurrent disk loads while releasing global cache locks.
+_library_inflight_locks_guard = threading.Lock()
+_library_inflight_locks: dict[tuple[str, str], tuple[threading.Lock, int]] = {}
 # Active job cancellation events, FIFO tickets, and history metadata.
 _cancel_events: dict[str, threading.Event] = {}
 _job_tickets: dict[str, Any] = {}
@@ -352,6 +361,8 @@ def invalidate_system_caches() -> None:
         _recent_files_cache.clear()
     with _saved_models_cache_lock:
         _saved_models_cache.clear()
+    with _library_index_cache_lock:
+        _library_index_cache.clear()
 
 
 def _probe_gpu_info() -> dict[str, Any]:
@@ -846,41 +857,186 @@ def record_history(
     invalidate_system_caches()
 
 
-def get_library(stem: str) -> dict[str, Any]:
-    """Load (and memoise) one embedding library, dropping all-NaN failed rows."""
+@contextlib.contextmanager
+def _acquire_library_inflight_lock(key: tuple[str, str]):
+    """Serialize concurrent cold loads for the same ``(kind, stem)`` without holding global cache locks."""
+    with _library_inflight_locks_guard:
+        lock, waiters = _library_inflight_locks.get(key, (None, 0))
+        if lock is None:
+            lock = threading.Lock()
+        _library_inflight_locks[key] = (lock, waiters + 1)
+    lock.acquire()
+    try:
+        yield
+    finally:
+        lock.release()
+        with _library_inflight_locks_guard:
+            cur_lock, waiters = _library_inflight_locks.get(key, (None, 0))
+            if cur_lock is lock:
+                if waiters <= 1:
+                    _library_inflight_locks.pop(key, None)
+                else:
+                    _library_inflight_locks[key] = (lock, waiters - 1)
+
+
+def _valid_indices_from_mask(mask: Any) -> list[int]:
+    if hasattr(mask, "dtype") and hasattr(np, "flatnonzero"):
+        return np.flatnonzero(mask).tolist()
+    return [i for i, ok in enumerate(mask) if ok]
+
+
+def _put_library_index_cache(stem: str, entry: dict[str, Any]) -> None:
+    with _library_index_cache_lock:
+        _library_index_cache[stem] = entry
+        _library_index_cache.move_to_end(stem)
+        while len(_library_index_cache) > _LIBRARY_INDEX_CACHE_MAX_ENTRIES:
+            _library_index_cache.popitem(last=False)
+
+
+def _library_stamp(*paths: Path) -> tuple[tuple[Path, int, int, int, int], ...]:
+    """Identify both files independently, including replacements with preserved mtimes."""
+    stamps = []
+    for path in paths:
+        st = path.stat()
+        stamps.append((path, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns))
+    return tuple(stamps)
+
+
+def _lookup_library_index_cached(stem: str, stamp: tuple) -> dict[str, Any] | None:
+    with _library_index_cache_lock:
+        cached = _library_index_cache.get(stem)
+        if cached and cached["stamp"] == stamp:
+            _library_index_cache.move_to_end(stem)
+            return cached
+    with _library_cache_lock:
+        full = _library_cache.get(stem)
+        if full and full["stamp"] == stamp:
+            _library_cache.move_to_end(stem)
+            meta: dict[str, Any] | None = {
+                "stem": stem,
+                "stamp": stamp,
+                "names": full["names"],
+                "smiles": full["smiles"],
+                "valid_idx": full["valid_idx"],
+                "valid_mask": full["valid_mask"],
+                "dim": full["dim"],
+            }
+        else:
+            meta = None
+    if meta is not None:
+        _put_library_index_cache(stem, meta)
+    return meta
+
+
+def get_library_index(stem: str) -> dict[str, Any]:
+    """Load (and LRU-cache) lightweight library metadata without allocating full matrices."""
     npy_path, csv_path = sim.resolve_library(OUTPUTS_DIR, stem)
-    stamp = max(npy_path.stat().st_mtime, csv_path.stat().st_mtime)
+    stamp = _library_stamp(npy_path, csv_path)
+    cached = _lookup_library_index_cached(stem, stamp)
+    if cached is not None:
+        return cached
+
+    with _acquire_library_inflight_lock(("index", stem)):
+        stamp = _library_stamp(npy_path, csv_path)
+        cached = _lookup_library_index_cached(stem, stamp)
+        if cached is not None:
+            return cached
+
+        names, smiles, ok_flags = sim.read_library_index_with_ok(csv_path)
+        shape = sim.npy_shape(npy_path)
+        dim = 0
+        if shape is not None:
+            if len(shape) != 2:
+                raise sim.LibraryError(f"{npy_path.name} 不是二维矩阵（shape={shape}）")
+            if shape[0] > sim.MAX_LIBRARY_ROWS:
+                raise sim.LibraryError(f"库过大（{shape[0]} 行 > {sim.MAX_LIBRARY_ROWS} 行上限）")
+            if shape[0] != len(names):
+                raise sim.LibraryError(
+                    f"{stem}: .npy 有 {shape[0]} 行，.csv 有 {len(names)} 行，两者不匹配"
+                )
+            dim = int(shape[1])
+
+        if ok_flags is not None and shape is not None:
+            mask: Any = ok_flags
+            valid_idx = [i for i, ok in enumerate(ok_flags) if ok]
+        else:
+            mask = sim.valid_row_mask_chunked(npy_path)
+            if len(mask) != len(names):
+                raise sim.LibraryError(
+                    f"{stem}: .npy 有 {len(mask)} 行，.csv 有 {len(names)} 行，两者不匹配"
+                )
+            valid_idx = _valid_indices_from_mask(mask)
+
+        if not valid_idx:
+            raise sim.LibraryError(f"{stem}: 没有成功编码的分子（全部为 NaN）")
+
+        entry = {
+            "stem": stem,
+            "stamp": stamp,
+            "names": names,
+            "smiles": smiles,
+            "valid_idx": valid_idx,
+            "valid_mask": mask,
+            "dim": dim,
+        }
+        _put_library_index_cache(stem, entry)
+        return entry
+
+
+def get_library(stem: str) -> dict[str, Any]:
+    """Load (and LRU-cache) one embedding library, dropping all-NaN failed rows."""
+    npy_path, csv_path = sim.resolve_library(OUTPUTS_DIR, stem)
+    stamp = _library_stamp(npy_path, csv_path)
     with _library_cache_lock:
         cached = _library_cache.get(stem)
         if cached and cached["stamp"] == stamp:
+            _library_cache.move_to_end(stem)
             return cached
 
-    names, smiles = sim.read_library_index(csv_path)
-    matrix = sim.load_matrix(npy_path)
-    if matrix.shape[0] != len(names):
-        raise sim.LibraryError(
-            f"{stem}: .npy 有 {matrix.shape[0]} 行，.csv 有 {len(names)} 行，两者不匹配"
-        )
-    mask = sim.valid_row_mask(matrix)
-    valid_idx = [int(i) for i in np.flatnonzero(mask)]
-    if not valid_idx:
-        raise sim.LibraryError(f"{stem}: 没有成功编码的分子（全部为 NaN）")
-    entry = {
-        "stem": stem,
-        "stamp": stamp,
-        "names": names,
-        "smiles": smiles,
-        "valid_idx": valid_idx,
-        "valid_mask": mask,
-        "unit": sim.normalize_rows(matrix[mask]),
-        "dim": int(matrix.shape[1]),
-    }
-    with _library_cache_lock:
-        _library_cache[stem] = entry
-        if len(_library_cache) > 4:  # a 2,048-dim library is big; keep only a few
-            oldest = min(_library_cache.values(), key=lambda e: e["stamp"])
-            _library_cache.pop(oldest["stem"], None)
-    return entry
+    with _acquire_library_inflight_lock(("full", stem)):
+        stamp = _library_stamp(npy_path, csv_path)
+        with _library_cache_lock:
+            cached = _library_cache.get(stem)
+            if cached and cached["stamp"] == stamp:
+                _library_cache.move_to_end(stem)
+                return cached
+
+        names: list[str] | None = None
+        smiles: list[str] | None = None
+        with _library_index_cache_lock:
+            idx_cached = _library_index_cache.get(stem)
+            if idx_cached and idx_cached["stamp"] == stamp:
+                _library_index_cache.move_to_end(stem)
+                names = idx_cached["names"]
+                smiles = idx_cached["smiles"]
+        if names is None or smiles is None:
+            names, smiles = sim.read_library_index(csv_path)
+
+        matrix = sim.load_matrix(npy_path)
+        if matrix.shape[0] != len(names):
+            raise sim.LibraryError(
+                f"{stem}: .npy 有 {matrix.shape[0]} 行，.csv 有 {len(names)} 行，两者不匹配"
+            )
+        mask = sim.valid_row_mask(matrix)
+        valid_idx = _valid_indices_from_mask(mask)
+        if not valid_idx:
+            raise sim.LibraryError(f"{stem}: 没有成功编码的分子（全部为 NaN）")
+        entry = {
+            "stem": stem,
+            "stamp": stamp,
+            "names": names,
+            "smiles": smiles,
+            "valid_idx": valid_idx,
+            "valid_mask": mask,
+            "unit": sim.normalize_rows(matrix[mask]),
+            "dim": int(matrix.shape[1]),
+        }
+        with _library_cache_lock:
+            _library_cache[stem] = entry
+            _library_cache.move_to_end(stem)
+            while len(_library_cache) > _LIBRARY_CACHE_MAX_ENTRIES:
+                _library_cache.popitem(last=False)
+        return entry
 
 
 def library_hit(entry: dict[str, Any], row: int, score: float, rank: int, with_svg: bool) -> dict[str, Any]:
@@ -2427,7 +2583,7 @@ def library_molecules(
     limit = min(limit, 1000)
 
     try:
-        entry = get_library(stem)
+        entry = get_library_index(stem)
     except sim.LibraryError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
