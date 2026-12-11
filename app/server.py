@@ -900,6 +900,37 @@ def library_hit(entry: dict[str, Any], row: int, score: float, rank: int, with_s
     return hit
 
 
+WSL_PROGRESS_PREFIX = "@@ZAO_PROGRESS "
+
+
+def _process_wsl_log_lines(job_id: str, lines: list[str]) -> None:
+    """Parse structured progress markers from WSL2 worker logs and append plain log lines."""
+    plain_lines: list[str] = []
+    for line in lines:
+        if line.startswith(WSL_PROGRESS_PREFIX):
+            raw = line[len(WSL_PROGRESS_PREFIX):].strip()
+            try:
+                payload = json.loads(raw)
+                if isinstance(payload, dict) and isinstance(payload.get("phase"), str) and payload["phase"]:
+                    current = int(payload.get("current", 0))
+                    total = int(payload.get("total", 0))
+                    pct_raw = payload.get("percent")
+                    pct = float(pct_raw) if pct_raw is not None else None
+                    _set_job_progress(job_id, payload["phase"], current, total, pct)
+                    continue
+            except Exception:
+                pass
+        plain_lines.append(line)
+    if plain_lines:
+        _append_job_log_lines(job_id, plain_lines)
+
+
+def _is_cif_completion_line(line: str) -> bool:
+    """Return True if a CIF builder log line signals completion of one MOF."""
+    stripped = line.lstrip()
+    return stripped.startswith("[OK]") or stripped.startswith("[FAIL]")
+
+
 def run_wsl_job(
     job_id: str,
     req_payload: dict[str, Any],
@@ -950,7 +981,7 @@ def run_wsl_job(
         if log_file.exists():
             lines = log_file.read_text(encoding="utf-8", errors="ignore").splitlines()
             if len(lines) > seen_lines:
-                _append_job_log_lines(job_id, lines[seen_lines:])
+                _process_wsl_log_lines(job_id, lines[seen_lines:])
                 seen_lines = len(lines)
         time.sleep(0.35)
 
@@ -960,7 +991,7 @@ def run_wsl_job(
     stdout_rest = proc.stdout.read() if proc.stdout else ""
     if log_file.exists():
         lines = log_file.read_text(encoding="utf-8", errors="ignore").splitlines()
-        _append_job_log_lines(job_id, lines[seen_lines:])
+        _process_wsl_log_lines(job_id, lines[seen_lines:])
 
     if res_file.exists():
         data = json.loads(res_file.read_text(encoding="utf-8"))
@@ -3182,19 +3213,29 @@ def egmof_build_cif(req: EgmofBuildCifRequest):
                 return
             started = time.time()
             try:
-                _set_job_progress(job_id, "building_cif", 0, len(req.mof_names), 0.0)
-                append_job_log(job_id, f"在隔离 EGMOF 环境中组装 {len(req.mof_names)} 个 MOF 晶体 (opt={req.opt_engine})…")
+                total_mofs = len(req.mof_names)
+                completed_mofs = 0
+
+                def on_cif_line(line: str) -> None:
+                    nonlocal completed_mofs
+                    _append_job_log_lines(job_id, [line])
+                    if _is_cif_completion_line(line):
+                        completed_mofs = min(total_mofs, completed_mofs + 1)
+                        _set_job_progress(job_id, "building_cif", completed_mofs, total_mofs)
+
+                _set_job_progress(job_id, "building_cif", 0, total_mofs, 0.0)
+                append_job_log(job_id, f"在隔离 EGMOF 环境中组装 {total_mofs} 个 MOF 晶体 (opt={req.opt_engine})…")
                 res = run_isolated_cif_build(
                     env_info["egmof_python_bin"],
                     env_info["egmof_repo_dir"],
                     req.mof_names,
                     zip_path,
                     opt_engine=req.opt_engine,
-                    log_cb=lambda line: _append_job_log_lines(job_id, [line]),
+                    log_cb=on_cif_line,
                     timeout_sec=req.timeout_sec,
                     cancel_event=cancel_event,
                 )
-                _set_job_progress(job_id, "done", len(req.mof_names), len(req.mof_names), 100.0)
+                _set_job_progress(job_id, "done", total_mofs, total_mofs, 100.0)
                 append_job_log(
                     job_id,
                     f"CIF 组装完成：成功 {res['success_count']}/{res['requested_count']}，打包为 {res['zip_filename']}",
