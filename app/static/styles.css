@@ -528,9 +528,14 @@ code {
   transition: opacity 0.2s ease;
 }
 
-.mol-grid.is-loading {
+.mol-grid.is-loading,
+.history-list.is-loading {
   opacity: 0.58;
   pointer-events: none;
+}
+
+.history-list {
+  transition: opacity 0.2s ease;
 }
 
 .btn-sm {

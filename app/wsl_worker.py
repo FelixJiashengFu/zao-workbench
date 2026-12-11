@@ -30,10 +30,32 @@ except ImportError:
     from model_io import load_verified_model, save_signed_model
 
 
+PROGRESS_PREFIX = "@@ZAO_PROGRESS "
+
+
 def log_line(log_file: Path, msg: str) -> None:
     ts = time.strftime("%H:%M:%S")
     with log_file.open("a", encoding="utf-8") as f:
         f.write(f"[{ts}] {msg}\n")
+        f.flush()
+
+
+def emit_progress(
+    log_file: Path,
+    phase: str,
+    current: int = 0,
+    total: int = 0,
+    percent: float | None = None,
+) -> None:
+    payload: dict[str, object] = {
+        "phase": phase,
+        "current": int(current),
+        "total": int(total),
+    }
+    if percent is not None:
+        payload["percent"] = round(max(0.0, min(100.0, float(percent))), 1)
+    with log_file.open("a", encoding="utf-8") as f:
+        f.write(f"{PROGRESS_PREFIX}{json.dumps(payload, ensure_ascii=False)}\n")
         f.flush()
 
 
@@ -70,6 +92,8 @@ def run_encode(req: dict, log_file: Path) -> dict:
     if torch.cuda.is_available():
         torch.cuda.reset_peak_memory_stats()
 
+    total = len(smiles)
+    emit_progress(log_file, "loading_model", 0, total, 5.0)
     t0 = time.perf_counter()
     transformer = ZAOTransformer(
         device="cuda",
@@ -79,10 +103,24 @@ def run_encode(req: dict, log_file: Path) -> dict:
         chunk_size=chunk_size,
         n_jobs=n_jobs,
     )
-    X = transformer.transform(smiles)
+    step = max(1, chunk_size)
+    emit_progress(log_file, "encoding", 0, total, 15.0)
+    if total > step:
+        chunks = []
+        n_chunks = (total + step - 1) // step
+        for chunk_idx, start in enumerate(range(0, total, step), start=1):
+            end = min(start + step, total)
+            chunks.append(transformer.transform(smiles[start:end]))
+            emit_progress(log_file, "encoding", end, total, 15.0 + 70.0 * end / total)
+            log_line(log_file, f"WSL2 批次 {chunk_idx}/{n_chunks} 完成：已编码 {end}/{total} 个分子")
+        X = np.vstack(chunks)
+    else:
+        X = transformer.transform(smiles)
+        emit_progress(log_file, "encoding", total, total, 85.0)
     elapsed = time.perf_counter() - t0
     peak_vram = torch.cuda.max_memory_allocated() / (1024 ** 2) if torch.cuda.is_available() else 0.0
 
+    emit_progress(log_file, "saving", total, total, 90.0)
     output_npy.parent.mkdir(parents=True, exist_ok=True)
     np.save(output_npy, X)
     with output_csv.open("w", newline="", encoding="utf-8") as f:
@@ -123,6 +161,7 @@ def run_encode(req: dict, log_file: Path) -> dict:
     cosine_names = [names[i] for i in valid_indices[:sim_limit]]
     cosine_matrix = compute_cosine_matrix(valid_emb[:sim_limit])
 
+    emit_progress(log_file, "done", total, total, 100.0)
     log_line(
         log_file,
         f"编码完成：成功 {len(valid_indices)}/{len(smiles)}，耗时 {elapsed:.2f}s，峰值显存 {peak_vram:.1f} MiB",
@@ -181,6 +220,7 @@ def run_train(req: dict, log_file: Path) -> dict:
     if torch.cuda.is_available():
         torch.cuda.reset_peak_memory_stats()
 
+    emit_progress(log_file, "preparing", 0, 4, 10.0)
     zao_arg = (
         ZAOTransformer(
             device="cuda",
@@ -206,11 +246,14 @@ def run_train(req: dict, log_file: Path) -> dict:
 
     t0 = time.perf_counter()
     y_arr = [float(v) for v in y_raw] if task_type == "regression" else list(y_raw)
+    emit_progress(log_file, "fitting", 1, 4, 25.0)
     est.fit(smiles, y_arr)
+    emit_progress(log_file, "evaluating", 2, 4, 75.0)
     pred = est.predict(smiles)
     elapsed = time.perf_counter() - t0
     peak_vram = torch.cuda.max_memory_allocated() / (1024 ** 2) if torch.cuda.is_available() else 0.0
 
+    emit_progress(log_file, "saving", 3, 4, 90.0)
     model_path.parent.mkdir(parents=True, exist_ok=True)
     save_signed_model(est, model_path)
 
@@ -246,6 +289,7 @@ def run_train(req: dict, log_file: Path) -> dict:
             "f1_weighted": round(float(f1_score(yt, yp, average="weighted", zero_division=0)), 4),
         }
 
+    emit_progress(log_file, "done", 4, 4, 100.0)
     log_line(log_file, f"训练完成：耗时 {elapsed:.2f}s，CV 得分={cv_scores}，模型已保存至 {model_path.name}")
 
     return {
@@ -269,12 +313,28 @@ def run_predict(req: dict, log_file: Path) -> dict:
     model_path = Path(req["model_path"])
     output_csv = Path(req["output_csv"])
 
-    log_line(log_file, f"WSL2 预测开始：模型={model_path.name}，分子数={len(smiles)}")
+    total = len(smiles)
+    log_line(log_file, f"WSL2 预测开始：模型={model_path.name}，分子数={total}")
+    emit_progress(log_file, "loading_model", 0, total, 5.0)
     t0 = time.perf_counter()
     est = load_verified_model(model_path)
-    pred = est.predict(smiles)
+    step = 64
+    emit_progress(log_file, "predicting", 0, total, 20.0)
+    if total > step:
+        pred = []
+        n_chunks = (total + step - 1) // step
+        for chunk_idx, start in enumerate(range(0, total, step), start=1):
+            end = min(start + step, total)
+            chunk_pred = est.predict(smiles[start:end])
+            pred.extend(list(chunk_pred))
+            emit_progress(log_file, "predicting", end, total, 20.0 + 65.0 * end / total)
+            log_line(log_file, f"WSL2 批次 {chunk_idx}/{n_chunks} 完成：已预测 {end}/{total} 个分子")
+    else:
+        pred = est.predict(smiles)
+        emit_progress(log_file, "predicting", total, total, 85.0)
     elapsed = time.perf_counter() - t0
 
+    emit_progress(log_file, "saving", total, total, 95.0)
     rows = []
     output_csv.parent.mkdir(parents=True, exist_ok=True)
     with output_csv.open("w", newline="", encoding="utf-8") as f:
@@ -293,6 +353,7 @@ def run_predict(req: dict, log_file: Path) -> dict:
             writer.writerow(sanitize_csv_row([nm, smi, str_val]))
             rows.append({"index": i, "name": nm, "smiles": smi, "prediction": val})
 
+    emit_progress(log_file, "done", total, total, 100.0)
     log_line(log_file, f"预测完成：耗时 {elapsed:.2f}s，结果已导出 {output_csv.name}")
     return {
         "ok": True,

@@ -780,6 +780,10 @@
                 <span class="field-label" data-i18n="egmof.gen_log_title">egmof-rs 执行日志</span>
                 <span class="badge badge-running" id="egmof-gen-status-badge" role="status" aria-live="polite">运行中</span>
               </div>
+              <div id="egmof-gen-progress-meta" class="job-progress-wrap hidden">
+                <div class="job-progress-track"><div id="egmof-gen-progress-bar" class="job-progress-fill" style="width: 0%"></div></div>
+                <div id="egmof-gen-progress-text" class="job-progress-caption"></div>
+              </div>
               <pre id="egmof-gen-log-box" class="log-box"></pre>
             </div>
 
@@ -807,7 +811,14 @@
                 </div>
               </div>
               <div id="egmof-cif-progress-wrap" class="hidden" style="margin-bottom: 10px;">
-                <span id="egmof-cif-status-badge" class="badge" role="status" aria-live="polite"></span>
+                <div class="card-header-row">
+                  <span class="field-label" data-i18n="egmof.cif_log_title">CIF 组装</span>
+                  <span id="egmof-cif-status-badge" class="badge" role="status" aria-live="polite"></span>
+                </div>
+                <div id="egmof-cif-progress-meta" class="job-progress-wrap hidden">
+                  <div class="job-progress-track"><div id="egmof-cif-progress-bar" class="job-progress-fill" style="width: 0%"></div></div>
+                  <div id="egmof-cif-progress-text" class="job-progress-caption"></div>
+                </div>
                 <pre id="egmof-cif-log-box" class="log-box"></pre>
               </div>
               <div class="table-wrap" style="max-height: 240px;">
@@ -1171,6 +1182,10 @@
             <div class="card-header-row">
               <div class="chip-row" id="history-kind-chips" role="group" aria-label="按任务类型筛选" data-i18n-aria-label="history.filter_kind_aria"></div>
               <div class="control-row">
+                <span class="inline-loading hidden" id="history-loading" role="status" aria-live="polite">
+                  <span class="btn-spinner" aria-hidden="true"></span>
+                  <span data-i18n="common.loading">加载中…</span>
+                </span>
                 <select id="history-status" class="input-select input-sm" aria-label="按状态筛选" data-i18n-aria-label="history.filter_status_aria">
                   <option value="" data-i18n="history.status_all">全部状态</option>
                   <option value="done" data-i18n="common.success">成功</option>

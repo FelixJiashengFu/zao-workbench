@@ -57,6 +57,7 @@
     trainTargetProfile: null,
     trainPreflight: null,
     trainPreflightLoading: false,
+    trainPreflightError: null,
     trainPreflightSeq: 0,
     clusterRec: null,
     dirtyFields: {
@@ -1228,7 +1229,11 @@
     const hw = state.hardwareProfile;
     const tp = state.trainTargetProfile;
     const pf = state.trainPreflight;
-    if (!card || state.dismissedRecs.train || (!hw && !tp && !pf && !state.trainPreflightLoading)) {
+    if (
+      !card ||
+      state.dismissedRecs.train ||
+      (!hw && !tp && !pf && !state.trainPreflightLoading && !state.trainPreflightError)
+    ) {
       if (card) card.classList.add("hidden");
       return;
     }
@@ -1260,6 +1265,11 @@
 
     if (state.trainPreflightLoading) {
       bullets.push({ text: t("rec.preflight_loading") });
+    } else if (state.trainPreflightError) {
+      bullets.push({
+        text: t("rec.preflight_error", { msg: state.trainPreflightError }),
+        warn: true,
+      });
     } else if (pf) {
       if (pf.salt_collision_groups > 0) {
         if (pf.target_conflicts > 0) {
@@ -1992,8 +2002,20 @@
         } else {
           handle.stop();
           if (slot) clearActiveJob(slot);
+          applyJobBadge(opts.badgeEl, "error", 0, opts);
+          if (opts.progressBarEl) {
+            opts.progressBarEl.classList.remove("indeterminate");
+          }
+          if (opts.progressMetaEl) {
+            opts.progressMetaEl.classList.remove("hidden");
+          }
+          if (opts.progressTextEl) {
+            opts.progressTextEl.textContent = isNotFound
+              ? t("common.poll_lost")
+              : t("common.poll_failed", { msg: err?.message || t("common.job_failed") });
+          }
           setPanelCancelButton(opts.cancelBtn, null, "error");
-          if (opts.onError) opts.onError(err.message, { cancelled: false, notFound: isNotFound });
+          if (opts.onError) opts.onError(err?.message || t("common.job_failed"), { cancelled: false, notFound: isNotFound });
         }
       } finally {
         inFlight = false;
@@ -2295,6 +2317,8 @@
       setControlBusy(btn, false);
       state.lastEncodeStatus = "error";
       applyJobBadge($("encode-status-badge"), "error", 0);
+      $("encode-progress-meta").classList.add("hidden");
+      $("encode-log-box").textContent = t("common.submit_failed", { msg: err.message });
       showToast(err.message, "error");
     }
   });
@@ -2528,6 +2552,7 @@
   async function runTrainPreflight(smiles, y, names) {
     const seq = ++state.trainPreflightSeq;
     state.trainPreflight = null;
+    state.trainPreflightError = null;
     state.trainPreflightLoading = Boolean(smiles?.length);
     state.dismissedRecs.train = false;
     renderTrainRecommendations();
@@ -2543,9 +2568,12 @@
       if (!state.trainTargetProfile && res.target_profile) {
         state.trainTargetProfile = res.target_profile;
       }
-    } catch {
+    } catch (err) {
       if (seq !== state.trainPreflightSeq) return;
       state.trainPreflight = null;
+      const errMsg = err?.message || t("common.job_failed");
+      state.trainPreflightError = errMsg;
+      showToast(t("rec.preflight_error", { msg: errMsg }), "error");
     } finally {
       if (seq === state.trainPreflightSeq) {
         state.trainPreflightLoading = false;
@@ -2782,6 +2810,8 @@
       setControlBusy(btn, false);
       state.lastTrainStatus = "error";
       applyJobBadge($("train-status-badge"), "error", 0);
+      $("train-progress-meta").classList.add("hidden");
+      $("train-log-box").textContent = t("common.submit_failed", { msg: err.message });
       showToast(err.message, "error");
     }
   });
@@ -2943,6 +2973,8 @@
       setControlBusy(btn, false);
       state.lastPredictStatus = "error";
       applyJobBadge($("pred-status-badge"), "error", 0);
+      $("pred-progress-meta").classList.add("hidden");
+      $("pred-log-box").textContent = t("common.submit_failed", { msg: err.message });
       showToast(err.message, "error");
     }
   });
@@ -3473,6 +3505,9 @@
       logEl: $("egmof-gen-log-box"),
       badgeEl: $("egmof-gen-status-badge"),
       cancelBtn: $("btn-cancel-egmof-gen"),
+      progressMetaEl: $("egmof-gen-progress-meta"),
+      progressBarEl: $("egmof-gen-progress-bar"),
+      progressTextEl: $("egmof-gen-progress-text"),
       initialJob,
       onStatus: (status, job) => {
         state.lastEgmofGenStatus = status;
@@ -3508,6 +3543,9 @@
       logEl: $("egmof-cif-log-box"),
       badgeEl: $("egmof-cif-status-badge"),
       cancelBtn: $("btn-cancel-egmof-cif"),
+      progressMetaEl: $("egmof-cif-progress-meta"),
+      progressBarEl: $("egmof-cif-progress-bar"),
+      progressTextEl: $("egmof-cif-progress-text"),
       initialJob,
       onStatus: (status, job) => {
         state.lastEgmofCifStatus = status;
@@ -3560,6 +3598,8 @@
       setControlBusy(btn, false);
       state.lastEgmofGenStatus = "error";
       applyJobBadge($("egmof-gen-status-badge"), "error", 0);
+      $("egmof-gen-progress-meta").classList.add("hidden");
+      $("egmof-gen-log-box").textContent = t("common.submit_failed", { msg: err.message });
       showToast(err.message, "error");
     }
   });
@@ -3598,6 +3638,8 @@
       setControlBusy(btn, false);
       state.lastEgmofCifStatus = "error";
       applyJobBadge($("egmof-cif-status-badge"), "error", 0);
+      $("egmof-cif-progress-meta").classList.add("hidden");
+      $("egmof-cif-log-box").textContent = t("common.submit_failed", { msg: err.message });
       showToast(err.message, "error");
     }
   });
@@ -4786,8 +4828,10 @@
       try {
         const job = await apiJson(`/api/jobs/${encodeURIComponent(jobId)}`);
         attachJobByKind(job.kind || kind, jobId, job);
-      } catch {
-        // ignore
+      } catch (err) {
+        if (!isAbortError(err)) {
+          showToast(t("queue.log_fetch_failed", { msg: err?.message || t("common.job_failed") }), "error");
+        }
       }
     }
   }
@@ -4809,8 +4853,12 @@
           if (atBottom) box.scrollTop = box.scrollHeight;
         }
       }
-    } catch {
-      // ignore transient error
+    } catch (err) {
+      if (isAbortError(err) || state.queueLogOpenJobId !== jobId) return;
+      const box = $("queue-running-log-box");
+      if (box) {
+        box.textContent = t("queue.log_fetch_failed", { msg: err?.message || t("common.job_failed") });
+      }
     }
   }
 
@@ -5382,7 +5430,12 @@
         e.preventDefault();
         e.stopPropagation();
         const rec = (state.lastHistory?.records || []).find((r) => r.job_id === b.dataset.replayLoad);
-        if (rec) replayHistoryRecord(rec, { autoRun: false });
+        if (!rec) return;
+        return runPendingAction(
+          b,
+          () => replayHistoryRecord(rec, { autoRun: false }),
+          { busyKey: "pending.loading", idleKey: "history.replay_load" }
+        );
       })
     );
     $("history-list").querySelectorAll("[data-replay-run]").forEach((b) =>
@@ -5390,7 +5443,12 @@
         e.preventDefault();
         e.stopPropagation();
         const rec = (state.lastHistory?.records || []).find((r) => r.job_id === b.dataset.replayRun);
-        if (rec) replayHistoryRecord(rec, { autoRun: true });
+        if (!rec) return;
+        return runPendingAction(
+          b,
+          () => replayHistoryRecord(rec, { autoRun: true }),
+          { busyKey: "pending.running", idleKey: "history.replay_run" }
+        );
       })
     );
     $("history-list").querySelectorAll("[data-del]").forEach((b) =>
@@ -5412,10 +5470,21 @@
     );
   }
 
+  function setHistoryLoading(loading) {
+    const indicator = $("history-loading");
+    if (indicator) indicator.classList.toggle("hidden", !loading);
+    const listEl = $("history-list");
+    if (listEl) {
+      listEl.classList.toggle("is-loading", loading);
+      listEl.setAttribute("aria-busy", loading ? "true" : "false");
+    }
+  }
+
   async function loadHistory() {
     const params = new URLSearchParams({ limit: "100" });
     if (state.historyKind) params.set("kind", state.historyKind);
     if ($("history-status").value) params.set("status", $("history-status").value);
+    setHistoryLoading(true);
     let outcome;
     try {
       outcome = await historyRunner.run(({ signal }) =>
@@ -5425,6 +5494,10 @@
       if (isAbortError(err)) return;
       $("history-list").innerHTML = `<div class="empty-state">${escapeHtml(err.message)}</div>`;
       return;
+    } finally {
+      if (!historyRunner.isPending()) {
+        setHistoryLoading(false);
+      }
     }
     if (outcome.stale) return;
     renderHistoryData(outcome.result);
