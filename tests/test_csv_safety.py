@@ -429,6 +429,19 @@ class CliCsvSafetyTests(unittest.TestCase):
                     contextlib.redirect_stdout(io.StringIO()),
                 ):
                     mod.main()
+                    saved_export = out_csv.read_bytes()
+                    for header, extra_cells, error in (
+                        (["name", "smiles"], ["surplus"], "more fields than its header"),
+                        (["name", "smiles", "=note", "'=note"], ["a", "b"], "column names collide"),
+                    ):
+                        with self.subTest(header=header):
+                            with in_csv.open("w", encoding="utf-8", newline="") as f:
+                                writer = csv.writer(f)
+                                writer.writerow(header)
+                                writer.writerows([["A", "CCO", *extra_cells], ["B", "CCN", *extra_cells]])
+                            with self.assertRaisesRegex(ValueError, error):
+                                mod.main()
+                            self.assertEqual(out_csv.read_bytes(), saved_export)
 
             with out_csv.open("r", encoding="utf-8", newline="") as f:
                 rows = list(csv.reader(f))
