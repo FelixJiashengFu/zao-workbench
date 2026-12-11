@@ -10,6 +10,13 @@ import shutil
 import subprocess
 import unittest
 from pathlib import Path
+from urllib.parse import urlsplit
+
+try:
+    from playwright.sync_api import Error as PlaywrightError, sync_playwright
+except ImportError:
+    PlaywrightError = Exception
+    sync_playwright = None
 
 ROOT = Path(__file__).resolve().parents[1]
 SERVER_PY = ROOT / "app" / "server.py"
@@ -169,6 +176,251 @@ class ChartAndLiveRegionTests(unittest.TestCase):
             self.assertIn(".viz-wrap svg rect:focus-visible", css, f"{name} missing rect:focus-visible")
             self.assertIn(".viz-wrap svg circle:focus-visible", css, f"{name} missing circle:focus-visible")
             self.assertIn(".viz-wrap svg .chart-mark.is-focused", css, f"{name} missing .chart-mark.is-focused")
+
+
+def _parse_rgb_or_hex(color: str) -> tuple[float, float, float, float]:
+    color = color.strip().lower()
+    if color.startswith("#"):
+        hex_str = color[1:]
+        if len(hex_str) == 3:
+            hex_str = "".join(ch * 2 for ch in hex_str)
+        r = int(hex_str[0:2], 16)
+        g = int(hex_str[2:4], 16)
+        b = int(hex_str[4:6], 16)
+        return (float(r), float(g), float(b), 1.0)
+    match = re.match(
+        r"rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)",
+        color,
+    )
+    if not match:
+        raise ValueError(f"Unsupported color format: {color!r}")
+    r, g, b = float(match.group(1)), float(match.group(2)), float(match.group(3))
+    a = float(match.group(4)) if match.group(4) is not None else 1.0
+    return (r, g, b, a)
+
+
+def _composite(fg: tuple[float, float, float, float], bg: tuple[float, float, float]) -> tuple[float, float, float]:
+    r, g, b, a = fg
+    br, bg_g, bb = bg
+    return (r * a + br * (1.0 - a), g * a + bg_g * (1.0 - a), b * a + bb * (1.0 - a))
+
+
+def _relative_luminance(rgb: tuple[float, float, float]) -> float:
+    def _channel(c: float) -> float:
+        s = c / 255.0
+        return s / 12.92 if s <= 0.04045 else ((s + 0.055) / 1.055) ** 2.4
+
+    r, g, b = rgb
+    return 0.2126 * _channel(r) + 0.7152 * _channel(g) + 0.0722 * _channel(b)
+
+
+def _contrast_ratio(fg: tuple[float, float, float], bg: tuple[float, float, float]) -> float:
+    l1 = _relative_luminance(fg)
+    l2 = _relative_luminance(bg)
+    lighter, darker = (l1, l2) if l1 >= l2 else (l2, l1)
+    return (lighter + 0.05) / (darker + 0.05)
+
+
+class ContrastTokenRegressionTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.styles_css = STYLES_CSS.read_text(encoding="utf-8")
+        cls.glass_css = GLASS_CSS.read_text(encoding="utf-8")
+
+    def _extract_block(self, css: str, selector: str) -> str:
+        pattern = rf"{re.escape(selector)}\s*\{{([^}}]*)\}}"
+        match = re.search(pattern, css, flags=re.S)
+        self.assertIsNotNone(match, f"Missing CSS block for {selector}")
+        return match.group(1)
+
+    def test_semantic_contrast_tokens_defined_in_light_and_dark_themes(self):
+        for selector in (":root", ':root[data-theme="dark"]'):
+            block = self._extract_block(self.glass_css, selector)
+            self.assertRegex(block, r"--text-on-accent:\s*#ffffff\s*;")
+            self.assertRegex(block, r"--text-placeholder:\s*var\(--text-muted\)\s*;")
+            self.assertRegex(block, r"--text-counter:\s*var\(--text-muted\)\s*;")
+
+    def test_theory_no_uses_text_on_accent_in_both_stylesheets(self):
+        dark_styles = self._extract_block(self.styles_css, '[data-theme="dark"] .theory-no')
+        self.assertNotIn("#04302c", dark_styles)
+        self.assertIn("var(--text-on-accent, #ffffff)", dark_styles)
+        self.assertRegex(
+            self.glass_css,
+            r'\[data-theme="dark"\]\s+\.theory-no\s*\{[^}]*color:\s*var\(--text-on-accent,\s*#ffffff\)',
+        )
+
+    def test_toc_no_and_chip_small_remove_opacity_dimming_and_inherit_active(self):
+        toc_block = self._extract_block(self.styles_css, ".toc-no")
+        self.assertNotIn("opacity", toc_block)
+        self.assertIn("var(--text-counter", toc_block)
+        toc_active = self._extract_block(self.styles_css, ".toc-item.active .toc-no")
+        self.assertRegex(toc_active, r"color:\s*inherit\s*;")
+
+        chip_block = self._extract_block(self.glass_css, ".chip small")
+        self.assertNotIn("opacity", chip_block)
+        self.assertIn("var(--text-counter)", chip_block)
+        chip_active = self._extract_block(self.glass_css, ".chip.active small")
+        self.assertRegex(chip_active, r"color:\s*inherit\s*;")
+
+    def test_input_placeholders_have_explicit_color_and_full_opacity(self):
+        match = re.search(
+            r"\.input-text::placeholder\s*,\s*\.input-select::placeholder\s*,\s*\.code-textarea::placeholder\s*\{([^}]*)\}",
+            self.glass_css,
+            flags=re.S,
+        )
+        self.assertIsNotNone(match, "Missing explicit ::placeholder rule in glass.css")
+        block = match.group(1)
+        self.assertRegex(block, r"color:\s*var\(--text-placeholder\)\s*;")
+        self.assertRegex(block, r"opacity:\s*1\s*;")
+
+    def test_forced_colors_overrides_preserved(self):
+        self.assertIn("@media (forced-colors: active)", self.glass_css)
+
+
+@unittest.skipUnless(sync_playwright, "install Playwright to run computed-style contrast regressions")
+class ContrastComputedStyleTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.playwright = sync_playwright().start()
+        cls.addClassCleanup(cls.playwright.stop)
+        chromium = (
+            shutil.which("chromium")
+            or shutil.which("chromium-browser")
+            or shutil.which("google-chrome")
+        )
+        try:
+            cls.browser = cls.playwright.chromium.launch(executable_path=chromium, headless=True)
+        except PlaywrightError as exc:
+            raise unittest.SkipTest(f"a Playwright-compatible Chromium is needed: {exc}") from exc
+        cls.addClassCleanup(cls.browser.close)
+
+    def _open_page(self, theme: str):
+        context = self.browser.new_context(viewport={"width": 1280, "height": 900})
+        self.addCleanup(context.close)
+        context.add_init_script(
+            f"localStorage.setItem('zao-lang', 'en'); localStorage.setItem('zao-theme', {json.dumps(theme)});"
+        )
+        page = context.new_page()
+        page.set_default_timeout(5000)
+
+        def route(req_route):
+            path = urlsplit(req_route.request.url).path
+            if path == "/":
+                return req_route.fulfill(path=STATIC / "index.html")
+            if path.startswith("/static/"):
+                return req_route.fulfill(path=STATIC / path.removeprefix("/static/"))
+            if path == "/api/system":
+                return req_route.fulfill(json={"workbench_version": "0.7.0", "windows": {"zao": "0.1.0"}})
+            if path == "/api/system/telemetry":
+                return req_route.fulfill(json={"windows": {"zao": "0.1.0"}})
+            if path == "/api/queue":
+                return req_route.fulfill(json={"running": None, "queued": [], "background": [], "total": 0, "active_total": 0})
+            if path == "/api/history":
+                return req_route.fulfill(json={
+                    "stats": {"total": 2, "by_status": {"done": 2}, "by_kind": {"encode": 1, "train": 1}, "total_runtime_sec": 12},
+                    "records": [],
+                })
+            if path in ("/api/presets", "/api/egmof/status", "/api/libraries"):
+                return req_route.fulfill(json={"libraries": []})
+            return req_route.fulfill(json={})
+
+        page.route("http://workbench.test/**", route)
+        page.goto("http://workbench.test/")
+        page.evaluate(f"document.documentElement.setAttribute('data-theme', {json.dumps(theme)})")
+        return page
+
+    def test_theory_badges_toc_chips_and_placeholders_meet_wcag_aa_in_both_themes(self):
+        for theme in ("light", "dark"):
+            with self.subTest(theme=theme):
+                page = self._open_page(theme)
+
+                # Resolve theme surfaces & gradient stops from computed styles.
+                tokens = page.evaluate("""() => {
+                    const cs = getComputedStyle(document.documentElement);
+                    return {
+                        sky0: cs.getPropertyValue('--sky-0').trim(),
+                        glass: cs.getPropertyValue('--glass').trim(),
+                        glassInset: cs.getPropertyValue('--glass-inset').trim(),
+                        bgSubtle: cs.getPropertyValue('--bg-subtle').trim(),
+                        accentSoft: cs.getPropertyValue('--accent-soft').trim(),
+                        accentGrad: cs.getPropertyValue('--accent-grad').trim(),
+                        textMuted: cs.getPropertyValue('--text-muted').trim(),
+                    };
+                }""")
+                sky_rgb = _parse_rgb_or_hex(tokens["sky0"])[:3]
+                card_bg = _composite(_parse_rgb_or_hex(tokens["glass"]), sky_rgb)
+                hover_bg = _composite(_parse_rgb_or_hex(tokens["bgSubtle"]), card_bg)
+                active_bg = _composite(_parse_rgb_or_hex(tokens["accentSoft"]), card_bg)
+                input_bg = _composite(_parse_rgb_or_hex(tokens["glassInset"]), card_bg)
+                grad_stops = re.findall(r"#[0-9a-fA-F]{6}", tokens["accentGrad"])
+                self.assertGreaterEqual(len(grad_stops), 2)
+
+                # 1. Theory badges (.theory-no) and TOC numerals (.toc-no)
+                page.locator("#tab-btn-theory").click()
+                page.wait_for_selector(".theory-no")
+
+                theory_styles = page.evaluate("""() => Array.from(document.querySelectorAll('.theory-no')).map(el => {
+                    const cs = getComputedStyle(el);
+                    return { color: cs.color, opacity: cs.opacity };
+                })""")
+                self.assertEqual(len(theory_styles), 17)
+                for idx, st in enumerate(theory_styles, start=1):
+                    self.assertEqual(st["color"], "rgb(255, 255, 255)", f"{theme} .theory-no #{idx}")
+                    self.assertEqual(st["opacity"], "1", f"{theme} .theory-no #{idx}")
+                    fg = _parse_rgb_or_hex(st["color"])[:3]
+                    for stop in grad_stops:
+                        ratio = _contrast_ratio(fg, _parse_rgb_or_hex(stop)[:3])
+                        self.assertGreaterEqual(ratio, 4.5, f"{theme} .theory-no #{idx} vs {stop}: {ratio:.2f}")
+
+                toc_styles = page.evaluate("""() => Array.from(document.querySelectorAll('.toc-item')).map(item => {
+                    const no = item.querySelector('.toc-no');
+                    const cs = getComputedStyle(no);
+                    return { active: item.classList.contains('active'), color: cs.color, opacity: cs.opacity };
+                })""")
+                self.assertGreaterEqual(len(toc_styles), 17)
+                for st in toc_styles:
+                    self.assertEqual(st["opacity"], "1")
+                    bg = active_bg if st["active"] else card_bg
+                    ratio = _contrast_ratio(_parse_rgb_or_hex(st["color"])[:3], bg)
+                    self.assertGreaterEqual(ratio, 4.5, f"{theme} .toc-no active={st['active']}: {ratio:.2f}")
+                    if not st["active"]:
+                        hover_ratio = _contrast_ratio(_parse_rgb_or_hex(st["color"])[:3], hover_bg)
+                        self.assertGreaterEqual(hover_ratio, 4.5, f"{theme} .toc-no hover: {hover_ratio:.2f}")
+
+                # 2. History filter chip counters (.chip small)
+                page.locator("#tab-btn-history").click()
+                page.wait_for_selector(".chip small")
+                chip_styles = page.evaluate("""() => Array.from(document.querySelectorAll('.chip')).map(chip => {
+                    const sm = chip.querySelector('small');
+                    if (!sm) return null;
+                    const cs = getComputedStyle(sm);
+                    return { active: chip.classList.contains('active'), color: cs.color, opacity: cs.opacity };
+                }).filter(Boolean)""")
+                self.assertGreater(len(chip_styles), 0)
+                for st in chip_styles:
+                    self.assertEqual(st["opacity"], "1")
+                    bg = active_bg if st["active"] else card_bg
+                    ratio = _contrast_ratio(_parse_rgb_or_hex(st["color"])[:3], bg)
+                    self.assertGreaterEqual(ratio, 4.5, f"{theme} .chip small active={st['active']}: {ratio:.2f}")
+                    if not st["active"]:
+                        hover_ratio = _contrast_ratio(_parse_rgb_or_hex(st["color"])[:3], hover_bg)
+                        self.assertGreaterEqual(hover_ratio, 4.5, f"{theme} .chip small hover: {hover_ratio:.2f}")
+
+                # 3. Input and textarea ::placeholder styles
+                placeholders = page.evaluate("""() => Array.from(
+                    document.querySelectorAll('.input-text[placeholder], .input-select[placeholder], .code-textarea[placeholder]')
+                ).map(el => {
+                    const cs = getComputedStyle(el, '::placeholder');
+                    return { id: el.id, color: cs.color, opacity: cs.opacity };
+                })""")
+                self.assertGreaterEqual(len(placeholders), 10)
+                expected_ph_rgb = _parse_rgb_or_hex(tokens["textMuted"])[:3]
+                for ph in placeholders:
+                    self.assertEqual(ph["opacity"], "1", f"{theme} #{ph['id']} ::placeholder opacity")
+                    ph_rgb = _parse_rgb_or_hex(ph["color"])[:3]
+                    self.assertEqual(ph_rgb, expected_ph_rgb, f"{theme} #{ph['id']} ::placeholder color")
+                    ratio = _contrast_ratio(ph_rgb, input_bg)
+                    self.assertGreaterEqual(ratio, 4.5, f"{theme} #{ph['id']} ::placeholder ratio: {ratio:.2f}")
 
 
 if __name__ == "__main__":

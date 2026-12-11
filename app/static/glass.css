@@ -48,6 +48,9 @@
   --text-primary: #18212e;
   --text-secondary: #4a5668;
   --text-muted: #525e6f;
+  --text-on-accent: #ffffff;
+  --text-placeholder: var(--text-muted);
+  --text-counter: var(--text-muted);
 
   --accent: #b03624;
   --accent-hover: #962c1c;
@@ -121,6 +124,9 @@
   --text-primary: #e9eef6;
   --text-secondary: #a9b5c7;
   --text-muted: #95a4ba;
+  --text-on-accent: #ffffff;
+  --text-placeholder: var(--text-muted);
+  --text-counter: var(--text-muted);
 
   --accent: #f67e6a;
   --accent-hover: #ff9684;
@@ -839,6 +845,13 @@ html[data-lang="en"] .lang-toggle [data-opt="en"] {
   transition: border-color 0.18s var(--ease), box-shadow 0.18s var(--ease), background 0.18s;
 }
 
+.input-text::placeholder,
+.input-select::placeholder,
+.code-textarea::placeholder {
+  color: var(--text-placeholder);
+  opacity: 1;
+}
+
 .input-text:hover,
 .input-select:hover,
 .code-textarea:hover {
@@ -1260,6 +1273,11 @@ input[type="range"].slider::-moz-range-thumb {
 .theory-toc,
 .theory-section {
   border-radius: var(--radius-lg);
+}
+
+.theory-no,
+[data-theme="dark"] .theory-no {
+  color: var(--text-on-accent, #ffffff);
 }
 
 /* -------------------------------------------------------------------------
@@ -1877,7 +1895,11 @@ input[type="range"].slider::-moz-range-thumb {
 .chip small {
   margin-left: 4px;
   font-family: var(--font-mono);
-  opacity: 0.75;
+  color: var(--text-counter);
+}
+
+.chip.active small {
+  color: inherit;
 }
 
 .history-list {
