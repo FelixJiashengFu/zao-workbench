@@ -96,7 +96,34 @@ class WorkflowGuardTests(unittest.TestCase):
             self.assertNotIn("actions/setup-python@v5", text)
             self.assertNotIn("actions/cache@v4", text)
         arm = (ROOT / ".github" / "workflows" / "macos-arm64.yml").read_text(encoding="utf-8")
-        self.assertIn("actions/cache@v6", arm)
+        self.assertRegex(
+            arm,
+            r"uses:\s+actions/cache@[0-9a-f]{40}\s+#\s*v6(?:\.\d+\.\d+)?\b",
+        )
+
+    def test_all_workflow_actions_are_pinned_to_commit_shas(self):
+        pinned_re = re.compile(
+            r"^\s*(?:-\s*)?uses:\s+[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:\/[^\s@]+)?@[0-9a-f]{40}\s+#\s*v\d+(?:\.\d+)*\s*$"
+        )
+        for path in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
+            lines = path.read_text(encoding="utf-8").splitlines()
+            uses_lines = [line for line in lines if re.match(r"^\s*(?:-\s*)?uses:\s+", line)]
+            self.assertTrue(uses_lines, f"expected at least one uses: directive in {path.name}")
+            for line in uses_lines:
+                self.assertRegex(
+                    line,
+                    pinned_re,
+                    f"unpinned or uncommented action in {path.name}: {line!r}",
+                )
+
+    def test_dependabot_monitors_github_actions(self):
+        path = ROOT / ".github" / "dependabot.yml"
+        self.assertTrue(path.is_file(), "expected .github/dependabot.yml to exist")
+        text = path.read_text(encoding="utf-8")
+        self.assertRegex(text, r"(?m)^version:\s*2\s*$")
+        self.assertRegex(text, r'(?m)^\s*-\s*package-ecosystem:\s*["\']?github-actions["\']?\s*$')
+        self.assertRegex(text, r'(?m)^\s*directory:\s*["\']?/["\']?\s*$')
+        self.assertRegex(text, r'(?m)^\s*interval:\s*["\']?(?:daily|weekly|monthly)["\']?\s*$')
 
 
 class GlassCssPerformanceGuardTests(unittest.TestCase):
