@@ -105,6 +105,8 @@
 | `smiles` | `list[str]` | 必填 | 至少一个 |
 | `names` | `list[str] \| null` | `null` | 可选名称 |
 | `scaffold_type` | `str` | `"generic"` | `generic` / `murcko` |
+| `targets` | 数组或 `null` | `null` | 与 `smiles` 逐行对应，允许数值、字符串和空值 |
+| `target_col` | `str \| null` | `null` | 目标列名，最多 128 字符。有目标值时默认使用 `target`。导出时与固定列重名会追加 `_target` |
 | `split_mode` | `str` | `"kfold"` | `kfold` / `shuffle`，旧客户端值 `train_test` 等同 `shuffle` |
 | `n_splits` | `int` | `5` | `2–20` |
 | `test_size` | `float` | `0.2` | `0.05–0.95`（开区间） |
@@ -236,6 +238,8 @@ curl -fsS -X POST http://127.0.0.1:8765/api/inspect \
 取消时调用 `POST /api/jobs/{job_id}/cancel`。排队任务立即移出队列并进入 `cancelled`。运行中任务先进入 `cancelling`，在下一处安全检查点停止，EGMOF 和 WSL2 子进程任务会终止子进程树。对同一任务重复取消或取消已结束任务会返回当前状态。队列条目同时返回 `job_status`、`queue_position`、`cancellable` 和 `progress`。`total` 只统计模型任务队列内的 `running` 与 `queued`，`active_total` 还包括 `background` 中的库内检索与聚类等任务。
 
 `GET /api/history` 返回的记录可包含 `replay`。旧记录可能没有该字段。超过 500 行时，记录会省略大数组，有可用 CSV 时可从 `source_csv` 恢复。历史保留最近 300 条，`limit` 默认 50 且限制在 1–300。
+
+带目标列的大批量骨架划分可通过 `GET /api/history/{job_id}?restore_inputs=true` 从导出的 CSV 恢复名称、SMILES 和逐行目标值。
 
 ### 本机访问限制
 

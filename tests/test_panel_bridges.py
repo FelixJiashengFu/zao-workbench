@@ -72,7 +72,7 @@ class PanelBridgeStaticTests(unittest.TestCase):
     def test_server_scaffold_model_and_csv_sanitization(self):
         self.assertIn("targets: list[str | float | int | None] | None", self.server)
         self.assertIn("target_col: str | None", self.server)
-        self.assertIn('sanitize_csv_row(["name", "smiles", "scaffold", "split", target_col_name])', self.server)
+        self.assertIn("csv_header = sanitize_csv_row(fields)", self.server)
 
 
 class ScaffoldTargetApiTests(unittest.TestCase):
@@ -143,7 +143,7 @@ class ScaffoldTargetApiTests(unittest.TestCase):
                 json={
                     "smiles": ["c1ccccc1", "CCO"],
                     "names": ["Benzene", "Ethanol"],
-                    "targets": ["-2.13", "=cmd|' /C calc'!A0"],
+                    "targets": ["-2.13", "=1+1"],
                     "target_col": "logS",
                     "split_mode": "shuffle",
                     "test_size": 0.5,
@@ -154,13 +154,40 @@ class ScaffoldTargetApiTests(unittest.TestCase):
         self.assertEqual(data["target_col"], "logS")
         by_smi = {r["smiles"]: r for r in data["rows"]}
         self.assertEqual(by_smi["c1ccccc1"]["target"], "-2.13")
-        self.assertEqual(by_smi["CCO"]["target"], "=cmd|' /C calc'!A0")
+        self.assertEqual(by_smi["CCO"]["target"], "=1+1")
 
         csv_rows = self._download_csv_rows(data["output_csv_name"])
         self.assertEqual(csv_rows[0], ["name", "smiles", "scaffold", "split", "logS"])
         csv_by_smi = {r[1]: r for r in csv_rows[1:]}
         self.assertEqual(csv_by_smi["c1ccccc1"][4], "-2.13")
-        self.assertEqual(csv_by_smi["CCO"][4], "'=cmd|' /C calc'!A0")
+        self.assertEqual(csv_by_smi["CCO"][4], "'=1+1")
+
+    def test_labeled_scaffold_replay_preserves_columns_for_small_and_large_runs(self):
+        smiles = ["c1ccccc1", "CCO"]
+        names = ["Sample, A", "Sample B"]
+        targets = ["-2.13", "=1+1"]
+        for inline_limit in (500, 1):
+            with (
+                self.subTest(inline_limit=inline_limit),
+                mock.patch.object(self.server.job_history, "MAX_INLINE_REPLAY_ROWS", inline_limit),
+                mock.patch.object(self.server, "scaffold_groups", return_value=["ring", ""]),
+            ):
+                result = self.client.post("/api/scaffold", json={
+                    "smiles": smiles, "names": names, "targets": targets, "target_col": "split",
+                    "split_mode": "shuffle", "test_size": 0.5,
+                })
+                self.assertEqual(result.status_code, 200, result.text)
+                filename = result.json()["output_csv_name"]
+                self.assertEqual(self._download_csv_rows(filename)[0][-2:], ["split", "split_target"])
+                records = self.client.get("/api/history?kind=scaffold").json()["records"]
+                rec = next(r for r in records if r["replay"]["source_csv"] == filename)
+                self.assertEqual("targets" in rec["replay"], inline_limit >= len(smiles))
+                url = f"/api/history/{rec['job_id']}?restore_inputs=true"
+                detail = self.client.get(url)
+                self.assertEqual(detail.status_code, 200, detail.text)
+                replay = detail.json()["replay"]
+                self.assertEqual((replay["names"], replay["smiles"], replay["targets"]), (names, smiles, targets))
+                self.assertEqual(replay["target_col"], "split")
 
     def test_scaffold_rejects_mismatched_targets_length(self):
         resp = self.client.post(
@@ -404,6 +431,12 @@ class PanelBridgeBrowserTests(unittest.TestCase):
         expect(self.page.locator("#panel-encode")).to_have_class("tab-panel active")
         self.assertEqual(self.page.locator("#encode-smiles-input").input_value(), "MolTop,COc1ccc2cc(C(C)C(=O)O)ccc2c1")
 
+        self.page.locator("#tab-btn-train").click()
+        self.page.locator("#btn-pred-to-cluster").click()
+        expect(self.page.locator("#panel-encode")).to_be_visible()
+        expect(self.page.locator("#enc-prefix")).to_have_value("predict_cluster")
+        expect(self.page.locator("#encode-smiles-input")).to_have_value("MolTop,COc1ccc2cc(C(C)C(=O)O)ccc2c1")
+
         # Go back to Predict, Clear all, click Send to Scaffold -> error toast and does not overwrite
         self.page.locator("#tab-btn-train").click()
         self.page.locator("#btn-pred-clear").click()
@@ -445,9 +478,26 @@ class PanelBridgeBrowserTests(unittest.TestCase):
         expect(self.page.locator("#btn-scaffold-to-train")).to_be_disabled()
         self.assertTrue(self.page.locator("#btn-scaffold-to-train").get_attribute("title"))
 
+    def test_replaying_a_large_scaffold_restores_targets_to_the_form(self):
+        compact = {"source_csv": "split.csv", "truncated": True, "total_rows": 2,
+                   "target_col": "logS", "csv_target_col": "logS"}
+        record = {"job_id": "sc1", "kind": "scaffold", "status": "done", "engine": "local", "replay": compact}
+        stats = {"total": 1, "by_kind": {"scaffold": 1}, "by_status": {"done": 1}, "total_runtime_sec": 0}
+        restored = {**compact, "smiles": ["CCO", "c1ccccc1"], "names": ["A", "B"], "targets": ["-1.5", "0"]}
+        self.page.route("**/api/history?*", lambda route: route.fulfill(json={"stats": stats, "records": [record]}))
+        self.page.route("**/api/history/sc1?restore_inputs=true", lambda route: route.fulfill(json={**record, "replay": restored}))
+        self.page.locator("#tab-btn-history").click()
+        self.page.locator('details[data-id="sc1"] summary').click()
+        with self.page.expect_request(lambda request: request.url.endswith("/api/scaffold")):
+            self.page.locator('[data-replay-run="sc1"]').click()
+        expect(self.page.locator("#scaffold-results")).to_be_visible()
+        self.assertEqual(self.scaffold_payloads[-1]["targets"], ["-1.5", "0"])
+        self.assertEqual(self.scaffold_payloads[-1]["target_col"], "logS")
+
     def test_search_cluster_and_egmof_selection_handoffs(self):
         # 1. Search selection
         self.page.locator("#tab-btn-search").click()
+        expect(self.page.locator("#search-query-index")).to_have_value("0")
         self.page.locator("#btn-run-search").click()
         expect(self.page.locator("#search-bridge-bar")).to_be_visible()
         expect(self.page.locator("#search-bridge-meta")).to_have_text("3 of 3 hit(s) selected")

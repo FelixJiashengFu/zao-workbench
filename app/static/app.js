@@ -2237,6 +2237,11 @@
         if (typeof currentText === "string" && currentText !== ctx.lastText) return null;
         return { targets: ctx.targets.slice(), target_col: ctx.targetCol };
       },
+      restoreTargets(column, values) {
+        ctx.targetCol = column;
+        ctx.targets = values;
+        ctx.lastText = textarea.value;
+      },
     };
   }
 
@@ -3028,8 +3033,9 @@
         toast: t("predict.toast_sent_search", { n: molecules.length, name: molecules[0].name || molecules[0].smiles }),
       });
     } else if (target === "cluster") {
-      handoffToPanel("cluster", {
+      handoffToPanel("encode", {
         molecules,
+        prefix: "predict_cluster",
         toast: t("predict.toast_sent_cluster", { n: molecules.length }),
       });
     } else {
@@ -4066,6 +4072,9 @@
       }
       $("scaffold-smiles-input").value = lines;
       scaffoldImporter.reset();
+      if (payload.targetCol && Array.isArray(payload.targets) && payload.targets.length === molecules.length) {
+        scaffoldImporter.restoreTargets(payload.targetCol, payload.targets);
+      }
       activateTab("tab-btn-scaffold", { focusTarget: "panel" });
       if (!payload.silent) {
         showToast(payload.toast || t("handoff.toast_scaffold", { n: count }));
@@ -5764,7 +5773,7 @@
 
   async function replayHistoryRecord(rec, opts = {}) {
     const autoRun = Boolean(opts.autoRun);
-    const replay = rec?.replay;
+    let replay = rec?.replay;
     if (!replay || typeof replay !== "object") return;
     const kind = rec.kind;
     const panelName = kindLabel(kind);
@@ -5858,6 +5867,15 @@
     }
 
     if (kind === "scaffold") {
+      if (replay.truncated && replay.csv_target_col) {
+        try {
+          const detail = await apiJson(`/api/history/${encodeURIComponent(rec.job_id)}?restore_inputs=true`);
+          replay = detail.replay;
+        } catch (err) {
+          showToast(t("history.toast_csv_fallback_err", { file: replay.source_csv, msg: err.message }), "error");
+          return;
+        }
+      }
       if (replay.scaffold_type) $("scaf-type").value = String(replay.scaffold_type);
       if (replay.split_mode) {
         $("scaf-mode").value = String(replay.split_mode);
@@ -5870,7 +5888,7 @@
       }
       const { molecules, error } = await resolveReplayMolecules(replay);
       if (molecules.length) {
-        await handoffToPanel("scaffold", { molecules, silent: true });
+        await handoffToPanel("scaffold", { molecules, targetCol: replay.target_col, targets: replay.targets, silent: true });
       } else {
         activateTab("tab-btn-scaffold");
       }
