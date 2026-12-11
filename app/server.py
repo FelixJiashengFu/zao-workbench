@@ -1029,6 +1029,8 @@ VALID_SCAFFOLD_TYPES = ("generic", "murcko")
 class ScaffoldRequest(BaseModel):
     smiles: list[str] = Field(max_length=MAX_SMILES_PER_REQUEST)
     names: list[str] | None = Field(default=None, max_length=MAX_SMILES_PER_REQUEST)
+    targets: list[str | float | int | None] | None = Field(default=None, max_length=MAX_SMILES_PER_REQUEST)
+    target_col: str | None = Field(default=None, max_length=128)
     scaffold_type: Literal["generic", "murcko"] = "generic"
     split_mode: str = "kfold"
     n_splits: int = Field(default=5, ge=2, le=20)
@@ -2285,6 +2287,14 @@ def split_scaffolds(req: ScaffoldRequest):
     if len(names) != len(req.smiles):
         names = [f"Mol_{i + 1}" for i in range(len(req.smiles))]
 
+    has_targets = req.targets is not None
+    if has_targets and len(req.targets) != len(req.smiles):
+        raise HTTPException(
+            status_code=400,
+            detail=f"targets 长度 ({len(req.targets)}) 与 smiles 长度 ({len(req.smiles)}) 不一致",
+        )
+    target_col_name = (req.target_col or "target").strip() or "target" if has_targets else None
+
     try:
         groups = scaffold_groups(req.smiles, scaffold=req.scaffold_type)
     except ValueError as exc:
@@ -2341,11 +2351,31 @@ def split_scaffolds(req: ScaffoldRequest):
         raise HTTPException(status_code=400, detail="非法输出路径")
     with out_csv.open("w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
-        writer.writerow(["name", "smiles", "scaffold", "split"])
-        for nm, smi, scaf, split_val in zip(names, req.smiles, groups, assignments, strict=True):
-            writer.writerow(sanitize_csv_row([nm, smi, str(scaf), split_val]))
+        if has_targets:
+            writer.writerow(sanitize_csv_row(["name", "smiles", "scaffold", "split", target_col_name]))
+            for nm, smi, scaf, split_val, tgt in zip(
+                names, req.smiles, groups, assignments, req.targets, strict=True
+            ):
+                writer.writerow(sanitize_csv_row([nm, smi, str(scaf), split_val, "" if tgt is None else tgt]))
+        else:
+            writer.writerow(["name", "smiles", "scaffold", "split"])
+            for nm, smi, scaf, split_val in zip(names, req.smiles, groups, assignments, strict=True):
+                writer.writerow(sanitize_csv_row([nm, smi, str(scaf), split_val]))
 
     max_cluster_pct = round(100.0 * sorted_scaffolds[0][1] / len(req.smiles), 1)
+    rows = []
+    for i in range(len(req.smiles)):
+        row_obj = {
+            "index": i,
+            "name": names[i],
+            "smiles": req.smiles[i],
+            "scaffold": str(groups[i]) if groups[i] else "(Acyclic)",
+            "split": assignments[i],
+        }
+        if has_targets:
+            row_obj["target"] = req.targets[i]
+        rows.append(row_obj)
+
     res = {
         "total_molecules": len(req.smiles),
         "unique_scaffolds": n_unique,
@@ -2353,17 +2383,10 @@ def split_scaffolds(req: ScaffoldRequest):
         "max_cluster_pct": max_cluster_pct,
         "output_csv_name": out_csv.name,
         "top_scaffolds": top_scaffolds,
-        "rows": [
-            {
-                "index": i,
-                "name": names[i],
-                "smiles": req.smiles[i],
-                "scaffold": str(groups[i]) if groups[i] else "(Acyclic)",
-                "split": assignments[i],
-            }
-            for i in range(len(req.smiles))
-        ],
+        "rows": rows,
     }
+    if has_targets:
+        res["target_col"] = target_col_name
     record_history(
         job_id,
         "scaffold",

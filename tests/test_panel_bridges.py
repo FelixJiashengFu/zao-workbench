@@ -1,0 +1,501 @@
+"""Regression and browser E2E tests for panel sort, filter, selection, and bridge bars."""
+
+from __future__ import annotations
+
+import csv
+import io
+import os
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+from urllib.parse import urlsplit
+
+try:
+    from playwright.sync_api import Error, expect, sync_playwright
+except ImportError:
+    sync_playwright = None
+
+ROOT = Path(__file__).resolve().parents[1]
+STATIC = ROOT / "app" / "static"
+INDEX_HTML = STATIC / "index.html"
+APP_JS = STATIC / "app.js"
+SERVER_PY = ROOT / "app" / "server.py"
+
+
+class PanelBridgeStaticTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.index = INDEX_HTML.read_text(encoding="utf-8")
+        cls.app = APP_JS.read_text(encoding="utf-8")
+        cls.server = SERVER_PY.read_text(encoding="utf-8")
+
+    def test_predict_and_scaffold_bridge_controls_exist(self):
+        for el_id in (
+            "pred-sort-select",
+            "pred-filter-exclude-nan",
+            "pred-filter-min",
+            "pred-filter-max",
+            "pred-filter-top-n",
+            "pred-bridge-bar",
+            "pred-bridge-meta",
+            "pred-select-all",
+            "btn-pred-select-all",
+            "btn-pred-clear",
+            "btn-pred-to-encode",
+            "btn-pred-to-scaffold",
+            "btn-pred-to-cluster",
+            "btn-pred-to-search",
+            "scaffold-csv-target-col",
+            "scaffold-bridge-bar",
+            "scaffold-bridge-meta",
+            "scaffold-split-filter",
+            "scaffold-select-all",
+            "scaffold-target-th",
+            "btn-scaffold-select-all",
+            "btn-scaffold-clear",
+            "btn-scaffold-to-train",
+            "btn-scaffold-to-predict",
+            "btn-scaffold-to-encode",
+            "egmof-select-all-linkers",
+            "egmof-linker-bridge-meta",
+            "btn-egmof-linker-select-all",
+            "btn-egmof-linker-clear",
+            "btn-search-select-all",
+            "btn-search-clear",
+            "btn-cluster-select-all",
+            "btn-cluster-clear",
+        ):
+            self.assertIn(f'id="{el_id}"', self.index, f"missing #{el_id} in index.html")
+
+    def test_server_scaffold_model_and_csv_sanitization(self):
+        self.assertIn("targets: list[str | float | int | None] | None", self.server)
+        self.assertIn("target_col: str | None", self.server)
+        self.assertIn('sanitize_csv_row(["name", "smiles", "scaffold", "split", target_col_name])', self.server)
+
+
+class ScaffoldTargetApiTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        try:
+            import fastapi  # noqa: F401
+            import httpx  # noqa: F401
+            import numpy  # noqa: F401
+            from fastapi.testclient import TestClient
+        except ImportError as exc:
+            raise unittest.SkipTest(f"runtime HTTP dependencies not installed: {exc}") from exc
+
+        cls.tmp = Path(tempfile.mkdtemp(prefix="zao_scaffold_target_"))
+        cls._env_patch = mock.patch.dict(os.environ, {"ZAO_OUTPUTS_DIR": str(cls.tmp / "outputs")})
+        cls._env_patch.start()
+
+        import app.server as srv
+
+        cls.server = srv
+        cls._orig = (srv.OUTPUTS_DIR, srv.MODELS_DIR, srv.JOBS_DIR)
+        srv.OUTPUTS_DIR = cls.tmp / "outputs"
+        srv.MODELS_DIR = cls.tmp / "models"
+        srv.JOBS_DIR = cls.tmp / "jobs"
+        for d in (srv.OUTPUTS_DIR, srv.MODELS_DIR, srv.JOBS_DIR, srv.JOBS_DIR / "history"):
+            d.mkdir(parents=True, exist_ok=True)
+        cls.client = TestClient(srv.app)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.OUTPUTS_DIR, cls.server.MODELS_DIR, cls.server.JOBS_DIR = cls._orig
+        cls._env_patch.stop()
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def _download_csv_rows(self, filename: str) -> list[list[str]]:
+        resp = self.client.get(f"/api/download/outputs/{filename}")
+        self.assertEqual(resp.status_code, 200)
+        return list(csv.reader(io.StringIO(resp.text)))
+
+    def test_scaffold_without_targets_is_backward_compatible(self):
+        fake_groups = lambda smiles, scaffold="generic": [  # noqa: E731
+            "c1ccccc1" if "c1ccccc1" in s else "" for s in smiles
+        ]
+        with mock.patch.object(self.server, "scaffold_groups", side_effect=fake_groups):
+            resp = self.client.post(
+                "/api/scaffold",
+                json={
+                    "smiles": ["c1ccccc1", "CCO"],
+                    "names": ["Benzene", "Ethanol"],
+                    "split_mode": "shuffle",
+                    "test_size": 0.5,
+                },
+            )
+        self.assertEqual(resp.status_code, 200, resp.text)
+        data = resp.json()
+        self.assertNotIn("target_col", data)
+        self.assertNotIn("target", data["rows"][0])
+        csv_rows = self._download_csv_rows(data["output_csv_name"])
+        self.assertEqual(csv_rows[0], ["name", "smiles", "scaffold", "split"])
+
+    def test_scaffold_with_targets_preserves_json_and_sanitizes_csv(self):
+        fake_groups = lambda smiles, scaffold="generic": [  # noqa: E731
+            "c1ccccc1" if "c1ccccc1" in s else "" for s in smiles
+        ]
+        with mock.patch.object(self.server, "scaffold_groups", side_effect=fake_groups):
+            resp = self.client.post(
+                "/api/scaffold",
+                json={
+                    "smiles": ["c1ccccc1", "CCO"],
+                    "names": ["Benzene", "Ethanol"],
+                    "targets": ["-2.13", "=cmd|' /C calc'!A0"],
+                    "target_col": "logS",
+                    "split_mode": "shuffle",
+                    "test_size": 0.5,
+                },
+            )
+        self.assertEqual(resp.status_code, 200, resp.text)
+        data = resp.json()
+        self.assertEqual(data["target_col"], "logS")
+        by_smi = {r["smiles"]: r for r in data["rows"]}
+        self.assertEqual(by_smi["c1ccccc1"]["target"], "-2.13")
+        self.assertEqual(by_smi["CCO"]["target"], "=cmd|' /C calc'!A0")
+
+        csv_rows = self._download_csv_rows(data["output_csv_name"])
+        self.assertEqual(csv_rows[0], ["name", "smiles", "scaffold", "split", "logS"])
+        csv_by_smi = {r[1]: r for r in csv_rows[1:]}
+        self.assertEqual(csv_by_smi["c1ccccc1"][4], "-2.13")
+        self.assertEqual(csv_by_smi["CCO"][4], "'=cmd|' /C calc'!A0")
+
+    def test_scaffold_rejects_mismatched_targets_length(self):
+        resp = self.client.post(
+            "/api/scaffold",
+            json={
+                "smiles": ["c1ccccc1", "CCO"],
+                "targets": [-2.13],
+                "target_col": "logS",
+            },
+        )
+        self.assertEqual(resp.status_code, 400)
+
+
+@unittest.skipUnless(sync_playwright, "install Playwright to run browser regressions")
+class PanelBridgeBrowserTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.playwright = sync_playwright().start()
+        cls.addClassCleanup(cls.playwright.stop)
+        chromium = (
+            shutil.which("google-chrome")
+            or shutil.which("chromium")
+            or shutil.which("chromium-browser")
+        )
+        try:
+            cls.browser = cls.playwright.chromium.launch(
+                executable_path=chromium,
+                headless=True,
+                args=["--no-sandbox"],
+            )
+        except Error as exc:
+            raise unittest.SkipTest(f"a Playwright-compatible Chromium is needed: {exc}") from exc
+        cls.addClassCleanup(cls.browser.close)
+
+    def setUp(self):
+        self.context = self.browser.new_context(viewport={"width": 1440, "height": 900})
+        self.addCleanup(self.context.close)
+        self.context.add_init_script("localStorage.setItem('zao-lang', 'en')")
+        self.page = self.context.new_page()
+        self.page.set_default_timeout(5000)
+        self.errors = []
+        self.preflight_payloads = []
+        self.scaffold_payloads = []
+        self.page.on("pageerror", lambda error: self.errors.append(str(error)))
+        self.page.route("http://workbench.test/**", self.route)
+        self.page.goto("http://workbench.test/")
+        expect(self.page.locator("#zao-version-pill")).to_have_text("v0.6.0")
+
+    def tearDown(self):
+        self.assertEqual(self.errors, [])
+
+    def route(self, route):
+        url = urlsplit(route.request.url)
+        path = url.path
+        if path == "/":
+            return route.fulfill(path=STATIC / "index.html")
+        if path.startswith("/static/"):
+            return route.fulfill(path=STATIC / path.removeprefix("/static/"))
+        if path == "/api/system":
+            return route.fulfill(json={
+                "workbench_version": "0.6.0",
+                "windows": {"zao": "0.1.0"},
+                "ram": {"avail_gb": 8, "total_gb": 16},
+                "models": [{"name": "demo_esol", "task_type": "regression", "score_str": "R2=0.89"}],
+            })
+        if path == "/api/system/telemetry":
+            return route.fulfill(json={"windows": {"zao": "0.1.0"}, "ram": {"avail_gb": 8, "total_gb": 16}})
+        if path in ("/api/presets", "/api/egmof/status"):
+            return route.fulfill(json={})
+        if path == "/api/queue":
+            return route.fulfill(json={"running": None, "queued": [], "background": [], "total": 0, "active_total": 0})
+        if path == "/api/history":
+            return route.fulfill(json={"stats": {"total": 0, "by_status": {}, "by_kind": {}, "total_runtime_sec": 0}, "records": []})
+        if path == "/api/inspect":
+            return route.fulfill(json={"summary": {"total": 0, "eligible": 0}, "items": []})
+        if path == "/api/preflight":
+            self.preflight_payloads.append(route.request.post_data_json)
+            return route.fulfill(json={"n_total": 2, "n_valid": 2, "recommendations": [], "target_profile": {"kind": "regression"}})
+        if path == "/api/predict":
+            return route.fulfill(json={"job_id": "pred1"})
+        if path == "/api/jobs/pred1":
+            return route.fulfill(json={
+                "id": "pred1",
+                "status": "done",
+                "logs": ["Done"],
+                "result": {
+                    "elapsed_sec": 0.4,
+                    "output_csv_name": "pred_out.csv",
+                    "rows": [
+                        {"index": 0, "name": "MolA", "smiles": "CC(=O)Oc1ccccc1C(=O)O", "prediction": -2.48},
+                        {"index": 1, "name": "MolNaN", "smiles": "BAD_SMILES", "prediction": None},
+                        {"index": 2, "name": "MolTop", "smiles": "COc1ccc2cc(C(C)C(=O)O)ccc2c1", "prediction": -1.12},
+                        {"index": 3, "name": "MolLow", "smiles": "CN1C=NC2=C1C(=O)N(C(=O)N2C)C", "prediction": -4.65},
+                    ],
+                },
+            })
+        if path == "/api/parse-csv":
+            return route.fulfill(json={
+                "columns": ["name", "smiles", "logS"],
+                "smiles_col": "smiles",
+                "target_candidates": ["name", "logS"],
+                "row_count": 3,
+                "rows": [
+                    {"name": "Aspirin", "smiles": "CC(=O)Oc1ccccc1C(=O)O", "logS": "-1.82"},
+                    {"name": "Naproxen", "smiles": "COc1ccc2cc(C(C)C(=O)O)ccc2c1", "logS": "-2.15"},
+                    {"name": "Ethanol", "smiles": "CCO", "logS": "0.10"},
+                ],
+            })
+        if path == "/api/scaffold":
+            body = route.request.post_data_json
+            self.scaffold_payloads.append(body)
+            has_targets = "targets" in body and body["targets"] is not None
+            splits = ["Train", "Train", "Test"]
+            rows = []
+            for i, smi in enumerate(body["smiles"]):
+                r = {
+                    "index": i,
+                    "name": (body.get("names") or [f"Mol_{i + 1}" for _ in body["smiles"]])[i],
+                    "smiles": smi,
+                    "scaffold": "c1ccccc1" if "c1" in smi else "(Acyclic)",
+                    "split": splits[i % len(splits)],
+                }
+                if has_targets:
+                    r["target"] = body["targets"][i]
+                rows.append(r)
+            resp = {
+                "total_molecules": len(rows),
+                "unique_scaffolds": 2,
+                "max_cluster_count": 2,
+                "max_cluster_pct": 66.7,
+                "output_csv_name": "scaf_out.csv",
+                "top_scaffolds": [{"scaffold": "c1ccccc1", "label": "c1ccccc1", "count": 2, "svg": None}],
+                "rows": rows,
+            }
+            if has_targets:
+                resp["target_col"] = body.get("target_col") or "target"
+            return route.fulfill(json=resp)
+        if path == "/api/libraries":
+            return route.fulfill(json={"libraries": [
+                {"stem": "demo_lib", "usable": True, "n_molecules": 10, "dim": 2, "size_kb": 1, "mtime": ""}
+            ]})
+        if path.endswith("/molecules"):
+            return route.fulfill(json={
+                "library": "demo_lib", "offset": 0, "total": 1, "filtered_total": 1, "has_more": False,
+                "molecules": [{"index": 0, "name": "QueryMol", "ok": True}],
+            })
+        if path == "/api/search":
+            return route.fulfill(json={"job_id": "search1"})
+        if path == "/api/jobs/search1":
+            return route.fulfill(json={
+                "id": "search1",
+                "status": "done",
+                "logs": ["Done"],
+                "result": {
+                    "library": "demo_lib",
+                    "library_size": 10,
+                    "returned": 3,
+                    "query_is_new": False,
+                    "query_label": "QueryMol",
+                    "query_svg": None,
+                    "top_score": 0.95,
+                    "output_csv_name": "search_out.csv",
+                    "hits": [
+                        {"rank": 1, "index": 1, "name": "Hit1", "smiles": "CCO", "score": 0.95, "svg": None},
+                        {"rank": 2, "index": 2, "name": "Hit2", "smiles": "CCC", "score": 0.85, "svg": None},
+                        {"rank": 3, "index": 3, "name": "Hit3", "smiles": "CCCC", "score": 0.75, "svg": None},
+                    ],
+                },
+            })
+        if path == "/api/cluster":
+            return route.fulfill(json={"job_id": "cl1"})
+        if path == "/api/jobs/cl1":
+            return route.fulfill(json={
+                "id": "cl1",
+                "status": "done",
+                "logs": ["Done"],
+                "result": {
+                    "library": "demo_lib",
+                    "library_size": 10,
+                    "n_molecules": 10,
+                    "n_picked": 2,
+                    "silhouette": 0.52,
+                    "pick_spread": {"min_distance": 0.3, "mean_distance": 0.5},
+                    "output_csv_name": "cluster_out.csv",
+                    "pca": {
+                        "explained_ratio": [0.55, 0.25],
+                        "points": [
+                            {"index": 0, "x": -0.5, "y": 0.2, "c": 0, "name": "Rep0", "smiles": "c1ccccc1"},
+                            {"index": 1, "x": 0.5, "y": -0.2, "c": 1, "name": "Rep1", "smiles": "CCO"},
+                        ],
+                    },
+                    "clusters": [
+                        {"id": 0, "size": 5, "share": 0.5, "mean_similarity": 0.9, "representative": {"index": 0, "name": "Rep0", "smiles": "c1ccccc1", "svg": None}},
+                        {"id": 1, "size": 5, "share": 0.5, "mean_similarity": 0.8, "representative": {"index": 1, "name": "Rep1", "smiles": "CCO", "svg": None}},
+                    ],
+                    "picked": [
+                        {"rank": 1, "index": 2, "name": "Pick1", "smiles": "CCC", "cluster": 0, "svg": None},
+                        {"rank": 2, "index": 3, "name": "Pick2", "smiles": "CCCC", "cluster": 1, "svg": None},
+                    ],
+                },
+            })
+        if path == "/api/egmof/extract-linkers":
+            return route.fulfill(json={
+                "mofs": [],
+                "summary": {"mof_count": 1, "unique_linkers": 2, "known_linkers": 1, "novel_linkers": 1, "eligible_linkers": 2},
+                "linkers": [
+                    {"index": 0, "linker_id": "L1", "is_novel": False, "cn": 2, "caps_applied": "-COOH", "capped_smiles": "O=C(O)c1ccc(C(=O)O)cc1", "mof_count": 1, "source_mofs": [], "inspection": {"eligible": True, "mw": 166.1}},
+                    {"index": 1, "linker_id": "L2", "is_novel": True, "cn": 2, "caps_applied": "-COOH", "capped_smiles": "O=C(O)c1ccncc1", "mof_count": 1, "source_mofs": [], "inspection": {"eligible": True, "mw": 123.1}},
+                ],
+            })
+        return route.fulfill(status=404, json={"detail": f"unhandled {path}"})
+
+    def test_predict_sort_filter_selection_and_handoff(self):
+        self.page.locator("#tab-btn-train").click()
+        self.page.locator("#pred-smiles-input").fill("MolA,CC(=O)Oc1ccccc1C(=O)O\nMolNaN,BAD_SMILES\nMolTop,COc1ccc2cc(C(C)C(=O)O)ccc2c1\nMolLow,CN1C=NC2=C1C(=O)N(C(=O)N2C)C")
+        self.page.locator("#btn-run-predict").click()
+        expect(self.page.locator("#pred-results")).to_be_visible()
+        expect(self.page.locator("#pred-bridge-meta")).to_have_text("4 of 4 molecules selected")
+
+        # Sort descending places NaN at bottom
+        self.page.locator("#pred-sort-select").select_option("pred_desc")
+        names = self.page.locator("#pred-result-tbody tr td:nth-child(3)").all_text_contents()
+        self.assertEqual(names, ["MolTop", "MolA", "MolLow", "MolNaN"])
+
+        # Exclude NaN removes NaN row
+        self.page.locator("#pred-filter-exclude-nan").check()
+        names = self.page.locator("#pred-result-tbody tr td:nth-child(3)").all_text_contents()
+        self.assertEqual(names, ["MolTop", "MolA", "MolLow"])
+        expect(self.page.locator("#pred-bridge-meta")).to_have_text("3 of 3 molecules selected")
+
+        # Top N = 2 limits display to top 2
+        self.page.locator("#pred-filter-top-n").fill("2")
+        names = self.page.locator("#pred-result-tbody tr td:nth-child(3)").all_text_contents()
+        self.assertEqual(names, ["MolTop", "MolA"])
+        expect(self.page.locator("#pred-bridge-meta")).to_have_text("2 of 2 molecules selected")
+
+        # Uncheck 2nd row -> 1 of 2 selected -> Send to Encode sends only MolTop
+        self.page.locator("#pred-result-tbody .pred-row-check").nth(1).uncheck()
+        expect(self.page.locator("#pred-bridge-meta")).to_have_text("1 of 2 molecules selected")
+        self.page.locator("#btn-pred-to-encode").click()
+        expect(self.page.locator("#panel-encode")).to_have_class("tab-panel active")
+        self.assertEqual(self.page.locator("#encode-smiles-input").input_value(), "MolTop,COc1ccc2cc(C(C)C(=O)O)ccc2c1")
+
+        # Go back to Predict, Clear all, click Send to Scaffold -> error toast and does not overwrite
+        self.page.locator("#tab-btn-train").click()
+        self.page.locator("#btn-pred-clear").click()
+        expect(self.page.locator("#pred-bridge-meta")).to_have_text("0 of 2 molecules selected")
+        self.page.locator("#btn-pred-to-scaffold").click()
+        expect(self.page.locator("#panel-train")).to_have_class("tab-panel active")
+        expect(self.page.locator('[role="alert"]')).to_contain_text("Select at least 1 molecule")
+
+    def test_scaffold_target_passthrough_and_send_to_train(self):
+        self.page.locator("#tab-btn-scaffold").click()
+        self.page.locator("#scaffold-file-input").set_input_files({
+            "name": "esol.csv",
+            "mimeType": "text/csv",
+            "buffer": b"name,smiles,logS\nAspirin,CC(=O)Oc1ccccc1C(=O)O,-1.82\nNaproxen,COc1ccc2cc(C(C)C(=O)O)ccc2c1,-2.15\nEthanol,CCO,0.10\n",
+        })
+        expect(self.page.locator("#scaffold-csv-target-col")).to_have_value("logS")
+
+        self.page.locator("#btn-run-scaffold").click()
+        expect(self.page.locator("#scaffold-results")).to_be_visible()
+        self.assertEqual(self.scaffold_payloads[-1]["target_col"], "logS")
+        self.assertEqual(self.scaffold_payloads[-1]["targets"], ["-1.82", "-2.15", "0.10"])
+        expect(self.page.locator("#scaffold-target-th")).to_be_visible()
+        expect(self.page.locator("#scaffold-target-th")).to_have_text("logS")
+
+        # Filter to Train split -> 2 rows selected -> Send to Train
+        self.page.locator("#scaffold-split-filter").select_option("Train")
+        expect(self.page.locator("#scaffold-bridge-meta")).to_have_text("2 of 2 molecules selected")
+        expect(self.page.locator("#btn-scaffold-to-train")).to_be_enabled()
+        self.page.locator("#btn-scaffold-to-train").click()
+        expect(self.page.locator("#panel-train")).to_have_class("tab-panel active")
+        self.assertEqual(len(self.preflight_payloads), 1)
+        self.assertEqual(len(self.preflight_payloads[0]["smiles"]), 2)
+        self.assertEqual(self.preflight_payloads[0]["y"], [-1.82, -2.15])
+
+        # Re-run without target column -> Send to Train disabled with tooltip
+        self.page.locator("#tab-btn-scaffold").click()
+        self.page.locator("#scaffold-csv-target-col").select_option("")
+        self.page.locator("#btn-run-scaffold").click()
+        expect(self.page.locator("#btn-scaffold-to-train")).to_be_disabled()
+        self.assertTrue(self.page.locator("#btn-scaffold-to-train").get_attribute("title"))
+
+    def test_search_cluster_and_egmof_selection_handoffs(self):
+        # 1. Search selection
+        self.page.locator("#tab-btn-search").click()
+        self.page.locator("#btn-run-search").click()
+        expect(self.page.locator("#search-bridge-bar")).to_be_visible()
+        expect(self.page.locator("#search-bridge-meta")).to_have_text("3 of 3 hit(s) selected")
+        self.page.locator("#search-hit-grid .search-hit-check").nth(0).uncheck()
+        self.page.locator("#search-hit-grid .search-hit-check").nth(2).uncheck()
+        expect(self.page.locator("#search-bridge-meta")).to_have_text("1 of 3 hit(s) selected")
+        self.page.locator("#btn-search-to-predict").click()
+        self.assertEqual(self.page.locator("#pred-smiles-input").input_value(), "Hit2,CCC")
+
+        # 2. Cluster selection (MaxMin picks + Reps)
+        self.page.locator("#tab-btn-cluster").click()
+        self.page.locator("#btn-run-cluster").click()
+        expect(self.page.locator("#cluster-results")).to_be_visible()
+        expect(self.page.locator("#cluster-bridge-meta")).to_have_text("2 of 2 MaxMin pick(s) selected")
+        self.page.locator("#cluster-pick-grid .cluster-pick-check").nth(0).uncheck()
+        expect(self.page.locator("#cluster-bridge-meta")).to_have_text("1 of 2 MaxMin pick(s) selected")
+        self.page.locator("#btn-cluster-to-scaffold").click()
+        self.assertEqual(self.page.locator("#scaffold-smiles-input").input_value(), "Pick2,CCCC")
+
+        self.page.locator("#tab-btn-cluster").click()
+        self.page.locator("#cluster-bridge-src-reps").click()
+        expect(self.page.locator("#cluster-bridge-meta")).to_have_text("2 of 2 cluster representative(s) selected")
+        self.page.locator("#cluster-list .cluster-rep-check").nth(1).uncheck()
+        expect(self.page.locator("#cluster-bridge-meta")).to_have_text("1 of 2 cluster representative(s) selected")
+        self.page.locator("#btn-cluster-to-encode").click()
+        self.assertEqual(self.page.locator("#encode-smiles-input").input_value(), "Rep0,c1ccccc1")
+
+        # 3. EGMOF Linkers card <-> table sync and zero-selection guard
+        self.page.locator("#tab-btn-egmof").click()
+        self.page.locator("#egmof-mof-input").fill("pcu+N1+E1")
+        self.page.locator("#btn-extract-linkers").click()
+        expect(self.page.locator("#egmof-linker-results")).to_be_visible()
+        expect(self.page.locator("#egmof-linker-bridge-meta")).to_have_text("2 of 2 linker(s) selected")
+        # Uncheck card 0 -> table checkbox 0 syncs automatically
+        self.page.locator("#egmof-linker-grid .egmof-linker-card-check").nth(0).uncheck()
+        expect(self.page.locator("#egmof-linker-tbody .egmof-linker-check").nth(0)).not_to_be_checked()
+        expect(self.page.locator("#egmof-linker-bridge-meta")).to_have_text("1 of 2 linker(s) selected")
+        self.page.locator("#btn-send-zao-predict").click()
+        self.assertEqual(self.page.locator("#pred-smiles-input").input_value(), "L2,O=C(O)c1ccncc1")
+
+        # Zero selection guard does not overwrite destination
+        self.page.locator("#tab-btn-egmof").click()
+        self.page.locator("#btn-egmof-linker-clear").click()
+        expect(self.page.locator("#egmof-linker-bridge-meta")).to_have_text("0 of 2 linker(s) selected")
+        self.page.locator("#btn-send-zao-predict").click()
+        expect(self.page.locator("#panel-egmof")).to_have_class("tab-panel active")
+        self.assertEqual(self.page.locator("#pred-smiles-input").input_value(), "L2,O=C(O)c1ccncc1")
+
+
+if __name__ == "__main__":
+    unittest.main()

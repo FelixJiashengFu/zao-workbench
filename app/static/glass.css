@@ -2392,6 +2392,158 @@ input[type="range"].slider::-moz-range-thumb {
   box-shadow: 0 0 0 2px var(--focus-halo), var(--ring);
 }
 
+/* -------------------------------------------------------------------------
+   Panel Sort / Filter Bar, Coral-Tinted Bridge Bar & Selection Checkboxes
+   ------------------------------------------------------------------------- */
+
+.result-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border: 1px solid var(--glass-border);
+}
+
+.result-filter-bar .inline-label {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.result-filter-bar .input-xs {
+  width: 72px;
+}
+
+.bridge-bar.bridge-bar-accent {
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 26%, var(--glass-border));
+}
+
+:root[data-theme="dark"] .bridge-bar.bridge-bar-accent {
+  background: color-mix(in srgb, var(--accent) 14%, var(--bg-subtle));
+  border-color: color-mix(in srgb, var(--accent) 34%, var(--glass-border));
+}
+
+.bridge-bar-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.bridge-sel-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+}
+
+.bridge-link-btn {
+  background: none;
+  border: 0;
+  padding: 2px 4px;
+  border-radius: var(--radius-sm);
+  font: inherit;
+  font-weight: 500;
+  color: var(--accent);
+  cursor: pointer;
+  transition: color 0.15s var(--ease), background 0.15s var(--ease);
+}
+
+.bridge-link-btn:hover {
+  text-decoration: underline;
+}
+
+.bridge-link-btn.muted {
+  color: var(--text-secondary);
+}
+
+.bridge-link-btn.muted:hover {
+  color: var(--text-primary);
+}
+
+.bridge-link-btn:focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--focus-halo);
+}
+
+.bridge-sep {
+  color: var(--border-strong);
+  user-select: none;
+}
+
+.data-table th.col-check,
+.data-table td.col-check {
+  width: 36px;
+  text-align: center;
+  padding-left: 10px;
+  padding-right: 6px;
+}
+
+#pred-results .data-table td:nth-child(4) {
+  max-width: 210px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.data-table input[type="checkbox"],
+.card-select-wrap input[type="checkbox"],
+.cluster-row-select input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--accent);
+  cursor: pointer;
+  vertical-align: middle;
+}
+
+.mol-card.has-select {
+  position: relative;
+}
+
+.card-select-wrap {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: var(--glass-strong);
+  border: 1px solid var(--glass-border);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+  cursor: pointer;
+}
+
+:root[data-theme="dark"] .card-select-wrap {
+  background: rgba(15, 28, 50, 0.88);
+  border-color: var(--border-strong);
+}
+
+.cluster-row.has-select {
+  grid-template-columns: 24px 96px 1fr;
+}
+
+.cluster-row-select {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.btn[disabled] {
+  opacity: 0.52;
+  cursor: not-allowed;
+}
+
 @media (prefers-contrast: more) {
   :root {
     --glass: rgba(255, 255, 255, 0.94);

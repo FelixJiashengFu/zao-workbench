@@ -33,7 +33,13 @@
     lastTrainStatus: null,
     lastTrainResult: null,
     lastPredictResult: null,
+    predictSelected: new Set(),
     lastScaffoldResult: null,
+    scaffoldSelected: new Set(),
+    searchSelected: new Set(),
+    clusterPickedSelected: new Set(),
+    clusterRepsSelected: new Set(),
+    egmofLinkerSelected: new Set(),
     lastEgmofMetrics: null,
     lastEgmofGenStatus: null,
     lastLibraryMolecules: null,
@@ -2096,6 +2102,8 @@
     infoId,
     smilesColId,
     nameColId,
+    targetColId = null,
+    targetNoneKey = "scaffold.target_none",
     textareaId,
     infoKey,
     alwaysShowMapper = false,
@@ -2106,12 +2114,13 @@
     const infoEl = $(infoId);
     const smilesSel = $(smilesColId);
     const nameSel = $(nameColId);
+    const targetSel = targetColId ? $(targetColId) : null;
     const textarea = $(textareaId);
     if (!fileInput || !mapper || !smilesSel || !nameSel || !textarea) {
-      return { reset() {} };
+      return { reset() {}, getTargetPayload() { return null; } };
     }
 
-    const ctx = { data: null, fileName: "", appliedCount: 0 };
+    const ctx = { data: null, fileName: "", appliedCount: 0, targetCol: "", targets: null, lastText: "" };
 
     function renderInfo() {
       if (!ctx.data || !infoEl) return;
@@ -2122,22 +2131,31 @@
       }
       const autoOpt = nameSel.querySelector('option[value=""]');
       if (autoOpt) autoOpt.textContent = t("encode.auto_number");
+      if (targetSel) {
+        const noneOpt = targetSel.querySelector('option[value=""]');
+        if (noneOpt) noneOpt.textContent = t(targetNoneKey);
+      }
     }
 
     function applyColumns(notify = false) {
       if (!ctx.data) return;
       const sCol = smilesSel.value;
       const nCol = nameSel.value;
+      const tCol = targetSel ? targetSel.value : "";
       const molecules = ctx.data.rows
         .map((r, i) => {
           const smi = String(r[sCol] ?? "").trim();
           if (!smi) return null;
           const nm = nCol && r[nCol] ? String(r[nCol]).trim() : `Mol_${i + 1}`;
-          return { name: nm, smiles: smi };
+          const rawTarget = tCol ? (r[tCol] ?? "") : null;
+          return { name: nm, smiles: smi, target: rawTarget };
         })
         .filter(Boolean);
       ctx.appliedCount = molecules.length;
+      ctx.targetCol = tCol;
+      ctx.targets = tCol ? molecules.map((m) => String(m.target ?? "").trim()) : null;
       textarea.value = formatMoleculeLines(molecules);
+      ctx.lastText = textarea.value;
       renderInfo();
       if (typeof onApplied === "function") onApplied();
       saveWorkbenchState();
@@ -2169,6 +2187,15 @@
             nameSel.innerHTML = nameOpts.join("");
             const guessName = data.columns.find((c) => /name|id|compound|mol/i.test(c) && c !== data.smiles_col) || "";
             nameSel.value = guessName;
+            if (targetSel) {
+              const targetOpts = [`<option value="">${escapeHtml(t(targetNoneKey))}</option>`].concat(
+                data.columns.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`)
+              );
+              targetSel.innerHTML = targetOpts.join("");
+              const candidates = (data.target_candidates || data.columns.filter((c) => c !== data.smiles_col));
+              const guessTarget = candidates.find((c) => c !== guessName && c !== data.smiles_col) || "";
+              targetSel.value = guessTarget;
+            }
             if (alwaysShowMapper || data.columns.length > 1) {
               mapper.classList.remove("hidden");
             } else {
@@ -2187,6 +2214,9 @@
 
     smilesSel.addEventListener("change", () => applyColumns(false));
     nameSel.addEventListener("change", () => applyColumns(false));
+    if (targetSel) {
+      targetSel.addEventListener("change", () => applyColumns(false));
+    }
 
     state.smilesImporters.push({ rerender: renderInfo });
 
@@ -2195,8 +2225,17 @@
         ctx.data = null;
         ctx.fileName = "";
         ctx.appliedCount = 0;
+        ctx.targetCol = "";
+        ctx.targets = null;
+        ctx.lastText = "";
+        if (targetSel) targetSel.innerHTML = "";
         mapper.classList.add("hidden");
         if (infoEl) infoEl.textContent = "";
+      },
+      getTargetPayload(currentText) {
+        if (!ctx.targetCol || !Array.isArray(ctx.targets)) return null;
+        if (typeof currentText === "string" && currentText !== ctx.lastText) return null;
+        return { targets: ctx.targets.slice(), target_col: ctx.targetCol };
       },
     };
   }
@@ -2518,6 +2557,12 @@
       } else {
         statusEl.textContent = t("train.data_ready", { n: info.count, sCol: info.sCol, tCol: info.tCol });
       }
+    } else if (info.mode === "handoff") {
+      statusEl.textContent = t("train.handoff_loaded", {
+        n: info.count,
+        source: info.source || t("nav.scaffold"),
+        tCol: info.tCol || "target",
+      });
     } else if (info.mode === "replay") {
       statusEl.textContent = t("train.replay_loaded", { n: info.count });
     } else if (info.mode === "missing") {
@@ -2860,22 +2905,185 @@
     }
   }
 
-  function renderPredictResults(res) {
+  function isPredictNaN(val) {
+    if (val === null || val === undefined || val === "") return true;
+    if (typeof val === "number") return !Number.isFinite(val);
+    return String(val).trim().toLowerCase() === "nan";
+  }
+
+  function getVisiblePredictRows() {
+    const rows = state.lastPredictResult?.rows || [];
+    const sortMode = $("pred-sort-select")?.value || "raw";
+    const excludeNaN = Boolean($("pred-filter-exclude-nan")?.checked);
+    const rawMin = ($("pred-filter-min")?.value ?? "").trim();
+    const rawMax = ($("pred-filter-max")?.value ?? "").trim();
+    const rawTopN = ($("pred-filter-top-n")?.value ?? "").trim();
+    const minVal = rawMin !== "" && Number.isFinite(Number(rawMin)) ? Number(rawMin) : null;
+    const maxVal = rawMax !== "" && Number.isFinite(Number(rawMax)) ? Number(rawMax) : null;
+    const topNVal = rawTopN !== "" && Number.isFinite(Number(rawTopN)) && Math.floor(Number(rawTopN)) > 0
+      ? Math.floor(Number(rawTopN))
+      : null;
+
+    let filtered = rows.filter((r) => {
+      const nan = isPredictNaN(r.prediction);
+      if (excludeNaN && nan) return false;
+      if (minVal !== null || maxVal !== null) {
+        if (nan) return false;
+        const num = Number(r.prediction);
+        if (!Number.isFinite(num)) return false;
+        if (minVal !== null && num < minVal) return false;
+        if (maxVal !== null && num > maxVal) return false;
+      }
+      return true;
+    });
+
+    if (sortMode === "pred_desc" || sortMode === "pred_asc") {
+      const dir = sortMode === "pred_desc" ? -1 : 1;
+      filtered = filtered.slice().sort((a, b) => {
+        const aNaN = isPredictNaN(a.prediction);
+        const bNaN = isPredictNaN(b.prediction);
+        if (aNaN && bNaN) return a.index - b.index;
+        if (aNaN) return 1;
+        if (bNaN) return -1;
+        const aNum = Number(a.prediction);
+        const bNum = Number(b.prediction);
+        if (Number.isFinite(aNum) && Number.isFinite(bNum)) {
+          if (aNum !== bNum) return (aNum - bNum) * dir;
+          return a.index - b.index;
+        }
+        const cmp = String(a.prediction).localeCompare(String(b.prediction));
+        return cmp !== 0 ? cmp * dir : a.index - b.index;
+      });
+    } else {
+      filtered = filtered.slice().sort((a, b) => a.index - b.index);
+    }
+
+    if (topNVal !== null) {
+      filtered = filtered.slice(0, topNVal);
+    }
+    return filtered;
+  }
+
+  function updatePredictSelectionUi(visibleRows = null) {
+    const rows = visibleRows || getVisiblePredictRows();
+    const selCount = rows.filter((r) => state.predictSelected.has(r.index)).length;
+    const metaEl = $("pred-bridge-meta");
+    if (metaEl) {
+      metaEl.textContent = t("predict.bridge_meta", { sel: selCount, total: rows.length });
+    }
+    const headerCb = $("pred-select-all");
+    if (headerCb) {
+      headerCb.checked = rows.length > 0 && selCount === rows.length;
+      headerCb.indeterminate = selCount > 0 && selCount < rows.length;
+    }
+  }
+
+  function renderPredictTable() {
+    const visibleRows = getVisiblePredictRows();
+    const tbody = $("pred-result-tbody");
+    if (!visibleRows.length) {
+      tbody.innerHTML = `<tr><td colspan="5" class="muted-text" style="text-align:center;padding:16px;">${escapeHtml(t("predict.empty_filtered"))}</td></tr>`;
+    } else {
+      tbody.innerHTML = visibleRows
+        .map((r) => {
+          const checked = state.predictSelected.has(r.index) ? " checked" : "";
+          const predTxt = isPredictNaN(r.prediction) ? "NaN" : escapeHtml(r.prediction);
+          return `<tr>
+            <td class="col-check"><input type="checkbox" class="pred-row-check" data-idx="${r.index}" aria-label="${escapeHtml(t("predict.select_row_aria", { name: r.name }))}"${checked} /></td>
+            <td>${r.index + 1}</td>
+            <td>${escapeHtml(r.name)}</td>
+            <td class="mono-cell">${escapeHtml(r.smiles)}</td>
+            <td class="mono-cell"><strong>${predTxt}</strong></td>
+          </tr>`;
+        })
+        .join("");
+    }
+    updatePredictSelectionUi(visibleRows);
+  }
+
+  function renderPredictResults(res, { preserveSelection = false } = {}) {
     state.lastPredictResult = res;
+    if (!preserveSelection) {
+      state.predictSelected = new Set((res.rows || []).map((r) => r.index));
+    }
     $("pred-results").classList.remove("hidden");
     $("dl-pred-csv").href = `/api/download/outputs/${encodeURIComponent(res.output_csv_name)}`;
     $("dl-pred-csv").classList.remove("hidden");
-    $("pred-result-tbody").innerHTML = res.rows
-      .map(
-        (r) => `<tr>
-          <td>${r.index + 1}</td>
-          <td>${escapeHtml(r.name)}</td>
-          <td class="mono-cell">${escapeHtml(r.smiles)}</td>
-          <td class="mono-cell"><strong>${r.prediction === null ? "NaN" : escapeHtml(r.prediction)}</strong></td>
-        </tr>`
-      )
-      .join("");
+    renderPredictTable();
   }
+
+  function sendPredictTo(target) {
+    const visibleRows = getVisiblePredictRows();
+    const selected = visibleRows.filter((r) => state.predictSelected.has(r.index) && r.smiles);
+    if (!selected.length) {
+      showToast(t("handoff.toast_none_selected"), "error");
+      return;
+    }
+    const molecules = selected.map((r) => ({ name: r.name, smiles: r.smiles }));
+    if (target === "search") {
+      handoffToPanel("search", {
+        molecules,
+        querySmiles: molecules[0].smiles,
+        queryName: molecules[0].name,
+        toast: t("predict.toast_sent_search", { n: molecules.length, name: molecules[0].name || molecules[0].smiles }),
+      });
+    } else if (target === "cluster") {
+      handoffToPanel("cluster", {
+        molecules,
+        toast: t("predict.toast_sent_cluster", { n: molecules.length }),
+      });
+    } else {
+      handoffToPanel(target, {
+        molecules,
+        prefix: target === "encode" ? "predict_selected" : undefined,
+      });
+    }
+  }
+
+  ["pred-sort-select", "pred-filter-exclude-nan"].forEach((id) => {
+    $(id)?.addEventListener("change", () => {
+      if (state.lastPredictResult) renderPredictTable();
+    });
+  });
+  ["pred-filter-min", "pred-filter-max", "pred-filter-top-n"].forEach((id) => {
+    $(id)?.addEventListener("input", () => {
+      if (state.lastPredictResult) renderPredictTable();
+    });
+  });
+
+  $("pred-result-tbody").addEventListener("change", (e) => {
+    const cb = e.target.closest(".pred-row-check");
+    if (!cb) return;
+    const idx = Number(cb.dataset.idx);
+    if (cb.checked) state.predictSelected.add(idx);
+    else state.predictSelected.delete(idx);
+    updatePredictSelectionUi();
+  });
+
+  $("pred-select-all").addEventListener("change", (e) => {
+    const checked = e.target.checked;
+    const visibleRows = getVisiblePredictRows();
+    visibleRows.forEach((r) => {
+      if (checked) state.predictSelected.add(r.index);
+      else state.predictSelected.delete(r.index);
+    });
+    renderPredictTable();
+  });
+
+  $("btn-pred-select-all").addEventListener("click", () => {
+    getVisiblePredictRows().forEach((r) => state.predictSelected.add(r.index));
+    renderPredictTable();
+  });
+
+  $("btn-pred-clear").addEventListener("click", () => {
+    getVisiblePredictRows().forEach((r) => state.predictSelected.delete(r.index));
+    renderPredictTable();
+  });
+
+  $("btn-pred-to-encode").addEventListener("click", () => sendPredictTo("encode"));
+  $("btn-pred-to-scaffold").addEventListener("click", () => sendPredictTo("scaffold"));
+  $("btn-pred-to-cluster").addEventListener("click", () => sendPredictTo("cluster"));
+  $("btn-pred-to-search").addEventListener("click", () => sendPredictTo("search"));
 
   function attachPredictJob(jobId, initialJob = null) {
     const btn = $("btn-run-predict");
@@ -2968,6 +3176,7 @@
     infoId: "scaffold-file-status",
     smilesColId: "scaffold-csv-smiles-col",
     nameColId: "scaffold-csv-name-col",
+    targetColId: "scaffold-csv-target-col",
     textareaId: "scaffold-smiles-input",
     infoKey: "scaffold.file_loaded",
     alwaysShowMapper: false,
@@ -2994,13 +3203,97 @@
     showToast(t("scaffold.preset_toast"));
   });
 
-  function renderScaffoldResults(res) {
+  function getVisibleScaffoldRows() {
+    const rows = state.lastScaffoldResult?.rows || [];
+    const splitVal = $("scaffold-split-filter")?.value || "";
+    if (!splitVal) return rows;
+    return rows.filter((r) => r.split === splitVal);
+  }
+
+  function hasNonEmptyTarget(val) {
+    return val !== undefined && val !== null && String(val).trim() !== "";
+  }
+
+  function updateScaffoldSelectionUi(visibleRows = null) {
+    const rows = visibleRows || getVisibleScaffoldRows();
+    const selectedRows = rows.filter((r) => state.scaffoldSelected.has(r.index));
+    const metaEl = $("scaffold-bridge-meta");
+    if (metaEl) {
+      metaEl.textContent = t("scaffold.bridge_meta", { sel: selectedRows.length, total: rows.length });
+    }
+    const headerCb = $("scaffold-select-all");
+    if (headerCb) {
+      headerCb.checked = rows.length > 0 && selectedRows.length === rows.length;
+      headerCb.indeterminate = selectedRows.length > 0 && selectedRows.length < rows.length;
+    }
+    const trainBtn = $("btn-scaffold-to-train");
+    if (trainBtn) {
+      const hasTargets = selectedRows.some((r) => hasNonEmptyTarget(r.target));
+      trainBtn.disabled = !hasTargets;
+      if (!hasTargets) {
+        trainBtn.title = t("scaffold.send_train_disabled");
+      } else {
+        trainBtn.removeAttribute("title");
+      }
+    }
+  }
+
+  function renderScaffoldTable() {
+    const res = state.lastScaffoldResult;
+    if (!res) return;
+    const hasTargetCol = Boolean(res.target_col);
+    const targetTh = $("scaffold-target-th");
+    if (targetTh) {
+      targetTh.classList.toggle("hidden", !hasTargetCol);
+      targetTh.textContent = hasTargetCol ? res.target_col : t("scaffold.col_target");
+    }
+    const visibleRows = getVisibleScaffoldRows();
+    $("scaffold-result-tbody").innerHTML = visibleRows
+      .map((r) => {
+        const checked = state.scaffoldSelected.has(r.index) ? " checked" : "";
+        const targetCell = hasTargetCol
+          ? `<td class="mono-cell">${hasNonEmptyTarget(r.target) ? escapeHtml(r.target) : "-"}</td>`
+          : "";
+        return `<tr>
+          <td class="col-check"><input type="checkbox" class="scaffold-row-check" data-idx="${r.index}" aria-label="${escapeHtml(t("scaffold.select_row_aria", { name: r.name }))}"${checked} /></td>
+          <td>${r.index + 1}</td>
+          <td>${escapeHtml(r.name)}</td>
+          <td class="mono-cell">${escapeHtml(r.smiles)}</td>
+          <td class="mono-cell">${escapeHtml(tx(r.scaffold))}</td>
+          <td><span class="badge badge-ok">${escapeHtml(r.split)}</span></td>
+          ${targetCell}
+        </tr>`;
+      })
+      .join("");
+    updateScaffoldSelectionUi(visibleRows);
+  }
+
+  function renderScaffoldResults(res, { preserveSelection = false } = {}) {
     state.lastScaffoldResult = res;
+    const rows = res.rows || [];
+    if (!preserveSelection) {
+      state.scaffoldSelected = new Set(rows.map((r) => r.index));
+    }
     $("scaffold-results").classList.remove("hidden");
     $("scaf-stat-total").textContent = String(res.total_molecules);
     $("scaf-stat-unique").textContent = String(res.unique_scaffolds);
     $("scaf-stat-max").textContent = t("scaffold.max_val", { cnt: res.max_cluster_count, pct: res.max_cluster_pct });
     $("dl-scaf-csv").href = `/api/download/outputs/${encodeURIComponent(res.output_csv_name)}`;
+
+    const splitSel = $("scaffold-split-filter");
+    if (splitSel) {
+      const prevVal = preserveSelection ? splitSel.value : "";
+      const splitCounts = new Map();
+      rows.forEach((r) => {
+        splitCounts.set(r.split, (splitCounts.get(r.split) || 0) + 1);
+      });
+      const opts = [`<option value="">${escapeHtml(t("scaffold.split_all", { n: rows.length }))}</option>`];
+      splitCounts.forEach((cnt, splitName) => {
+        opts.push(`<option value="${escapeHtml(splitName)}">${escapeHtml(t("scaffold.split_opt", { split: splitName, n: cnt }))}</option>`);
+      });
+      splitSel.innerHTML = opts.join("");
+      splitSel.value = prevVal && splitCounts.has(prevVal) ? prevVal : "";
+    }
 
     $("scaffold-svg-grid").innerHTML = res.top_scaffolds
       .map(
@@ -3013,27 +3306,89 @@
       )
       .join("");
 
-    $("scaffold-result-tbody").innerHTML = res.rows
-      .map(
-        (r) => `<tr>
-          <td>${r.index + 1}</td>
-          <td>${escapeHtml(r.name)}</td>
-          <td class="mono-cell">${escapeHtml(r.smiles)}</td>
-          <td class="mono-cell">${escapeHtml(tx(r.scaffold))}</td>
-          <td><span class="badge badge-ok">${escapeHtml(r.split)}</span></td>
-        </tr>`
-      )
-      .join("");
+    renderScaffoldTable();
   }
 
+  function sendScaffoldTo(target) {
+    const visibleRows = getVisibleScaffoldRows();
+    const selected = visibleRows.filter((r) => state.scaffoldSelected.has(r.index) && r.smiles);
+    if (!selected.length) {
+      showToast(t("handoff.toast_none_selected"), "error");
+      return;
+    }
+    const splitVal = $("scaffold-split-filter")?.value || "";
+    if (target === "train") {
+      handoffToPanel("train", {
+        molecules: selected.map((r) => ({ name: r.name, smiles: r.smiles, target: r.target })),
+        targetCol: state.lastScaffoldResult?.target_col || "target",
+        sourceLabel: splitVal ? `${t("nav.scaffold")} · ${splitVal}` : t("nav.scaffold"),
+      });
+    } else {
+      handoffToPanel(target, {
+        molecules: selected.map((r) => ({ name: r.name, smiles: r.smiles })),
+        prefix: target === "encode" ? `scaffold_${(splitVal || "selected").toLowerCase().replace(/\s+/g, "_")}` : undefined,
+      });
+    }
+  }
+
+  $("scaffold-split-filter").addEventListener("change", () => {
+    if (state.lastScaffoldResult) renderScaffoldTable();
+  });
+
+  $("scaffold-result-tbody").addEventListener("change", (e) => {
+    const cb = e.target.closest(".scaffold-row-check");
+    if (!cb) return;
+    const idx = Number(cb.dataset.idx);
+    if (cb.checked) state.scaffoldSelected.add(idx);
+    else state.scaffoldSelected.delete(idx);
+    updateScaffoldSelectionUi();
+  });
+
+  $("scaffold-select-all").addEventListener("change", (e) => {
+    const checked = e.target.checked;
+    getVisibleScaffoldRows().forEach((r) => {
+      if (checked) state.scaffoldSelected.add(r.index);
+      else state.scaffoldSelected.delete(r.index);
+    });
+    renderScaffoldTable();
+  });
+
+  $("btn-scaffold-select-all").addEventListener("click", () => {
+    getVisibleScaffoldRows().forEach((r) => state.scaffoldSelected.add(r.index));
+    renderScaffoldTable();
+  });
+
+  $("btn-scaffold-clear").addEventListener("click", () => {
+    getVisibleScaffoldRows().forEach((r) => state.scaffoldSelected.delete(r.index));
+    renderScaffoldTable();
+  });
+
+  $("btn-scaffold-to-train").addEventListener("click", () => sendScaffoldTo("train"));
+  $("btn-scaffold-to-predict").addEventListener("click", () => sendScaffoldTo("predict"));
+  $("btn-scaffold-to-encode").addEventListener("click", () => sendScaffoldTo("encode"));
+
   $("btn-run-scaffold").addEventListener("click", () => {
-    const { smiles, names } = parseSmilesLines($("scaffold-smiles-input").value);
+    const rawText = $("scaffold-smiles-input").value;
+    const { smiles, names } = parseSmilesLines(rawText);
     if (!smiles.length) {
       showToast(t("scaffold.toast_no_smiles"), "error");
       return;
     }
     const mode = $("scaf-mode").value;
     const paramVal = Number($("scaf-param").value);
+    const targetPayload = scaffoldImporter.getTargetPayload(rawText);
+    const reqBody = {
+      smiles,
+      names,
+      scaffold_type: $("scaf-type").value,
+      split_mode: mode,
+      n_splits: mode === "kfold" ? Math.round(paramVal) : 5,
+      test_size: mode === "shuffle" ? paramVal : 0.2,
+    };
+    if (targetPayload && targetPayload.targets.length === smiles.length) {
+      reqBody.targets = targetPayload.targets;
+      reqBody.target_col = targetPayload.target_col;
+    }
     return runPendingAction(
       $("btn-run-scaffold"),
       async () => {
@@ -3041,14 +3396,7 @@
           const res = await apiJson("/api/scaffold", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              smiles,
-              names,
-              scaffold_type: $("scaf-type").value,
-              split_mode: mode,
-              n_splits: mode === "kfold" ? Math.round(paramVal) : 5,
-              test_size: mode === "shuffle" ? paramVal : 0.2,
-            }),
+            body: JSON.stringify(reqBody),
           });
           renderScaffoldResults(res);
           showToast(t("scaffold.toast_done", { total: res.total_molecules, unique: res.unique_scaffolds }));
@@ -3251,11 +3599,39 @@
       .join("");
   }
 
-  function renderEgmofExtraction(data, metrics = null, mofCsvName = null) {
+  function updateEgmofLinkerSelectionUi() {
+    const linkers = state.egmofExtracted?.linkers || [];
+    const onlyEligible = Boolean($("egmof-only-eligible")?.checked);
+    const pool = onlyEligible ? linkers.filter((item) => item.inspection?.eligible) : linkers;
+    const selInPool = pool.filter((item) => state.egmofLinkerSelected.has(item.index)).length;
+    const metaEl = $("egmof-linker-bridge-meta");
+    if (metaEl) {
+      metaEl.textContent = t("egmof.bridge_meta_sel", { sel: selInPool, total: pool.length });
+    }
+    const headerCb = $("egmof-select-all-linkers");
+    if (headerCb) {
+      const selAll = linkers.filter((item) => state.egmofLinkerSelected.has(item.index)).length;
+      headerCb.checked = linkers.length > 0 && selAll === linkers.length;
+      headerCb.indeterminate = selAll > 0 && selAll < linkers.length;
+    }
+  }
+
+  function syncEgmofLinkerCheckboxes() {
+    document.querySelectorAll(".egmof-linker-card-check, .egmof-linker-check").forEach((cb) => {
+      const idx = Number(cb.dataset.linkerIdx);
+      cb.checked = state.egmofLinkerSelected.has(idx);
+    });
+    updateEgmofLinkerSelectionUi();
+  }
+
+  function renderEgmofExtraction(data, metrics = null, mofCsvName = null, { preserveSelection = false } = {}) {
     state.egmofExtracted = data;
     renderEgmofMofs(data.mofs || [], metrics, mofCsvName);
 
     const linkers = data.linkers || [];
+    if (!preserveSelection) {
+      state.egmofLinkerSelected = new Set(linkers.map((item) => item.index));
+    }
     const sum = data.summary || {};
     $("egmof-linker-empty").classList.toggle("hidden", linkers.length > 0);
     $("egmof-linker-results").classList.toggle("hidden", linkers.length === 0);
@@ -3308,8 +3684,10 @@
         const metaParts = [`CN=${item.cn}`, `${item.caps_applied || ""}`];
         if (insp.mw !== null && insp.mw !== undefined) metaParts.push(`MW ${insp.mw}`);
         const wmseTxt = item.best_wmse !== null && item.best_wmse !== undefined ? `WMSE ${item.best_wmse.toFixed(3)}` : "";
+        const checked = state.egmofLinkerSelected.has(item.index) ? " checked" : "";
         return `
-          <div class="mol-card">
+          <div class="mol-card has-select">
+            <label class="card-select-wrap"><input type="checkbox" class="egmof-linker-card-check" data-linker-idx="${item.index}" aria-label="${escapeHtml(t("egmof.select_linker_aria", { name: item.linker_id }))}"${checked} /></label>
             <div class="mol-svg-box">${svgHtml}</div>
             <div class="mol-title" title="${escapeHtml(item.linker_id)}">${escapeHtml(item.linker_id)} (${item.mof_count} MOF)</div>
             <div class="mol-meta">${escapeHtml(metaParts.filter(Boolean).join(" · "))}</div>
@@ -3337,7 +3715,9 @@
               pred: topSrc.pred_value !== null ? `, pred=${topSrc.pred_value.toFixed(2)}` : "",
             })
           : "-";
+        const checked = state.egmofLinkerSelected.has(item.index) ? " checked" : "";
         return `<tr>
+          <td class="col-check"><input type="checkbox" class="egmof-linker-check" data-linker-idx="${item.index}" aria-label="${escapeHtml(t("egmof.select_linker_aria", { name: item.linker_id }))}"${checked} /></td>
           <td>${item.index + 1}</td>
           <td><strong>${escapeHtml(item.linker_id)}</strong></td>
           <td>${srcLabel}</td>
@@ -3349,6 +3729,7 @@
         </tr>`;
       })
       .join("");
+    updateEgmofLinkerSelectionUi();
   }
 
   async function runExtractLinkers(metrics = null, mofCsvName = null) {
@@ -3692,6 +4073,53 @@
       return true;
     }
 
+    if (target === "train") {
+      const labeled = molecules.filter(
+        (m) => m.target !== undefined && m.target !== null && String(m.target).trim() !== ""
+      );
+      if (!labeled.length) {
+        showToast(t("handoff.toast_train_no_targets"), "error");
+        return false;
+      }
+      let hasNonNumeric = false;
+      for (let i = 0; i < labeled.length; i++) {
+        if (!Number.isFinite(Number(String(labeled[i].target).trim()))) {
+          hasNonNumeric = true;
+          break;
+        }
+      }
+      const autodetectEl = $("tr-task-autodetect");
+      if (hasNonNumeric) {
+        $("tr-task-type").value = "classification";
+        if (autodetectEl) autodetectEl.classList.remove("hidden");
+      } else {
+        $("tr-task-type").value = "regression";
+        if (autodetectEl) autodetectEl.classList.add("hidden");
+      }
+      const isReg = $("tr-task-type").value === "regression";
+      const smiles = labeled.map((m) => m.smiles);
+      const names = labeled.map((m, i) => m.name || `Mol_${i + 1}`);
+      const y = labeled.map((m) => (isReg ? Number(String(m.target).trim()) : String(m.target).trim()));
+      const tCol = payload.targetCol || "target";
+      const source = payload.sourceLabel || t("nav.scaffold");
+
+      state.trainCsvData = null;
+      state.trainCsvFileName = source;
+      state.trainTargetProfile = null;
+      state.trainPreflight = null;
+      state.trainDataset = { smiles, y, names };
+      $("train-csv-mapper")?.classList.add("hidden");
+      state.lastTrainDatasetInfo = { mode: "handoff", count: smiles.length, tCol, source };
+      renderTrainDatasetStatus();
+      saveWorkbenchState();
+      activateTab("tab-btn-train", { focusTarget: "panel" });
+      runTrainPreflight(smiles, y, names);
+      if (!payload.silent) {
+        showToast(payload.toast || t("handoff.toast_train", { n: smiles.length }));
+      }
+      return true;
+    }
+
     if (target === "search") {
       activateTab("tab-btn-search", { focusTarget: "panel" });
       if (payload.library) {
@@ -3768,11 +4196,16 @@
       return;
     }
     const onlyEligible = $("egmof-only-eligible").checked;
-    const filtered = onlyEligible
+    const pool = onlyEligible
       ? linkers.filter((item) => item.inspection?.eligible)
       : linkers;
-    if (!filtered.length) {
+    if (!pool.length) {
       showToast(t("egmof.toast_none_eligible"), "error");
+      return;
+    }
+    const filtered = pool.filter((item) => state.egmofLinkerSelected.has(item.index));
+    if (!filtered.length) {
+      showToast(t("handoff.toast_none_selected"), "error");
       return;
     }
     const molecules = filtered.map((item) => ({ name: item.linker_id, smiles: item.capped_smiles }));
@@ -3788,6 +4221,37 @@
       toast: t(toastKey, { n: filtered.length }),
     });
   }
+
+  function handleEgmofLinkerCheckChange(e) {
+    const cb = e.target.closest(".egmof-linker-card-check, .egmof-linker-check");
+    if (!cb) return;
+    const idx = Number(cb.dataset.linkerIdx);
+    if (cb.checked) state.egmofLinkerSelected.add(idx);
+    else state.egmofLinkerSelected.delete(idx);
+    syncEgmofLinkerCheckboxes();
+  }
+
+  $("egmof-linker-grid").addEventListener("change", handleEgmofLinkerCheckChange);
+  $("egmof-linker-tbody").addEventListener("change", handleEgmofLinkerCheckChange);
+  $("egmof-only-eligible").addEventListener("change", () => updateEgmofLinkerSelectionUi());
+  $("egmof-select-all-linkers").addEventListener("change", (e) => {
+    const linkers = state.egmofExtracted?.linkers || [];
+    if (e.target.checked) {
+      state.egmofLinkerSelected = new Set(linkers.map((item) => item.index));
+    } else {
+      state.egmofLinkerSelected.clear();
+    }
+    syncEgmofLinkerCheckboxes();
+  });
+  $("btn-egmof-linker-select-all").addEventListener("click", () => {
+    const linkers = state.egmofExtracted?.linkers || [];
+    state.egmofLinkerSelected = new Set(linkers.map((item) => item.index));
+    syncEgmofLinkerCheckboxes();
+  });
+  $("btn-egmof-linker-clear").addEventListener("click", () => {
+    state.egmofLinkerSelected.clear();
+    syncEgmofLinkerCheckboxes();
+  });
 
   $("btn-send-zao-encode").addEventListener("click", () => sendLinkersToZao("encode"));
   $("btn-send-zao-predict").addEventListener("click", () => sendLinkersToZao("predict"));
@@ -4191,9 +4655,13 @@
           <button type="button" class="hit-card-action" data-card-action="predict" data-smiles="${escapeHtml(h.smiles)}" data-name="${escapeHtml(h.name || "")}" title="${escapeHtml(t("handoff.card_predict_title"))}">${escapeHtml(t("handoff.card_predict"))}</button>
         </div>`
       : "";
+    const selectHtml = opts.selectable
+      ? `<label class="card-select-wrap"><input type="checkbox" class="${escapeHtml(opts.checkClass || "hit-card-check")}" data-sel-idx="${escapeHtml(opts.selIdx)}" aria-label="${escapeHtml(opts.checkAria || h.name)}"${opts.checked ? " checked" : ""} /></label>`
+      : "";
     return `
-      <div class="mol-card hit-card" title="${escapeHtml(h.smiles)}">
+      <div class="mol-card hit-card${opts.selectable ? " has-select" : ""}" title="${escapeHtml(h.smiles)}">
         <span class="hit-rank">#${h.rank}</span>
+        ${selectHtml}
         <div class="paper-plate">${plate}</div>
         <div class="hit-name">${escapeHtml(h.name)}</div>
         <div class="hit-smiles">${escapeHtml(h.smiles)}</div>
@@ -4228,8 +4696,25 @@
   $("cluster-pick-grid").addEventListener("click", handleMoleculeCardAction);
   $("cluster-list").addEventListener("click", handleMoleculeCardAction);
 
-  function renderSearchResults(res) {
+  function updateSearchBridgeBar() {
+    const hits = state.lastSearchResult?.hits || [];
+    const searchBridge = $("search-bridge-bar");
+    if (!searchBridge) return;
+    const hasHits = hits.length > 0;
+    searchBridge.classList.toggle("hidden", !hasHits);
+    if (hasHits) {
+      const selCount = hits.filter((h, i) => h.smiles && state.searchSelected.has(i)).length;
+      const totalValid = hits.filter((h) => h.smiles).length;
+      $("search-bridge-meta").textContent = t("search.bridge_meta_sel", { sel: selCount, total: totalValid });
+    }
+  }
+
+  function renderSearchResults(res, { preserveSelection = false } = {}) {
     state.lastSearchResult = res;
+    const hits = res.hits || [];
+    if (!preserveSelection) {
+      state.searchSelected = new Set(hits.map((h, i) => (h.smiles ? i : -1)).filter((i) => i >= 0));
+    }
     $("search-results").classList.remove("hidden");
     $("search-query-strip").innerHTML = `
       <div class="paper-plate">${renderMoleculeSvg(res.query_svg, t("a11y.mol_structure", { name: res.query_label }), "")}</div>
@@ -4239,16 +4724,20 @@
         <div class="muted-text" style="margin-top:4px;">${escapeHtml(t("search.result_summary", { lib: res.library, size: res.library_size, returned: res.returned }))}</div>
       </div>`;
     $("search-result-meta").textContent = res.top_score !== null ? t("search.top_score", { score: fmtScore(res.top_score) }) : "";
-    const searchBridge = $("search-bridge-bar");
-    if (searchBridge) {
-      const hasHits = Boolean(res.hits && res.hits.length);
-      searchBridge.classList.toggle("hidden", !hasHits);
-      if (hasHits) {
-        $("search-bridge-meta").textContent = t("search.bridge_meta", { n: res.hits.length });
-      }
-    }
-    $("search-hit-grid").innerHTML = res.hits.length
-      ? res.hits.map((h) => hitCard(h, { library: res.library })).join("")
+    updateSearchBridgeBar();
+    $("search-hit-grid").innerHTML = hits.length
+      ? hits
+          .map((h, i) =>
+            hitCard(h, {
+              library: res.library,
+              selectable: Boolean(h.smiles),
+              checkClass: "search-hit-check",
+              selIdx: i,
+              checked: state.searchSelected.has(i),
+              checkAria: t("search.select_hit_aria", { name: h.name || `#${h.rank}` }),
+            })
+          )
+          .join("")
       : `<div class="empty-state">${escapeHtml(t("search.no_hits"))}</div>`;
     const dl = $("dl-search-csv");
     if (res.output_csv_name) {
@@ -4259,9 +4748,41 @@
     }
   }
 
+  $("search-hit-grid").addEventListener("change", (e) => {
+    const cb = e.target.closest(".search-hit-check");
+    if (!cb) return;
+    const idx = Number(cb.dataset.selIdx);
+    if (cb.checked) state.searchSelected.add(idx);
+    else state.searchSelected.delete(idx);
+    updateSearchBridgeBar();
+  });
+
+  $("btn-search-select-all").addEventListener("click", () => {
+    const hits = state.lastSearchResult?.hits || [];
+    state.searchSelected = new Set(hits.map((h, i) => (h.smiles ? i : -1)).filter((i) => i >= 0));
+    $("search-hit-grid").querySelectorAll(".search-hit-check").forEach((cb) => {
+      cb.checked = true;
+    });
+    updateSearchBridgeBar();
+  });
+
+  $("btn-search-clear").addEventListener("click", () => {
+    state.searchSelected.clear();
+    $("search-hit-grid").querySelectorAll(".search-hit-check").forEach((cb) => {
+      cb.checked = false;
+    });
+    updateSearchBridgeBar();
+  });
+
   function sendSearchHitsTo(target) {
     const hits = state.lastSearchResult?.hits || [];
-    const molecules = hits.filter((h) => h.smiles).map((h) => ({ name: h.name, smiles: h.smiles }));
+    const molecules = hits
+      .filter((h, i) => h.smiles && state.searchSelected.has(i))
+      .map((h) => ({ name: h.name, smiles: h.smiles }));
+    if (!molecules.length) {
+      showToast(t("handoff.toast_none_selected"), "error");
+      return;
+    }
     handoffToPanel(target, {
       molecules,
       prefix: target === "encode" ? `${state.lastSearchResult?.library || "search"}_hits` : undefined,
@@ -4568,18 +5089,19 @@
     });
   }
 
-  function getClusterBridgeMolecules(source) {
+  function getClusterBridgeMolecules(source, { onlySelected = true } = {}) {
     const res = state.lastClusterResult;
     if (!res) return [];
     if (source === "reps") {
       return (res.clusters || [])
-        .map((c) => c.representative)
-        .filter((rep) => rep && rep.smiles)
-        .map((rep) => ({ name: rep.name, smiles: rep.smiles }));
+        .map((c, idx) => ({ rep: c.representative, idx }))
+        .filter(({ rep, idx }) => rep && rep.smiles && (!onlySelected || state.clusterRepsSelected.has(idx)))
+        .map(({ rep }) => ({ name: rep.name, smiles: rep.smiles }));
     }
     return (res.picked || [])
-      .filter((p) => p && p.smiles)
-      .map((p) => ({ name: p.name, smiles: p.smiles }));
+      .map((p, idx) => ({ p, idx }))
+      .filter(({ p, idx }) => p && p.smiles && (!onlySelected || state.clusterPickedSelected.has(idx)))
+      .map(({ p }) => ({ name: p.name, smiles: p.smiles }));
   }
 
   function updateClusterBridgeBar() {
@@ -4587,13 +5109,14 @@
     const bar = $("cluster-bridge-bar");
     if (!bar || !res) return;
     const src = state.clusterBridgeSource || "picked";
-    const mols = getClusterBridgeMolecules(src);
+    const selMols = getClusterBridgeMolecules(src, { onlySelected: true });
+    const totalMols = getClusterBridgeMolecules(src, { onlySelected: false });
     $("cluster-bridge-src-picked").classList.toggle("active", src === "picked");
     $("cluster-bridge-src-reps").classList.toggle("active", src === "reps");
     $("cluster-bridge-meta").textContent =
       src === "reps"
-        ? t("cluster.bridge_meta_reps", { n: mols.length })
-        : t("cluster.bridge_meta_picked", { n: mols.length });
+        ? t("cluster.bridge_meta_reps_sel", { sel: selMols.length, total: totalMols.length })
+        : t("cluster.bridge_meta_picked_sel", { sel: selMols.length, total: totalMols.length });
   }
 
   $("cluster-bridge-src-picked").addEventListener("click", () => {
@@ -4605,9 +5128,69 @@
     updateClusterBridgeBar();
   });
 
+  $("cluster-pick-grid").addEventListener("change", (e) => {
+    const cb = e.target.closest(".cluster-pick-check");
+    if (!cb) return;
+    const idx = Number(cb.dataset.selIdx);
+    if (cb.checked) state.clusterPickedSelected.add(idx);
+    else state.clusterPickedSelected.delete(idx);
+    updateClusterBridgeBar();
+  });
+
+  $("cluster-list").addEventListener("change", (e) => {
+    const cb = e.target.closest(".cluster-rep-check");
+    if (!cb) return;
+    const idx = Number(cb.dataset.selIdx);
+    if (cb.checked) state.clusterRepsSelected.add(idx);
+    else state.clusterRepsSelected.delete(idx);
+    updateClusterBridgeBar();
+  });
+
+  $("btn-cluster-select-all").addEventListener("click", () => {
+    const res = state.lastClusterResult;
+    if (!res) return;
+    const src = state.clusterBridgeSource || "picked";
+    if (src === "reps") {
+      state.clusterRepsSelected = new Set(
+        (res.clusters || []).map((c, idx) => (c.representative?.smiles ? idx : -1)).filter((i) => i >= 0)
+      );
+      $("cluster-list").querySelectorAll(".cluster-rep-check").forEach((cb) => {
+        cb.checked = true;
+      });
+    } else {
+      state.clusterPickedSelected = new Set(
+        (res.picked || []).map((p, idx) => (p?.smiles ? idx : -1)).filter((i) => i >= 0)
+      );
+      $("cluster-pick-grid").querySelectorAll(".cluster-pick-check").forEach((cb) => {
+        cb.checked = true;
+      });
+    }
+    updateClusterBridgeBar();
+  });
+
+  $("btn-cluster-clear").addEventListener("click", () => {
+    const src = state.clusterBridgeSource || "picked";
+    if (src === "reps") {
+      state.clusterRepsSelected.clear();
+      $("cluster-list").querySelectorAll(".cluster-rep-check").forEach((cb) => {
+        cb.checked = false;
+      });
+    } else {
+      state.clusterPickedSelected.clear();
+      $("cluster-pick-grid").querySelectorAll(".cluster-pick-check").forEach((cb) => {
+        cb.checked = false;
+      });
+    }
+    updateClusterBridgeBar();
+  });
+
   function sendClusterMoleculesTo(target) {
     const src = state.clusterBridgeSource || "picked";
-    const molecules = getClusterBridgeMolecules(src);
+    const molecules = getClusterBridgeMolecules(src, { onlySelected: true });
+    if (!molecules.length) {
+      showToast(t("handoff.toast_none_selected"), "error");
+      return;
+    }
     handoffToPanel(target, {
       molecules,
       prefix:
@@ -4621,8 +5204,16 @@
   $("btn-cluster-to-encode").addEventListener("click", () => sendClusterMoleculesTo("encode"));
   $("btn-cluster-to-scaffold").addEventListener("click", () => sendClusterMoleculesTo("scaffold"));
 
-  function renderClusterResults(res) {
+  function renderClusterResults(res, { preserveSelection = false } = {}) {
     state.lastClusterResult = res;
+    if (!preserveSelection) {
+      state.clusterPickedSelected = new Set(
+        (res.picked || []).map((p, idx) => (p?.smiles ? idx : -1)).filter((i) => i >= 0)
+      );
+      state.clusterRepsSelected = new Set(
+        (res.clusters || []).map((c, idx) => (c.representative?.smiles ? idx : -1)).filter((i) => i >= 0)
+      );
+    }
     $("cluster-results").classList.remove("hidden");
     $("res-cl-n").textContent = res.n_molecules < res.library_size ? `${res.n_molecules} / ${res.library_size}` : res.n_molecules;
     $("res-cl-k").textContent = res.clusters.length;
@@ -4634,9 +5225,13 @@
     renderClusterScatter(res);
 
     $("cluster-list").innerHTML = res.clusters
-      .map((c) => {
+      .map((c, idx) => {
         const rep = c.representative;
         const repIdxAttr = rep && rep.index !== undefined && rep.index !== null ? ` data-index="${escapeHtml(rep.index)}"` : "";
+        const repChecked = state.clusterRepsSelected.has(idx) ? " checked" : "";
+        const repCheckHtml = rep?.smiles
+          ? `<div class="cluster-row-select"><input type="checkbox" class="cluster-rep-check" data-sel-idx="${idx}" aria-label="${escapeHtml(t("cluster.select_rep_aria", { name: rep.name || clusterName(c.id) }))}"${repChecked} /></div>`
+          : `<div class="cluster-row-select"></div>`;
         const repActions = rep?.smiles
           ? `<div class="cluster-row-actions">
               <button type="button" class="hit-card-action" data-card-action="search" data-smiles="${escapeHtml(rep.smiles)}" data-name="${escapeHtml(rep.name || "")}" data-library="${escapeHtml(res.library || "")}"${repIdxAttr} title="${escapeHtml(t("handoff.card_search_title"))}">${escapeHtml(t("handoff.card_search"))}</button>
@@ -4644,7 +5239,8 @@
             </div>`
           : "";
         return `
-          <div class="cluster-row" data-c="${c.id}">
+          <div class="cluster-row has-select" data-c="${c.id}">
+            ${repCheckHtml}
             <div class="paper-plate">${renderMoleculeSvg(rep?.svg, t("a11y.mol_structure", { name: rep?.name || clusterName(c.id) }), "")}</div>
             <div style="min-width:0;">
               <div class="c-head">${catSwatchHtml(c.id)}${escapeHtml(clusterName(c.id))}<span class="muted-text" style="font-weight:400;">${escapeHtml(t("cluster.row_size", { size: c.size, pct: (c.share * 100).toFixed(1) }))}</span></div>
@@ -4662,7 +5258,18 @@
       mean: fmtScore(res.pick_spread?.mean_distance),
     });
     $("cluster-pick-grid").innerHTML = res.picked
-      .map((p) => hitCard(p, { hideScore: true, library: res.library, extra: `${catSwatchHtml(p.cluster)} ${escapeHtml(clusterName(p.cluster))}` }))
+      .map((p, idx) =>
+        hitCard(p, {
+          hideScore: true,
+          library: res.library,
+          extra: `${catSwatchHtml(p.cluster)} ${escapeHtml(clusterName(p.cluster))}`,
+          selectable: Boolean(p?.smiles),
+          checkClass: "cluster-pick-check",
+          selIdx: idx,
+          checked: state.clusterPickedSelected.has(idx),
+          checkAria: t("cluster.select_pick_aria", { name: p.name || `#${p.rank}` }),
+        })
+      )
       .join("");
 
     const dl = $("dl-cluster-csv");
@@ -5510,14 +6117,14 @@
         renderTrainDatasetStatus();
       }
       if (state.lastTrainResult) renderTrainResults(state.lastTrainResult);
-      if (state.lastPredictResult) renderPredictResults(state.lastPredictResult);
+      if (state.lastPredictResult) renderPredictResults(state.lastPredictResult, { preserveSelection: true });
     } else if (panelId === "panel-scaffold") {
       updateScaffoldParamLabel();
-      if (state.lastScaffoldResult) renderScaffoldResults(state.lastScaffoldResult);
+      if (state.lastScaffoldResult) renderScaffoldResults(state.lastScaffoldResult, { preserveSelection: true });
     } else if (panelId === "panel-egmof") {
       if (state.egmofStatus) renderEgmofStatus(state.egmofStatus);
       if (state.egmofExtracted) {
-        renderEgmofExtraction(state.egmofExtracted, state.lastEgmofMetrics, state.egmofMofCsvName);
+        renderEgmofExtraction(state.egmofExtracted, state.lastEgmofMetrics, state.egmofMofCsvName, { preserveSelection: true });
       } else if (state.egmofMofs.length) {
         renderEgmofMofs(state.egmofMofs, state.lastEgmofMetrics, state.egmofMofCsvName);
       }
@@ -5526,11 +6133,11 @@
       if (state.lastLibraryMolecules) renderLibraryMolecules(state.lastLibraryMolecules);
       else if (state.molPending) updateMoleculePager(null);
       updateSearchMinScoreVal();
-      if (state.lastSearchResult) renderSearchResults(state.lastSearchResult);
+      if (state.lastSearchResult) renderSearchResults(state.lastSearchResult, { preserveSelection: true });
     } else if (panelId === "panel-cluster") {
       renderClusterRecommendations();
       if (state.libraries) renderLibraryDropdowns();
-      if (state.lastClusterResult) renderClusterResults(state.lastClusterResult);
+      if (state.lastClusterResult) renderClusterResults(state.lastClusterResult, { preserveSelection: true });
     } else if (panelId === "panel-history") {
       if (state.lastQueue) renderQueue(state.lastQueue, { forceStatusUpdate: true });
       if (state.lastHistory) renderHistoryData(state.lastHistory);
