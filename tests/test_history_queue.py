@@ -460,15 +460,137 @@ class HistoryTests(unittest.TestCase):
             return orig_read_text(path_self, *args, **kwargs)
 
         with mock.patch.object(Path, "read_text", counting_read_text), \
-             mock.patch.object(history, "list_records", wraps=history.list_records) as list_spy:
+             mock.patch.object(history.os, "scandir", wraps=os.scandir) as scandir_spy:
             records, st = history.list_records_with_stats(self.jobs, limit=2, kind="search")
 
-        self.assertEqual(list_spy.call_count, 1)
+        self.assertEqual(scandir_spy.call_count, 1)
         # 5 valid files + 1 corrupt file read once each; AppleDouble file skipped.
         self.assertEqual(len(read_paths), 6)
         self.assertEqual(len(set(read_paths)), 6)
         self.assertEqual([r["job_id"] for r in records], ["s3", "s1"])
         self.assertEqual(st["total"], 5)
+
+    def test_list_records_and_list_records_with_stats_return_independent_nested_values(self):
+        history.clear_record_cache()
+        self._save(
+            "nested1",
+            replay={"smiles": ["CC", "CO"], "meta": {"tags": ["a"]}},
+            params={"count": 1, "nested": {"flag": True}},
+            outputs=[{"folder": "outputs", "name": "a.npy"}],
+        )
+
+        listed = history.list_records(self.jobs, limit=10)
+        listed[0]["replay"]["smiles"].append("CCC")
+        listed[0]["replay"]["meta"]["tags"].append("b")
+        listed[0]["params"]["nested"]["flag"] = False
+        listed[0]["outputs"][0]["name"] = "mutated.npy"
+
+        with_stats, st = history.list_records_with_stats(self.jobs, limit=10)
+        self.assertEqual(st["total"], 1)
+        self.assertEqual(with_stats[0]["replay"]["smiles"], ["CC", "CO"])
+        self.assertEqual(with_stats[0]["replay"]["meta"]["tags"], ["a"])
+        self.assertTrue(with_stats[0]["params"]["nested"]["flag"])
+        self.assertEqual(with_stats[0]["outputs"][0]["name"], "a.npy")
+
+        with_stats[0]["replay"]["smiles"].append("CCN")
+        with_stats[0]["outputs"].append({"folder": "outputs", "name": "extra.npy"})
+
+        again = history.load_record(self.jobs, "nested1")
+        self.assertEqual(again["replay"]["smiles"], ["CC", "CO"])
+        self.assertEqual(len(again["outputs"]), 1)
+
+    def test_prune_records_fast_path_skips_stat_when_within_keep(self):
+        for i in range(3):
+            self._save(f"k{i}")
+        (history.history_dir(self.jobs) / "._k0.json").write_bytes(b"\x00\x05")
+
+        orig_scandir = os.scandir
+        stat_calls = 0
+
+        class CountingEntry:
+            def __init__(self, entry):
+                self._entry = entry
+                self.name = entry.name
+                self.path = entry.path
+
+            def stat(self, *args, **kwargs):
+                nonlocal stat_calls
+                stat_calls += 1
+                return self._entry.stat(*args, **kwargs)
+
+        class CountingScandir:
+            def __init__(self, path):
+                self._ctx = orig_scandir(path)
+
+            def __enter__(self):
+                return (CountingEntry(e) for e in self._ctx.__enter__())
+
+            def __exit__(self, *exc):
+                return self._ctx.__exit__(*exc)
+
+        with mock.patch.object(history.os, "scandir", side_effect=CountingScandir):
+            self.assertEqual(history.prune_records(self.jobs, keep=3), 0)
+            self.assertEqual(stat_calls, 0)
+            self.assertEqual(history.prune_records(self.jobs, keep=10), 0)
+            self.assertEqual(stat_calls, 0)
+
+            # Pruning when count exceeds keep stats entries and removes oldest.
+            removed = history.prune_records(self.jobs, keep=1)
+            self.assertEqual(removed, 2)
+            self.assertEqual(stat_calls, 3)
+
+            # keep <= 0 removes all remaining records.
+            self.assertEqual(history.prune_records(self.jobs, keep=0), 1)
+            self.assertEqual(history.prune_records(self.jobs, keep=-5), 0)
+
+    def test_limit_zero_and_above_default_keep(self):
+        for i in range(4):
+            self._save(f"e{i}", kind="encode", status="done")
+            os.utime(history.history_dir(self.jobs) / f"e{i}.json", (1_700_000_000 + i,) * 2)
+
+        records, st = history.list_records_with_stats(self.jobs, limit=0)
+        self.assertEqual(records, [])
+        self.assertEqual(st["total"], 4)
+        self.assertEqual(history.list_records(self.jobs, limit=0), [])
+
+        with mock.patch.object(history, "DEFAULT_KEEP", 2):
+            records_over, st_over = history.list_records_with_stats(self.jobs, limit=4)
+            self.assertEqual([r["job_id"] for r in records_over], ["e3", "e2", "e1", "e0"])
+            self.assertEqual(st_over["total"], 2)
+
+    def test_relative_and_symlinked_jobs_dir_share_cache_and_invalidation(self):
+        history.clear_record_cache()
+        self._save("sym1", status="done")
+        symlink_jobs = Path(self.tmp.name).parent / f"{Path(self.tmp.name).name}_link"
+        try:
+            symlink_jobs.symlink_to(self.jobs, target_is_directory=True)
+        except OSError:
+            self.skipTest("symlinks not permitted in this environment")
+        try:
+            with mock.patch.object(history.json, "loads", wraps=history.json.loads) as spy:
+                rec1 = history.load_record(self.jobs, "sym1")
+                self.assertEqual(rec1["status"], "done")
+                self.assertEqual(spy.call_count, 1)
+
+                # Symlinked path should hit the exact same cache entry.
+                rec2 = history.load_record(symlink_jobs, "sym1")
+                self.assertEqual(rec2["status"], "done")
+                self.assertEqual(spy.call_count, 1)
+
+                # Relative path should also hit the same cache entry.
+                rel_jobs = Path(os.path.relpath(self.jobs, os.getcwd()))
+                rec3 = history.load_record(rel_jobs, "sym1")
+                self.assertEqual(rec3["status"], "done")
+                self.assertEqual(spy.call_count, 1)
+
+                # Updating via symlink evicts the canonical cache entry.
+                updated = history.build_record("sym1", "encode", "error")
+                history.save_record(symlink_jobs, updated)
+                rec4 = history.load_record(self.jobs, "sym1")
+                self.assertEqual(rec4["status"], "error")
+                self.assertEqual(spy.call_count, 2)
+        finally:
+            symlink_jobs.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":
