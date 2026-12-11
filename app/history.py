@@ -60,9 +60,9 @@ def _cache_key(
     if resolved_prefix is not None:
         if name is None:
             name = path.name if isinstance(path, Path) else os.path.basename(path)
-        return resolved_prefix + name
+        return os.path.normcase(resolved_prefix + name)
     path_obj = path if isinstance(path, Path) else Path(path)
-    return str(path_obj.resolve())
+    return os.path.normcase(str(path_obj.resolve()))
 
 
 def clear_record_cache() -> None:
@@ -198,7 +198,7 @@ def save_record(jobs_dir: Path, record: dict[str, Any]) -> Path:
 
 
 def _is_history_json_name(name: str) -> bool:
-    return name.endswith(".json") and not name.startswith("._")
+    return os.path.normcase(name).endswith(".json") and not name.startswith("._")
 
 
 def _history_files(hist: Path) -> list[Path]:
@@ -260,7 +260,8 @@ def _sorted_history_entries(
             if not _is_history_json_name(name):
                 continue
             try:
-                st = entry.stat()
+                # The cache signature needs the file ID, which DirEntry.stat omits on Windows.
+                st = os.stat(entry.path)
             except OSError:
                 _evict_record_cache(entry.path, resolved_prefix=resolved_prefix, name=name)
                 continue

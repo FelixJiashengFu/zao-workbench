@@ -9,6 +9,7 @@ import tempfile
 import threading
 import time
 import unittest
+from contextlib import chdir
 from pathlib import Path
 from unittest import mock
 
@@ -578,8 +579,8 @@ class HistoryTests(unittest.TestCase):
                 self.assertEqual(spy.call_count, 1)
 
                 # Relative path should also hit the same cache entry.
-                rel_jobs = Path(os.path.relpath(self.jobs, os.getcwd()))
-                rec3 = history.load_record(rel_jobs, "sym1")
+                with chdir(self.jobs.parent):
+                    rec3 = history.load_record(Path(self.jobs.name), "sym1")
                 self.assertEqual(rec3["status"], "done")
                 self.assertEqual(spy.call_count, 1)
 
@@ -591,6 +592,17 @@ class HistoryTests(unittest.TestCase):
                 self.assertEqual(spy.call_count, 2)
         finally:
             symlink_jobs.unlink(missing_ok=True)
+
+    @unittest.skipUnless(os.name == "nt", "Windows filename matching")
+    def test_windows_list_and_lookup_share_cache_across_filename_case(self):
+        history.clear_record_cache()
+        self._save("CaseID")
+        path = history.history_dir(self.jobs) / "CaseID.json"
+        path.rename(path.with_suffix(".JSON"))
+        with mock.patch.object(history.json, "loads", wraps=history.json.loads) as spy:
+            self.assertEqual([r["job_id"] for r in history.list_records(self.jobs)], ["CaseID"])
+            self.assertEqual(history.load_record(self.jobs, "caseid")["job_id"], "CaseID")
+            self.assertEqual(spy.call_count, 1)
 
 
 if __name__ == "__main__":
