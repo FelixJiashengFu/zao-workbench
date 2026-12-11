@@ -405,6 +405,27 @@ class ServerCacheTests(unittest.TestCase):
             self.server.invalidate_system_caches()
             self.assertEqual(len(self.server._library_index_cache), 0)
 
+    def test_index_and_full_library_refresh_when_only_older_csv_changes(self):
+        out_dir = self.tmp_path / "outputs"
+        out_dir.mkdir()
+        base = 1_700_000_000
+        self._write_fake_index_library(out_dir, "paired", [("Old", "CCO", 1)], base)
+        os.utime(out_dir / "paired.npy", (base + 100, base + 100))
+        sim = self.server.sim
+        with (
+            mock.patch.object(self.server, "OUTPUTS_DIR", out_dir),
+            mock.patch.object(sim, "load_matrix", return_value=self._fake_matrix(1)),
+            mock.patch.object(sim, "valid_row_mask", return_value=[True]),
+            mock.patch.object(sim, "normalize_rows", side_effect=lambda matrix: matrix),
+        ):
+            self.assertEqual(self.server.get_library_index("paired")["names"], ["Old"])
+            self.assertEqual(self.server.get_library("paired")["names"], ["Old"])
+            index_path = out_dir / "paired_index.csv"
+            index_path.write_text("index,name,smiles,ok\n0,New,CCN,1\n", encoding="utf-8")
+            os.utime(index_path, (base + 1, base + 1))
+            self.assertEqual(self.server.get_library_index("paired")["names"], ["New"])
+            self.assertEqual(self.server.get_library("paired")["smiles"], ["CCN"])
+
     def test_cross_cache_reuse_between_index_and_full_library(self):
         out_dir = self.tmp_path / "outputs"
         out_dir.mkdir()

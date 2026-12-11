@@ -893,7 +893,16 @@ def _put_library_index_cache(stem: str, entry: dict[str, Any]) -> None:
             _library_index_cache.popitem(last=False)
 
 
-def _lookup_library_index_cached(stem: str, stamp: float) -> dict[str, Any] | None:
+def _library_stamp(*paths: Path) -> tuple[tuple[Path, int, int, int, int], ...]:
+    """Identify both files independently, including replacements with preserved mtimes."""
+    stamps = []
+    for path in paths:
+        st = path.stat()
+        stamps.append((path, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns))
+    return tuple(stamps)
+
+
+def _lookup_library_index_cached(stem: str, stamp: tuple) -> dict[str, Any] | None:
     with _library_index_cache_lock:
         cached = _library_index_cache.get(stem)
         if cached and cached["stamp"] == stamp:
@@ -922,12 +931,13 @@ def _lookup_library_index_cached(stem: str, stamp: float) -> dict[str, Any] | No
 def get_library_index(stem: str) -> dict[str, Any]:
     """Load (and LRU-cache) lightweight library metadata without allocating full matrices."""
     npy_path, csv_path = sim.resolve_library(OUTPUTS_DIR, stem)
-    stamp = max(npy_path.stat().st_mtime, csv_path.stat().st_mtime)
+    stamp = _library_stamp(npy_path, csv_path)
     cached = _lookup_library_index_cached(stem, stamp)
     if cached is not None:
         return cached
 
     with _acquire_library_inflight_lock(("index", stem)):
+        stamp = _library_stamp(npy_path, csv_path)
         cached = _lookup_library_index_cached(stem, stamp)
         if cached is not None:
             return cached
@@ -976,7 +986,7 @@ def get_library_index(stem: str) -> dict[str, Any]:
 def get_library(stem: str) -> dict[str, Any]:
     """Load (and LRU-cache) one embedding library, dropping all-NaN failed rows."""
     npy_path, csv_path = sim.resolve_library(OUTPUTS_DIR, stem)
-    stamp = max(npy_path.stat().st_mtime, csv_path.stat().st_mtime)
+    stamp = _library_stamp(npy_path, csv_path)
     with _library_cache_lock:
         cached = _library_cache.get(stem)
         if cached and cached["stamp"] == stamp:
@@ -984,6 +994,7 @@ def get_library(stem: str) -> dict[str, Any]:
             return cached
 
     with _acquire_library_inflight_lock(("full", stem)):
+        stamp = _library_stamp(npy_path, csv_path)
         with _library_cache_lock:
             cached = _library_cache.get(stem)
             if cached and cached["stamp"] == stamp:

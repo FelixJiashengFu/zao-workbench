@@ -112,6 +112,10 @@ class LibraryApiTests(unittest.TestCase):
         from app import server
 
         cls.server = server
+        # Another test can import the server before install_stubs() runs.
+        fake_encoder = sys.modules["zao"].ZAOTransformer()
+        cls.enterClassContext(mock.patch.object(server, "get_windows_transformer", return_value=fake_encoder))
+        cls.enterClassContext(mock.patch.object(server, "scaffold_groups", sys.modules["zao"].scaffold_groups))
         cls.tmp = Path(tempfile.mkdtemp(prefix="zao-api-"))
         # Point outputs/ and jobs/ at a scratch folder so tests never touch real runs.
         cls._orig = (server.OUTPUTS_DIR, server.JOBS_DIR)
