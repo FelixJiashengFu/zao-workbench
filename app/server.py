@@ -925,6 +925,20 @@ def _process_wsl_log_lines(job_id: str, lines: list[str]) -> None:
         _append_job_log_lines(job_id, plain_lines)
 
 
+def _read_wsl_progress_log(job_id: str, path: Path, offset: int, *, final: bool = False) -> int:
+    """Consume appended lines once, keeping an unfinished UTF-8 line for the next poll."""
+    try:
+        with path.open("rb") as stream:
+            stream.seek(offset)
+            data = stream.read()
+    except FileNotFoundError:
+        return offset
+    end = len(data) if final else data.rfind(b"\n") + 1
+    if end:
+        _process_wsl_log_lines(job_id, data[:end].decode("utf-8", errors="replace").splitlines())
+    return offset + end
+
+
 def _is_cif_completion_line(line: str) -> bool:
     """Return True if a CIF builder log line signals completion of one MOF."""
     stripped = line.lstrip()
@@ -973,25 +987,19 @@ def run_wsl_job(
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
 
-    seen_lines = 0
+    log_offset = 0
     while proc.poll() is None:
         if cancel_event is not None and cancel_event.is_set():
             kill_process_tree(proc)
             raise ProcessCancelled("WSL2 计算任务已取消")
-        if log_file.exists():
-            lines = log_file.read_text(encoding="utf-8", errors="ignore").splitlines()
-            if len(lines) > seen_lines:
-                _process_wsl_log_lines(job_id, lines[seen_lines:])
-                seen_lines = len(lines)
+        log_offset = _read_wsl_progress_log(job_id, log_file, log_offset)
         time.sleep(0.35)
 
     if cancel_event is not None and cancel_event.is_set():
         raise ProcessCancelled("WSL2 计算任务已取消")
 
     stdout_rest = proc.stdout.read() if proc.stdout else ""
-    if log_file.exists():
-        lines = log_file.read_text(encoding="utf-8", errors="ignore").splitlines()
-        _process_wsl_log_lines(job_id, lines[seen_lines:])
+    _read_wsl_progress_log(job_id, log_file, log_offset, final=True)
 
     if res_file.exists():
         data = json.loads(res_file.read_text(encoding="utf-8"))

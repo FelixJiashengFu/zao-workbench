@@ -100,6 +100,25 @@ class BackendProgressParsingTests(unittest.TestCase):
         self.server.OUTPUTS_DIR = self.orig_outputs
         self.tmp.cleanup()
 
+    def test_incremental_wsl_log_keeps_incomplete_lines_for_the_next_poll(self):
+        path = Path(self.tmp.name) / "progress.log"
+        marker = '@@ZAO_PROGRESS {"phase":"encoding","current":2,"total":3}'
+        tail = "正在保存".encode("utf-8")
+        with mock.patch.object(self.server, "_process_wsl_log_lines") as consume:
+            offset = self.server._read_wsl_progress_log("job", path, 0)
+            path.write_bytes(b"start\r\n" + marker[:12].encode())
+            offset = self.server._read_wsl_progress_log("job", path, offset)
+            with path.open("ab") as stream:
+                stream.write(marker[12:].encode() + b"\n" + tail[:2])
+            offset = self.server._read_wsl_progress_log("job", path, offset)
+            with path.open("ab") as stream:
+                stream.write(tail[2:])
+            offset = self.server._read_wsl_progress_log("job", path, offset, final=True)
+            self.assertEqual(offset, path.stat().st_size)
+            self.assertEqual(consume.call_args_list, [
+                mock.call("job", ["start"]), mock.call("job", [marker]), mock.call("job", ["正在保存"]),
+            ])
+
     def test_process_wsl_log_lines_updates_progress_and_falls_back_on_malformed_lines(self):
         srv = self.server
         job_id, _ev, _ticket = srv._register_cancellable_job("encode", label="WSL test", engine="wsl2", queue=False)

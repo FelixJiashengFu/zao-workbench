@@ -104,18 +104,17 @@ def run_encode(req: dict, log_file: Path) -> dict:
         n_jobs=n_jobs,
     )
     step = max(1, chunk_size)
+    emit_progress(log_file, "encoding", 0, total, 15.0)
     if total > step:
         chunks = []
         n_chunks = (total + step - 1) // step
         for chunk_idx, start in enumerate(range(0, total, step), start=1):
             end = min(start + step, total)
-            emit_progress(log_file, "encoding", start, total)
             chunks.append(transformer.transform(smiles[start:end]))
-            emit_progress(log_file, "encoding", end, total)
+            emit_progress(log_file, "encoding", end, total, 15.0 + 70.0 * end / total)
             log_line(log_file, f"WSL2 批次 {chunk_idx}/{n_chunks} 完成：已编码 {end}/{total} 个分子")
         X = np.vstack(chunks)
     else:
-        emit_progress(log_file, "encoding", 0, total, 15.0)
         X = transformer.transform(smiles)
         emit_progress(log_file, "encoding", total, total, 85.0)
     elapsed = time.perf_counter() - t0
@@ -320,18 +319,17 @@ def run_predict(req: dict, log_file: Path) -> dict:
     t0 = time.perf_counter()
     est = load_verified_model(model_path)
     step = 64
+    emit_progress(log_file, "predicting", 0, total, 20.0)
     if total > step:
         pred = []
         n_chunks = (total + step - 1) // step
         for chunk_idx, start in enumerate(range(0, total, step), start=1):
             end = min(start + step, total)
-            emit_progress(log_file, "predicting", start, total)
             chunk_pred = est.predict(smiles[start:end])
             pred.extend(list(chunk_pred))
-            emit_progress(log_file, "predicting", end, total)
+            emit_progress(log_file, "predicting", end, total, 20.0 + 65.0 * end / total)
             log_line(log_file, f"WSL2 批次 {chunk_idx}/{n_chunks} 完成：已预测 {end}/{total} 个分子")
     else:
-        emit_progress(log_file, "predicting", 0, total, 20.0)
         pred = est.predict(smiles)
         emit_progress(log_file, "predicting", total, total, 85.0)
     elapsed = time.perf_counter() - t0
