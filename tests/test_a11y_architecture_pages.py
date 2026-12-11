@@ -302,24 +302,31 @@ class ArchitecturePagesBrowserTests(unittest.TestCase):
             if hit_pos:
                 break
         self.assertIsNotNone(hit_pos, "Expected hovering a 3D module to reveal #hover-pill")
+        expect(canvas).to_have_attribute("aria-describedby", "hover-pill")
 
-        # Moving from canvas onto #hover-pill keeps it visible
+        # Move across the real hit-test surface, as a person would.
+        tooltip_text = pill.inner_text()
         pill_box = pill.bounding_box()
         self.assertIsNotNone(pill_box)
-        page.evaluate(
-            """() => {
-              const canvas = document.getElementById('scene3d');
-              const pill = document.getElementById('hover-pill');
-              canvas.dispatchEvent(new PointerEvent('pointerleave', { relatedTarget: pill }));
-            }"""
+        page.mouse.move(
+            pill_box["x"] + pill_box["width"] / 2,
+            pill_box["y"] + pill_box["height"] / 2,
+            steps=30,
         )
         expect(pill).to_be_visible()
+        expect(pill).to_have_text(tooltip_text)
+        self.assertTrue(pill.evaluate("el => el.matches(':hover')"))
 
         # Pressing Escape dismisses tooltip and suppresses re-show on same module
         page.keyboard.press("Escape")
         expect(pill).to_be_hidden()
+        self.assertIsNone(canvas.get_attribute("aria-describedby"))
         page.mouse.move(hit_pos[0] + 1, hit_pos[1] + 1)
         expect(pill).to_be_hidden()
+        page.mouse.move(box["x"] + 2, box["y"] + 2)
+        page.mouse.move(*hit_pos)
+        expect(pill).to_have_text(tooltip_text)
+        expect(pill).to_be_visible()
 
     def test_2d_zoom_and_stage_filter_bilingual_live_status(self) -> None:
         page = self._open_page(ARCH_2D_HTML)

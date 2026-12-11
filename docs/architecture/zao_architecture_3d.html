@@ -159,8 +159,8 @@
     }
     .hover-pill {
       position: absolute;
-      top: 14px;
-      left: 14px;
+      width: max-content;
+      max-width: calc(100% - 16px);
       font-family: "Cascadia Code", Consolas, monospace;
       font-size: 12px;
       padding: 4px 10px;
@@ -810,6 +810,7 @@
       function clearHover(resetDismissed = false) {
         hoveredId = null;
         hoverPill.classList.add("hidden");
+        canvas.removeAttribute("aria-describedby");
         if (resetDismissed) dismissedHoverId = null;
       }
       canvas.addEventListener("pointerdown", (e) => {
@@ -834,15 +835,24 @@
         if (nextHoverId !== dismissedHoverId) {
           dismissedHoverId = null;
         }
-        if (nextHoverId && nextHoverId === dismissedHoverId) {
+        if (nextHoverId === hoveredId || (nextHoverId && nextHoverId === dismissedHoverId)) {
+          return;
+        }
+        if (!nextHoverId) {
+          clearHover();
           return;
         }
         hoveredId = nextHoverId;
-        if (hoveredId) {
-          const m = MODULES.find((x) => x.id === hoveredId);
-          hoverPill.textContent = `${m[currentLang].title} · ${m[currentLang].params}`;
-          hoverPill.classList.remove("hidden");
-        } else hoverPill.classList.add("hidden");
+        const m = MODULES.find((x) => x.id === hoveredId);
+        hoverPill.textContent = `${m[currentLang].title} · ${m[currentLang].params}`;
+        hoverPill.classList.remove("hidden");
+        canvas.setAttribute("aria-describedby", hoverPill.id);
+
+        // Keep the tooltip touching its trigger and stationary as the pointer enters it.
+        const left = Math.min(e.offsetX - hoverPill.offsetWidth / 2, canvas.clientWidth - hoverPill.offsetWidth);
+        const above = e.offsetY - hoverPill.offsetHeight;
+        hoverPill.style.left = `${canvas.offsetLeft + Math.max(0, left)}px`;
+        hoverPill.style.top = `${canvas.offsetTop + (above >= 0 ? above : e.offsetY + 1)}px`;
       });
       canvas.addEventListener("pointerleave", (e) => {
         if (e.relatedTarget && hoverPill.contains(e.relatedTarget)) return;
