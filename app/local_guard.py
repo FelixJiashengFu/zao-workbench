@@ -32,6 +32,7 @@ DEFAULT_ALLOWED_HOSTS: frozenset[str] = frozenset({"127.0.0.1", "localhost", "::
 UNSAFE_METHODS: frozenset[str] = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 ALLOWED_HOSTS_ENV = "ZAO_ALLOWED_HOSTS"
 ALLOW_REMOTE_EGMOF_CONFIG_ENV = "ZAO_ALLOW_REMOTE_EGMOF_CONFIG"
+ALLOW_REMOTE_HOST_CONTROL_ENV = "ZAO_ALLOW_REMOTE_HOST_CONTROL"
 _TRUTHY_ENV_VALUES: frozenset[str] = frozenset({"1", "true", "yes", "on"})
 _INVALID_HOST_CHARS = frozenset("/\\@?#")
 
@@ -59,6 +60,31 @@ def is_egmof_http_config_allowed(env: Mapping[str, str] | None = None) -> bool:
         return True
     source = os.environ if env is None else env
     return source.get(ALLOW_REMOTE_EGMOF_CONFIG_ENV, "").strip().lower() in _TRUTHY_ENV_VALUES
+
+
+def is_host_control_allowed(
+    host_header: str | None = None,
+    env: Mapping[str, str] | None = None,
+) -> bool:
+    """Allow host-local control actions (open-folder, shutdown) on loopback, or with explicit opt-in.
+
+    When ``ZAO_ALLOWED_HOSTS`` exposes the server beyond loopback, host-local
+    control actions are denied by default unless ``ZAO_ALLOW_REMOTE_HOST_CONTROL``
+    is explicitly set to a truthy value. When ``host_header`` is provided,
+    missing or malformed ``Host`` headers are always rejected, and non-loopback
+    hosts require explicit opt-in.
+    """
+    source = os.environ if env is None else env
+    opt_in = source.get(ALLOW_REMOTE_HOST_CONTROL_ENV, "").strip().lower() in _TRUTHY_ENV_VALUES
+    if host_header is not None:
+        parsed = parse_host_header(host_header)
+        if parsed is None:
+            return False
+        if parsed[0] not in DEFAULT_ALLOWED_HOSTS:
+            return opt_in
+    if is_exposed_beyond_loopback(source):
+        return opt_in
+    return True
 
 
 def _parse_port(port_str: str) -> int | None:

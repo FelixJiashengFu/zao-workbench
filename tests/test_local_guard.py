@@ -4,14 +4,18 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import sys
+import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from app import desktop_launch, local_guard as lg  # noqa: E402
+from tests.test_egmof_runtime import HAS_FASTAPI, _asgi_request, _load_server_with_stubs  # noqa: E402
 
 ALLOWED = lg.DEFAULT_ALLOWED_HOSTS
 
@@ -252,6 +256,146 @@ class MiddlewareTests(unittest.TestCase):
 
         _run(lg.LocalOnlyGuard(app, ALLOWED), {"type": "lifespan"})
         self.assertEqual(seen, ["lifespan"])
+
+
+class HostControlGuardTests(unittest.TestCase):
+    def test_loopback_allowed_by_default(self):
+        self.assertTrue(lg.is_host_control_allowed(env={}))
+        self.assertTrue(lg.is_host_control_allowed("127.0.0.1:8765", env={}))
+        self.assertTrue(lg.is_host_control_allowed("LocalHost:8765", env={}))
+        self.assertTrue(lg.is_host_control_allowed("[::1]:8765", env={}))
+        self.assertTrue(lg.is_host_control_allowed("testserver", env={}))
+        self.assertTrue(
+            lg.is_host_control_allowed("127.0.0.1:8765", env={lg.ALLOWED_HOSTS_ENV: "127.0.0.1,localhost"})
+        )
+
+    def test_exposed_or_non_loopback_host_denied_by_default(self):
+        exposed = {lg.ALLOWED_HOSTS_ENV: "lan.example"}
+        self.assertFalse(lg.is_host_control_allowed(env=exposed))
+        self.assertFalse(lg.is_host_control_allowed("lan.example:8765", env=exposed))
+        self.assertFalse(lg.is_host_control_allowed("LAN.EXAMPLE:8765", env=exposed))
+        # Even a spoofed loopback Host header is rejected when exposed beyond loopback.
+        self.assertFalse(lg.is_host_control_allowed("127.0.0.1:8765", env=exposed))
+        # Non-loopback host header is rejected even without ZAO_ALLOWED_HOSTS.
+        self.assertFalse(lg.is_host_control_allowed("lan.example:8765", env={}))
+
+    def test_missing_or_malformed_host_header_rejected(self):
+        for bad in ("", "   ", "[]", "[::1]junk", "127.0.0.1:abc"):
+            self.assertFalse(lg.is_host_control_allowed(bad, env={}), bad)
+            self.assertFalse(
+                lg.is_host_control_allowed(
+                    bad,
+                    env={lg.ALLOWED_HOSTS_ENV: "lan.example", lg.ALLOW_REMOTE_HOST_CONTROL_ENV: "1"},
+                ),
+                bad,
+            )
+
+    def test_explicit_opt_in_allows_remote_host_control(self):
+        env = {lg.ALLOWED_HOSTS_ENV: "lan.example", lg.ALLOW_REMOTE_HOST_CONTROL_ENV: "1"}
+        self.assertTrue(lg.is_host_control_allowed(env=env))
+        self.assertTrue(lg.is_host_control_allowed("lan.example:8765", env=env))
+        self.assertTrue(lg.is_host_control_allowed("127.0.0.1:8765", env=env))
+
+
+@unittest.skipUnless(HAS_FASTAPI, "fastapi not installed")
+class HostControlApiTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.srv = _load_server_with_stubs()
+
+    def _reset_middleware(self):
+        self.srv.app.middleware_stack = None
+
+    def tearDown(self):
+        self._reset_middleware()
+
+    def test_open_folder_and_shutdown_blocked_when_exposed_beyond_loopback(self):
+        env = {
+            lg.ALLOWED_HOSTS_ENV: "lan.example",
+            lg.ALLOW_REMOTE_HOST_CONTROL_ENV: "",
+            lg.ALLOW_REMOTE_EGMOF_CONFIG_ENV: "",
+        }
+        with (
+            mock.patch.dict(os.environ, env, clear=False),
+            mock.patch.object(self.srv, "IS_WINDOWS", False),
+            mock.patch.object(self.srv.subprocess, "run") as run_mock,
+            mock.patch.object(self.srv, "unload_windows_model") as unload_mock,
+            mock.patch.object(self.srv.time, "sleep"),
+            mock.patch.object(self.srv.os, "_exit") as exit_mock,
+        ):
+            self._reset_middleware()
+
+            status, data = _asgi_request(
+                self.srv.app,
+                "POST",
+                "/api/open-folder",
+                {"folder": "outputs"},
+                host="lan.example:8765",
+            )
+            self.assertEqual(status, 403)
+            self.assertIn(lg.ALLOW_REMOTE_HOST_CONTROL_ENV, data.get("detail", ""))
+            run_mock.assert_not_called()
+
+            status, data = _asgi_request(
+                self.srv.app,
+                "POST",
+                "/api/shutdown",
+                host="lan.example:8765",
+            )
+            self.assertEqual(status, 403)
+            self.assertIn(lg.ALLOW_REMOTE_HOST_CONTROL_ENV, data.get("detail", ""))
+            unload_mock.assert_not_called()
+            exit_mock.assert_not_called()
+
+            # Control: /api/egmof/config also returns 403 under the same exposure.
+            ctrl_status, ctrl_data = _asgi_request(
+                self.srv.app,
+                "POST",
+                "/api/egmof/config",
+                {"egmof_rs_bin": "", "models_dir": "", "egmof_repo_dir": "", "egmof_python_bin": ""},
+                host="lan.example:8765",
+            )
+            self.assertEqual(ctrl_status, 403)
+            self.assertIn(lg.ALLOW_REMOTE_EGMOF_CONFIG_ENV, ctrl_data.get("detail", ""))
+
+    def test_open_folder_and_shutdown_allowed_on_default_loopback(self):
+        env = {
+            lg.ALLOWED_HOSTS_ENV: "",
+            lg.ALLOW_REMOTE_HOST_CONTROL_ENV: "",
+        }
+        exit_called = threading.Event()
+        with (
+            mock.patch.dict(os.environ, env, clear=False),
+            mock.patch.object(self.srv, "IS_WINDOWS", False),
+            mock.patch.object(self.srv.subprocess, "run") as run_mock,
+            mock.patch.object(self.srv, "unload_windows_model") as unload_mock,
+            mock.patch.object(self.srv.time, "sleep"),
+            mock.patch.object(self.srv.os, "_exit", side_effect=lambda code: exit_called.set()) as exit_mock,
+        ):
+            self._reset_middleware()
+
+            status, data = _asgi_request(
+                self.srv.app,
+                "POST",
+                "/api/open-folder",
+                {"folder": "outputs"},
+                host="127.0.0.1:8765",
+            )
+            self.assertEqual(status, 200)
+            self.assertTrue(data.get("ok"))
+            run_mock.assert_called_once()
+
+            status, data = _asgi_request(
+                self.srv.app,
+                "POST",
+                "/api/shutdown",
+                host="127.0.0.1:8765",
+            )
+            self.assertEqual(status, 200)
+            self.assertTrue(data.get("ok"))
+            unload_mock.assert_called_once()
+            self.assertTrue(exit_called.wait(timeout=2.0))
+            exit_mock.assert_called_once_with(0)
 
 
 class ServerWiringTests(unittest.TestCase):
