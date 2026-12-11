@@ -65,26 +65,28 @@ def is_egmof_http_config_allowed(env: Mapping[str, str] | None = None) -> bool:
 def is_host_control_allowed(
     host_header: str | None = None,
     env: Mapping[str, str] | None = None,
+    *,
+    client_host: str | None = None,
 ) -> bool:
-    """Allow host-local control actions (open-folder, shutdown) on loopback, or with explicit opt-in.
-
-    When ``ZAO_ALLOWED_HOSTS`` exposes the server beyond loopback, host-local
-    control actions are denied by default unless ``ZAO_ALLOW_REMOTE_HOST_CONTROL``
-    is explicitly set to a truthy value. When ``host_header`` is provided,
-    missing or malformed ``Host`` headers are always rejected, and non-loopback
-    hosts require explicit opt-in.
-    """
+    """Check the allowed Host and the ASGI peer for HTTP, or just configuration for in-process calls."""
     source = os.environ if env is None else env
     opt_in = source.get(ALLOW_REMOTE_HOST_CONTROL_ENV, "").strip().lower() in _TRUTHY_ENV_VALUES
-    if host_header is not None:
-        parsed = parse_host_header(host_header)
-        if parsed is None:
-            return False
-        if parsed[0] not in DEFAULT_ALLOWED_HOSTS:
-            return opt_in
+    if host_header is None:
+        return opt_in or not is_exposed_beyond_loopback(source)
+    parsed = parse_host_header(host_header)
+    if parsed is None or parsed[0] not in allowed_hosts_from_env(source):
+        return False
+    if opt_in:
+        return True
     if is_exposed_beyond_loopback(source):
-        return opt_in
-    return True
+        return False
+    try:
+        peer = ipaddress.ip_address(client_host or "")
+    except ValueError:
+        return False
+    if isinstance(peer, ipaddress.IPv6Address) and peer.ipv4_mapped:
+        peer = peer.ipv4_mapped
+    return peer.is_loopback
 
 
 def _parse_port(port_str: str) -> int | None:

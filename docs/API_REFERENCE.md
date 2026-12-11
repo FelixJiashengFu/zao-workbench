@@ -291,5 +291,6 @@ curl -fsS -X POST http://127.0.0.1:8765/api/inspect \
 ## 7. 安全边界
 
 - 默认绑定环回地址 **`127.0.0.1`**。本机访问限制校验请求头，服务缺少用户认证，应按单用户本地应用部署。
-- `/api/shutdown` 会停止服务，`/api/open-folder` 会调用文件管理器，`/api/unload` 会清除本机编码模型缓存。
+- `/api/shutdown` 会停止服务，`/api/open-folder` 会调用文件管理器。默认情况下，这两个接口仅在服务限定本机访问且连接来自环回地址时可用。远程部署须同时配置允许的主机名和 `ZAO_ALLOW_REMOTE_HOST_CONTROL=1` 才能启用这两个接口。
+- `/api/unload` 会清除本机编码模型缓存。
 - 运行结果保存在工作区的 `outputs/`、`models/`、`jobs/` 等目录，本机配置和运行目录均已在 `.gitignore` 中排除。

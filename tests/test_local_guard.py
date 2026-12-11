@@ -261,13 +261,18 @@ class MiddlewareTests(unittest.TestCase):
 class HostControlGuardTests(unittest.TestCase):
     def test_loopback_allowed_by_default(self):
         self.assertTrue(lg.is_host_control_allowed(env={}))
-        self.assertTrue(lg.is_host_control_allowed("127.0.0.1:8765", env={}))
-        self.assertTrue(lg.is_host_control_allowed("LocalHost:8765", env={}))
-        self.assertTrue(lg.is_host_control_allowed("[::1]:8765", env={}))
-        self.assertTrue(lg.is_host_control_allowed("testserver", env={}))
+        self.assertTrue(lg.is_host_control_allowed("127.0.0.1:8765", env={}, client_host="127.0.0.1"))
+        self.assertTrue(lg.is_host_control_allowed("LocalHost:8765", env={}, client_host="::1"))
+        self.assertTrue(lg.is_host_control_allowed("[::1]:8765", env={}, client_host="::1"))
+        self.assertTrue(lg.is_host_control_allowed("testserver", env={}, client_host="::ffff:127.0.0.1"))
         self.assertTrue(
-            lg.is_host_control_allowed("127.0.0.1:8765", env={lg.ALLOWED_HOSTS_ENV: "127.0.0.1,localhost"})
+            lg.is_host_control_allowed("127.0.0.1:8765", env={lg.ALLOWED_HOSTS_ENV: "127.0.0.1,localhost"}, client_host="127.0.0.1")
         )
+
+    def test_host_control_requires_a_loopback_peer_by_default(self):
+        for peer in (None, "", "192.0.2.10", "::ffff:192.0.2.10"):
+            with self.subTest(peer=peer):
+                self.assertFalse(lg.is_host_control_allowed("localhost", env={}, client_host=peer))
 
     def test_exposed_or_non_loopback_host_denied_by_default(self):
         exposed = {lg.ALLOWED_HOSTS_ENV: "lan.example"}
