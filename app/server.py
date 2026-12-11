@@ -1188,6 +1188,8 @@ class PreflightRequest(BaseModel):
     y: list[Any] | None = Field(default=None, max_length=MAX_SMILES_PER_REQUEST)
     names: list[str] | None = Field(default=None, max_length=MAX_SMILES_PER_REQUEST)
     max_rows: int = Field(default=500, ge=20, le=2000)
+    include_groups: bool = False
+    full_audit: bool = False
 
 
 class EncodeRequest(BaseModel):
@@ -1760,8 +1762,9 @@ def preflight_audit(req: PreflightRequest):
         req.smiles,
         names=req.names,
         targets=req.y,
-        max_rows=req.max_rows,
-        max_seconds=4.0,
+        max_rows=None if req.full_audit else req.max_rows,
+        max_seconds=None if req.full_audit else 4.0,
+        include_groups=req.include_groups,
     )
     if req.y is not None:
         result["target_profile"] = infer_target_profile(req.y)

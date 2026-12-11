@@ -279,6 +279,7 @@
               <h3 data-i18n="encode.preview_title">分子结构实时校验预览</h3>
               <div class="inspect-header-meta">
                 <span class="muted-text" id="inspect-summary" role="status" aria-live="polite" data-i18n="encode.inspect_waiting">等待输入 SMILES…</span>
+                <button type="button" class="btn btn-secondary btn-sm hidden" id="btn-clean-encode" data-i18n="encode.clean_ineligible_btn">移除不合格行</button>
                 <span class="inline-loading hidden" id="inspect-loading" role="status" aria-live="polite">
                   <span class="btn-spinner" aria-hidden="true"></span>
                   <span data-i18n="encode.inspect_loading">校验中… · 正在更新最新输入</span>
@@ -422,6 +423,12 @@
                   </div>
                 </div>
                 <ul class="rec-bullets" id="train-rec-bullets"></ul>
+                <div id="train-clean-bar" class="rec-clean-bar hidden">
+                  <span class="rec-clean-summary" id="train-clean-summary"></span>
+                  <div class="rec-clean-actions">
+                    <button type="button" class="btn btn-primary btn-sm" id="btn-clean-train-dataset" data-i18n="rec.clean_dedup_btn">一键清洗并去重</button>
+                  </div>
+                </div>
               </div>
 
               <div class="param-grid param-grid-2">
@@ -637,6 +644,7 @@
                   <span data-i18n="scaffold.import_file">导入 .csv / .smi</span>
                   <input type="file" id="scaffold-file-input" accept=".csv,.smi,.txt" class="sr-only" />
                 </label>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-clean-scaffold" data-i18n="scaffold.clean_btn">清理无效 SMILES</button>
                 <span class="muted-text" id="scaffold-file-status"></span>
               </div>
               <div class="toolbar-group">
