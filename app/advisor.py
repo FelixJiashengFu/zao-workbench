@@ -150,20 +150,28 @@ def infer_target_profile(values: Sequence[Any], column: str = "") -> dict[str, A
     counts = Counter(cleaned)
     unique_count = len(counts)
 
-    parsed_nums = [_parse_finite_float(s) for s in cleaned]
-    all_numeric = all(v is not None for v in parsed_nums)
+    parsed_unique: list[float] = []
+    all_numeric = True
+    for s in counts:
+        val = _parse_finite_float(s)
+        if val is None:
+            all_numeric = False
+            break
+        parsed_unique.append(val)
 
     if not all_numeric:
         inferred_task = "classification"
+    elif unique_count <= 2:
+        inferred_task = "classification"
+    elif (
+        unique_count <= 10
+        and n >= 20
+        and (unique_count / n) <= 0.2
+        and all(v == int(v) for v in parsed_unique)
+    ):
+        inferred_task = "classification"
     else:
-        nums = [v for v in parsed_nums if v is not None]
-        all_int_like = all(v == int(v) for v in nums)
-        if unique_count <= 2:
-            inferred_task = "classification"
-        elif all_int_like and unique_count <= 10 and n >= 20 and (unique_count / n) <= 0.2:
-            inferred_task = "classification"
-        else:
-            inferred_task = "regression"
+        inferred_task = "regression"
 
     if inferred_task == "regression":
         return {

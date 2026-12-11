@@ -147,6 +147,115 @@ class TargetInferenceTests(unittest.TestCase):
         self.assertEqual(profiles["logS"]["inferred_task"], "regression")
         self.assertEqual(profiles["logS"]["recommended_scoring"], "r2")
 
+    def test_non_numeric_column_exits_early_after_first_invalid_key(self):
+        from unittest import mock
+
+        from app import advisor
+
+        # 500 distinct non-numeric strings repeated 10 times (5,000 rows)
+        vals = [f"label_{i}" for i in range(500)] * 10
+        with mock.patch.object(
+            advisor, "_parse_finite_float", wraps=advisor._parse_finite_float
+        ) as spy_parse:
+            prof = infer_target_profile(vals, column="notes")
+
+        self.assertEqual(prof["inferred_task"], "classification")
+        self.assertEqual(prof["unique_count"], 500)
+        self.assertEqual(prof["non_empty_count"], 5000)
+        self.assertEqual(prof["recommended_scoring"], "f1_macro")
+        self.assertEqual(spy_parse.call_count, 1)
+
+        # Across 5 non-numeric columns, at most 1 parse attempt per column
+        rows = [
+            {f"col_{c}": f"text_{c}_{i}" for c in range(5)}
+            for i in range(200)
+        ]
+        with mock.patch.object(
+            advisor, "_parse_finite_float", wraps=advisor._parse_finite_float
+        ) as spy_parse:
+            profiles = infer_csv_target_profiles(rows, [f"col_{c}" for c in range(5)])
+
+        self.assertEqual(len(profiles), 5)
+        self.assertLessEqual(spy_parse.call_count, 5)
+
+    def test_target_profile_output_parity_across_types(self):
+        # Empty / null-only
+        empty_prof = infer_target_profile(["", "NaN", "null", "NA", "none", None], column="empty")
+        self.assertEqual(
+            empty_prof,
+            {
+                "column": "empty",
+                "inferred_task": "regression",
+                "unique_count": 0,
+                "non_empty_count": 0,
+                "is_binary": False,
+                "class_balance_ratio": None,
+                "imbalanced": False,
+                "recommended_scoring": "r2",
+            },
+        )
+
+        # Integer-like discrete multiclass (2 < unique <= 10, n >= 20, unique/n <= 0.2)
+        int_cls = infer_target_profile(["0", "1", "2", "3"] * 10, column="grade")
+        self.assertEqual(int_cls["inferred_task"], "classification")
+        self.assertEqual(int_cls["unique_count"], 4)
+        self.assertFalse(int_cls["is_binary"])
+        self.assertEqual(int_cls["class_balance_ratio"], 1.0)
+        self.assertFalse(int_cls["imbalanced"])
+        self.assertEqual(int_cls["recommended_scoring"], "f1_macro")
+
+        # Integer-like floats ("1.0", "2.0", "3.0") qualify as integer-like
+        int_float_cls = infer_target_profile(["1.0", "2.0", "3.0"] * 10, column="tier_f")
+        self.assertEqual(int_float_cls["inferred_task"], "classification")
+        self.assertEqual(int_float_cls["recommended_scoring"], "f1_macro")
+
+        # Integer-like but n < 20 -> regression
+        small_int = infer_target_profile(["0", "1", "2"] * 5, column="small_int")
+        self.assertEqual(small_int["inferred_task"], "regression")
+        self.assertEqual(small_int["recommended_scoring"], "r2")
+
+        # Integer-like but unique_count / n > 0.2 -> regression
+        high_ratio_int = infer_target_profile(["0", "1", "2", "3", "4"] * 4, column="ratio_int")
+        self.assertEqual(high_ratio_int["inferred_task"], "regression")
+        self.assertEqual(high_ratio_int["recommended_scoring"], "r2")
+
+        # Integer-like but unique_count > 10 -> regression
+        many_int = infer_target_profile([str(i) for i in range(11)] * 10, column="many_int")
+        self.assertEqual(many_int["inferred_task"], "regression")
+        self.assertEqual(many_int["recommended_scoring"], "r2")
+
+        # Non-integer floats with low cardinality (> 2) -> regression
+        low_card_float = infer_target_profile(["1.5", "2.5", "3.5"] * 10, column="cont_low")
+        self.assertEqual(low_card_float["inferred_task"], "regression")
+        self.assertEqual(low_card_float["recommended_scoring"], "r2")
+
+        # Binary non-integer floats -> classification (unique_count <= 2)
+        binary_float = infer_target_profile(["1.5", "2.5"] * 10, column="bin_float")
+        self.assertEqual(binary_float["inferred_task"], "classification")
+        self.assertTrue(binary_float["is_binary"])
+        self.assertEqual(binary_float["recommended_scoring"], "roc_auc")
+
+        # Single unique numeric value -> classification with None balance ratio
+        single_val = infer_target_profile(["42"] * 10, column="const")
+        self.assertEqual(single_val["inferred_task"], "classification")
+        self.assertFalse(single_val["is_binary"])
+        self.assertIsNone(single_val["class_balance_ratio"])
+        self.assertEqual(single_val["recommended_scoring"], "f1_macro")
+
+        # Mixed numeric + string -> classification
+        mixed = infer_target_profile(["1.0"] * 30 + ["invalid"], column="mixed")
+        self.assertEqual(mixed["inferred_task"], "classification")
+
+        # Non-finite float ("inf") -> treated as non-numeric -> classification
+        with_inf = infer_target_profile(["1.0", "2.5", "3.5", "inf"] * 10, column="inf_col")
+        self.assertEqual(with_inf["inferred_task"], "classification")
+
+        # NaN/null tokens filtered out before profiling continuous values
+        with_nans = infer_target_profile(["1.2", "2.5", "3.7", "nan", "NA", "null", ""] * 5, column="clean_cont")
+        self.assertEqual(with_nans["inferred_task"], "regression")
+        self.assertEqual(with_nans["non_empty_count"], 15)
+        self.assertEqual(with_nans["unique_count"], 3)
+
 
 class ClusterRecommendationTests(unittest.TestCase):
     def test_small_library_scales_down(self):
