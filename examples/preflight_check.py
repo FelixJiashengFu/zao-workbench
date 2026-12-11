@@ -24,6 +24,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from app.advisor import audit_dataset, inspect_smiles_eligibility
+from app.csv_safety import sanitize_csv_row
 
 
 def load_records(
@@ -149,20 +150,26 @@ def main() -> None:
 
     if args.save_clean:
         out_path = Path(args.save_clean)
-        out_path.parent.mkdir(parents=True, exist_ok=True)
         primary_groups = audit["gen_groups"] if args.scaffold == "generic" else audit["mur_groups"]
         out_fields = list(fieldnames)
         for extra_col in ("canonical_smiles", "scaffold"):
             if extra_col not in out_fields:
                 out_fields.append(extra_col)
+        safe_headers = sanitize_csv_row(out_fields)
+        if len(set(safe_headers)) != len(safe_headers):
+            raise ValueError("Clean CSV column names collide after formula sanitization")
+        # DictReader stores surplus cells under None. Reject them before opening the output.
+        if any(None in row for row, _ in dedup_rows):
+            raise ValueError("Cannot export a CSV row with more fields than its header")
+        out_path.parent.mkdir(parents=True, exist_ok=True)
         with out_path.open("w", encoding="utf-8", newline="") as f:
-            writer = csv.DictWriter(f, fieldnames=out_fields)
-            writer.writeheader()
+            writer = csv.writer(f)
+            writer.writerow(safe_headers)
             for (row, std), scaf in zip(dedup_rows, primary_groups, strict=True):
                 out_row = dict(row)
                 out_row["canonical_smiles"] = std
                 out_row["scaffold"] = str(scaf)
-                writer.writerow(out_row)
+                writer.writerow(sanitize_csv_row(out_row.get(col, "") for col in out_fields))
         print(f"Saved {len(dedup_rows)} cleaned rows to: {out_path}")
 
 

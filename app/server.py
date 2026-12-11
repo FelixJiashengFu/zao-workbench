@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import csv
 import ctypes
 import gc
@@ -25,7 +26,7 @@ from typing import Any, Literal
 import numpy as np
 import torch
 import zao as zao_pkg
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -66,7 +67,13 @@ from .egmof_bridge import (
 )
 from .hf_cache import check_weights, resolve_hf_hub_dir
 from .jobqueue import FifoJobLock, QueueFullError
-from .local_guard import ALLOW_REMOTE_EGMOF_CONFIG_ENV, LocalOnlyGuard, is_egmof_http_config_allowed
+from .local_guard import (
+    ALLOW_REMOTE_EGMOF_CONFIG_ENV,
+    ALLOW_REMOTE_HOST_CONTROL_ENV,
+    LocalOnlyGuard,
+    is_egmof_http_config_allowed,
+    is_host_control_allowed,
+)
 from .model_io import load_verified_model, save_signed_model, signature_path_for
 
 WORKSPACE_DIR = Path(__file__).resolve().parent.parent
@@ -111,9 +118,17 @@ _TERMINAL_JOB_STATUSES = frozenset({"done", "error", "cancelled"})
 _job_lock = FifoJobLock(max_queue_size=MAX_QUEUE_SIZE)
 _jobs: OrderedDict[str, dict[str, Any]] = OrderedDict()
 _jobs_lock = threading.Lock()
-# Cache of loaded embedding libraries: stem -> (mtime, names, smiles, unit_matrix, valid_idx).
-_library_cache: dict[str, dict[str, Any]] = {}
+_LIBRARY_CACHE_MAX_ENTRIES = 4
+_LIBRARY_INDEX_CACHE_MAX_ENTRIES = 16
+# Cache of loaded embedding libraries: stem -> {stamp, names, smiles, valid_idx, valid_mask, unit, dim}.
+_library_cache: OrderedDict[str, dict[str, Any]] = OrderedDict()
 _library_cache_lock = threading.Lock()
+# Lightweight metadata-only LRU cache for browsing: stem -> {stamp, names, smiles, valid_idx, valid_mask, dim}.
+_library_index_cache: OrderedDict[str, dict[str, Any]] = OrderedDict()
+_library_index_cache_lock = threading.Lock()
+# Per-stem single-flight locks to deduplicate concurrent disk loads while releasing global cache locks.
+_library_inflight_locks_guard = threading.Lock()
+_library_inflight_locks: dict[tuple[str, str], tuple[threading.Lock, int]] = {}
 # Active job cancellation events, FIFO tickets, and history metadata.
 _cancel_events: dict[str, threading.Event] = {}
 _job_tickets: dict[str, Any] = {}
@@ -352,6 +367,8 @@ def invalidate_system_caches() -> None:
         _recent_files_cache.clear()
     with _saved_models_cache_lock:
         _saved_models_cache.clear()
+    with _library_index_cache_lock:
+        _library_index_cache.clear()
 
 
 def _probe_gpu_info() -> dict[str, Any]:
@@ -846,41 +863,186 @@ def record_history(
     invalidate_system_caches()
 
 
-def get_library(stem: str) -> dict[str, Any]:
-    """Load (and memoise) one embedding library, dropping all-NaN failed rows."""
+@contextlib.contextmanager
+def _acquire_library_inflight_lock(key: tuple[str, str]):
+    """Serialize concurrent cold loads for the same ``(kind, stem)`` without holding global cache locks."""
+    with _library_inflight_locks_guard:
+        lock, waiters = _library_inflight_locks.get(key, (None, 0))
+        if lock is None:
+            lock = threading.Lock()
+        _library_inflight_locks[key] = (lock, waiters + 1)
+    lock.acquire()
+    try:
+        yield
+    finally:
+        lock.release()
+        with _library_inflight_locks_guard:
+            cur_lock, waiters = _library_inflight_locks.get(key, (None, 0))
+            if cur_lock is lock:
+                if waiters <= 1:
+                    _library_inflight_locks.pop(key, None)
+                else:
+                    _library_inflight_locks[key] = (lock, waiters - 1)
+
+
+def _valid_indices_from_mask(mask: Any) -> list[int]:
+    if hasattr(mask, "dtype") and hasattr(np, "flatnonzero"):
+        return np.flatnonzero(mask).tolist()
+    return [i for i, ok in enumerate(mask) if ok]
+
+
+def _put_library_index_cache(stem: str, entry: dict[str, Any]) -> None:
+    with _library_index_cache_lock:
+        _library_index_cache[stem] = entry
+        _library_index_cache.move_to_end(stem)
+        while len(_library_index_cache) > _LIBRARY_INDEX_CACHE_MAX_ENTRIES:
+            _library_index_cache.popitem(last=False)
+
+
+def _library_stamp(*paths: Path) -> tuple[tuple[Path, int, int, int, int], ...]:
+    """Identify both files independently, including replacements with preserved mtimes."""
+    stamps = []
+    for path in paths:
+        st = path.stat()
+        stamps.append((path, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns))
+    return tuple(stamps)
+
+
+def _lookup_library_index_cached(stem: str, stamp: tuple) -> dict[str, Any] | None:
+    with _library_index_cache_lock:
+        cached = _library_index_cache.get(stem)
+        if cached and cached["stamp"] == stamp:
+            _library_index_cache.move_to_end(stem)
+            return cached
+    with _library_cache_lock:
+        full = _library_cache.get(stem)
+        if full and full["stamp"] == stamp:
+            _library_cache.move_to_end(stem)
+            meta: dict[str, Any] | None = {
+                "stem": stem,
+                "stamp": stamp,
+                "names": full["names"],
+                "smiles": full["smiles"],
+                "valid_idx": full["valid_idx"],
+                "valid_mask": full["valid_mask"],
+                "dim": full["dim"],
+            }
+        else:
+            meta = None
+    if meta is not None:
+        _put_library_index_cache(stem, meta)
+    return meta
+
+
+def get_library_index(stem: str) -> dict[str, Any]:
+    """Load (and LRU-cache) lightweight library metadata without allocating full matrices."""
     npy_path, csv_path = sim.resolve_library(OUTPUTS_DIR, stem)
-    stamp = max(npy_path.stat().st_mtime, csv_path.stat().st_mtime)
+    stamp = _library_stamp(npy_path, csv_path)
+    cached = _lookup_library_index_cached(stem, stamp)
+    if cached is not None:
+        return cached
+
+    with _acquire_library_inflight_lock(("index", stem)):
+        stamp = _library_stamp(npy_path, csv_path)
+        cached = _lookup_library_index_cached(stem, stamp)
+        if cached is not None:
+            return cached
+
+        names, smiles, ok_flags = sim.read_library_index_with_ok(csv_path)
+        shape = sim.npy_shape(npy_path)
+        dim = 0
+        if shape is not None:
+            if len(shape) != 2:
+                raise sim.LibraryError(f"{npy_path.name} 不是二维矩阵（shape={shape}）")
+            if shape[0] > sim.MAX_LIBRARY_ROWS:
+                raise sim.LibraryError(f"库过大（{shape[0]} 行 > {sim.MAX_LIBRARY_ROWS} 行上限）")
+            if shape[0] != len(names):
+                raise sim.LibraryError(
+                    f"{stem}: .npy 有 {shape[0]} 行，.csv 有 {len(names)} 行，两者不匹配"
+                )
+            dim = int(shape[1])
+
+        if ok_flags is not None and shape is not None:
+            mask: Any = ok_flags
+            valid_idx = [i for i, ok in enumerate(ok_flags) if ok]
+        else:
+            mask = sim.valid_row_mask_chunked(npy_path)
+            if len(mask) != len(names):
+                raise sim.LibraryError(
+                    f"{stem}: .npy 有 {len(mask)} 行，.csv 有 {len(names)} 行，两者不匹配"
+                )
+            valid_idx = _valid_indices_from_mask(mask)
+
+        if not valid_idx:
+            raise sim.LibraryError(f"{stem}: 没有成功编码的分子（全部为 NaN）")
+
+        entry = {
+            "stem": stem,
+            "stamp": stamp,
+            "names": names,
+            "smiles": smiles,
+            "valid_idx": valid_idx,
+            "valid_mask": mask,
+            "dim": dim,
+        }
+        _put_library_index_cache(stem, entry)
+        return entry
+
+
+def get_library(stem: str) -> dict[str, Any]:
+    """Load (and LRU-cache) one embedding library, dropping all-NaN failed rows."""
+    npy_path, csv_path = sim.resolve_library(OUTPUTS_DIR, stem)
+    stamp = _library_stamp(npy_path, csv_path)
     with _library_cache_lock:
         cached = _library_cache.get(stem)
         if cached and cached["stamp"] == stamp:
+            _library_cache.move_to_end(stem)
             return cached
 
-    names, smiles = sim.read_library_index(csv_path)
-    matrix = sim.load_matrix(npy_path)
-    if matrix.shape[0] != len(names):
-        raise sim.LibraryError(
-            f"{stem}: .npy 有 {matrix.shape[0]} 行，.csv 有 {len(names)} 行，两者不匹配"
-        )
-    mask = sim.valid_row_mask(matrix)
-    valid_idx = [int(i) for i in np.flatnonzero(mask)]
-    if not valid_idx:
-        raise sim.LibraryError(f"{stem}: 没有成功编码的分子（全部为 NaN）")
-    entry = {
-        "stem": stem,
-        "stamp": stamp,
-        "names": names,
-        "smiles": smiles,
-        "valid_idx": valid_idx,
-        "valid_mask": mask,
-        "unit": sim.normalize_rows(matrix[mask]),
-        "dim": int(matrix.shape[1]),
-    }
-    with _library_cache_lock:
-        _library_cache[stem] = entry
-        if len(_library_cache) > 4:  # a 2,048-dim library is big; keep only a few
-            oldest = min(_library_cache.values(), key=lambda e: e["stamp"])
-            _library_cache.pop(oldest["stem"], None)
-    return entry
+    with _acquire_library_inflight_lock(("full", stem)):
+        stamp = _library_stamp(npy_path, csv_path)
+        with _library_cache_lock:
+            cached = _library_cache.get(stem)
+            if cached and cached["stamp"] == stamp:
+                _library_cache.move_to_end(stem)
+                return cached
+
+        names: list[str] | None = None
+        smiles: list[str] | None = None
+        with _library_index_cache_lock:
+            idx_cached = _library_index_cache.get(stem)
+            if idx_cached and idx_cached["stamp"] == stamp:
+                _library_index_cache.move_to_end(stem)
+                names = idx_cached["names"]
+                smiles = idx_cached["smiles"]
+        if names is None or smiles is None:
+            names, smiles = sim.read_library_index(csv_path)
+
+        matrix = sim.load_matrix(npy_path)
+        if matrix.shape[0] != len(names):
+            raise sim.LibraryError(
+                f"{stem}: .npy 有 {matrix.shape[0]} 行，.csv 有 {len(names)} 行，两者不匹配"
+            )
+        mask = sim.valid_row_mask(matrix)
+        valid_idx = _valid_indices_from_mask(mask)
+        if not valid_idx:
+            raise sim.LibraryError(f"{stem}: 没有成功编码的分子（全部为 NaN）")
+        entry = {
+            "stem": stem,
+            "stamp": stamp,
+            "names": names,
+            "smiles": smiles,
+            "valid_idx": valid_idx,
+            "valid_mask": mask,
+            "unit": sim.normalize_rows(matrix[mask]),
+            "dim": int(matrix.shape[1]),
+        }
+        with _library_cache_lock:
+            _library_cache[stem] = entry
+            _library_cache.move_to_end(stem)
+            while len(_library_cache) > _LIBRARY_CACHE_MAX_ENTRIES:
+                _library_cache.popitem(last=False)
+        return entry
 
 
 def library_hit(entry: dict[str, Any], row: int, score: float, rank: int, with_svg: bool) -> dict[str, Any]:
@@ -898,6 +1060,51 @@ def library_hit(entry: dict[str, Any], row: int, score: float, rank: int, with_s
         mol = Chem.MolFromSmiles(smi) if smi else None
         hit["svg"] = mol_to_svg(mol, 170, 110, label=hit["name"]) if mol is not None else None
     return hit
+
+
+WSL_PROGRESS_PREFIX = "@@ZAO_PROGRESS "
+
+
+def _process_wsl_log_lines(job_id: str, lines: list[str]) -> None:
+    """Parse structured progress markers from WSL2 worker logs and append plain log lines."""
+    plain_lines: list[str] = []
+    for line in lines:
+        if line.startswith(WSL_PROGRESS_PREFIX):
+            raw = line[len(WSL_PROGRESS_PREFIX):].strip()
+            try:
+                payload = json.loads(raw)
+                if isinstance(payload, dict) and isinstance(payload.get("phase"), str) and payload["phase"]:
+                    current = int(payload.get("current", 0))
+                    total = int(payload.get("total", 0))
+                    pct_raw = payload.get("percent")
+                    pct = float(pct_raw) if pct_raw is not None else None
+                    _set_job_progress(job_id, payload["phase"], current, total, pct)
+                    continue
+            except Exception:
+                pass
+        plain_lines.append(line)
+    if plain_lines:
+        _append_job_log_lines(job_id, plain_lines)
+
+
+def _read_wsl_progress_log(job_id: str, path: Path, offset: int, *, final: bool = False) -> int:
+    """Consume appended lines once, keeping an unfinished UTF-8 line for the next poll."""
+    try:
+        with path.open("rb") as stream:
+            stream.seek(offset)
+            data = stream.read()
+    except FileNotFoundError:
+        return offset
+    end = len(data) if final else data.rfind(b"\n") + 1
+    if end:
+        _process_wsl_log_lines(job_id, data[:end].decode("utf-8", errors="replace").splitlines())
+    return offset + end
+
+
+def _is_cif_completion_line(line: str) -> bool:
+    """Return True if a CIF builder log line signals completion of one MOF."""
+    stripped = line.lstrip()
+    return stripped.startswith("[OK]") or stripped.startswith("[FAIL]")
 
 
 def run_wsl_job(
@@ -942,25 +1149,19 @@ def run_wsl_job(
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
 
-    seen_lines = 0
+    log_offset = 0
     while proc.poll() is None:
         if cancel_event is not None and cancel_event.is_set():
             kill_process_tree(proc)
             raise ProcessCancelled("WSL2 计算任务已取消")
-        if log_file.exists():
-            lines = log_file.read_text(encoding="utf-8", errors="ignore").splitlines()
-            if len(lines) > seen_lines:
-                _append_job_log_lines(job_id, lines[seen_lines:])
-                seen_lines = len(lines)
+        log_offset = _read_wsl_progress_log(job_id, log_file, log_offset)
         time.sleep(0.35)
 
     if cancel_event is not None and cancel_event.is_set():
         raise ProcessCancelled("WSL2 计算任务已取消")
 
     stdout_rest = proc.stdout.read() if proc.stdout else ""
-    if log_file.exists():
-        lines = log_file.read_text(encoding="utf-8", errors="ignore").splitlines()
-        _append_job_log_lines(job_id, lines[seen_lines:])
+    _read_wsl_progress_log(job_id, log_file, log_offset, final=True)
 
     if res_file.exists():
         data = json.loads(res_file.read_text(encoding="utf-8"))
@@ -2451,7 +2652,7 @@ def library_molecules(
     limit = min(limit, 1000)
 
     try:
-        entry = get_library(stem)
+        entry = get_library_index(stem)
     except sim.LibraryError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -2923,8 +3124,22 @@ def download_file(folder: str, filename: str):
     return FileResponse(path=str(target), filename=target.name)
 
 
+def _require_host_control(request: Request | None) -> None:
+    host_header = request.headers.get("host", "") if request is not None else None
+    client_host = request.client.host if request is not None and request.client else None
+    if not is_host_control_allowed(host_header, client_host=client_host):
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                "当前访问条件不允许控制本机文件夹或关闭服务。"
+                f"如确需启用，请设置环境变量 {ALLOW_REMOTE_HOST_CONTROL_ENV}=1。"
+            ),
+        )
+
+
 @app.post("/api/open-folder")
-def open_folder(req: OpenFolderRequest):
+def open_folder(req: OpenFolderRequest, request: Request = None):
+    _require_host_control(request)
     target = OUTPUTS_DIR if req.folder == "outputs" else MODELS_DIR if req.folder == "models" else WORKSPACE_DIR
     if not target.is_dir():
         raise HTTPException(status_code=404, detail="目录不存在")
@@ -2947,7 +3162,8 @@ def unload_gpu():
 
 
 @app.post("/api/shutdown")
-def shutdown_server():
+def shutdown_server(request: Request = None):
+    _require_host_control(request)
     unload_windows_model()
 
     def _delayed_exit():
@@ -3234,19 +3450,29 @@ def egmof_build_cif(req: EgmofBuildCifRequest):
                 return
             started = time.time()
             try:
-                _set_job_progress(job_id, "building_cif", 0, len(req.mof_names), 0.0)
-                append_job_log(job_id, f"在隔离 EGMOF 环境中组装 {len(req.mof_names)} 个 MOF 晶体 (opt={req.opt_engine})…")
+                total_mofs = len(req.mof_names)
+                completed_mofs = 0
+
+                def on_cif_line(line: str) -> None:
+                    nonlocal completed_mofs
+                    _append_job_log_lines(job_id, [line])
+                    if _is_cif_completion_line(line):
+                        completed_mofs = min(total_mofs, completed_mofs + 1)
+                        _set_job_progress(job_id, "building_cif", completed_mofs, total_mofs)
+
+                _set_job_progress(job_id, "building_cif", 0, total_mofs, 0.0)
+                append_job_log(job_id, f"在隔离 EGMOF 环境中组装 {total_mofs} 个 MOF 晶体 (opt={req.opt_engine})…")
                 res = run_isolated_cif_build(
                     env_info["egmof_python_bin"],
                     env_info["egmof_repo_dir"],
                     req.mof_names,
                     zip_path,
                     opt_engine=req.opt_engine,
-                    log_cb=lambda line: _append_job_log_lines(job_id, [line]),
+                    log_cb=on_cif_line,
                     timeout_sec=req.timeout_sec,
                     cancel_event=cancel_event,
                 )
-                _set_job_progress(job_id, "done", len(req.mof_names), len(req.mof_names), 100.0)
+                _set_job_progress(job_id, "done", total_mofs, total_mofs, 100.0)
                 append_job_log(
                     job_id,
                     f"CIF 组装完成：成功 {res['success_count']}/{res['requested_count']}，打包为 {res['zip_filename']}",

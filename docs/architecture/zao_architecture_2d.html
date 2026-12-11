@@ -477,6 +477,8 @@
           aria_toggle_lang: "EN · 切换为英文",
           aria_bar_wrap: "2.23 亿参数构成比例：6 层系综 Transformer 90.47%，3 层子结构 Transformer 7.08%，投影/Query/Norm 层 1.13%，3 层 3D EGNN 1.11%，3 层 2D GIN 0.21%",
           status_prefix: "已选中模块：",
+          status_zoom: "视图缩放：{pct}%",
+          status_filter: "已筛选阶段：",
         },
         en: {
           docTitle: "ZAO 4D Molecular Foundation Model · 2D Architecture",
@@ -521,6 +523,8 @@
           aria_toggle_lang: "中文 · Switch to Chinese",
           aria_bar_wrap: "223M parameter breakdown: 6-Layer Ensemble Transformer 90.47%, 3-Layer Substructure Transformer 7.08%, Projections/Queries/Norms 1.13%, 3-Layer 3D EGNN 1.11%, 3-Layer 2D GIN 0.21%",
           status_prefix: "Selected module: ",
+          status_zoom: "Diagram zoom: {pct}%",
+          status_filter: "Stage filter: ",
         },
       };
 
@@ -596,7 +600,7 @@
         flowBtn.setAttribute("aria-pressed", String(flowPaused));
         const isDark = document.documentElement.classList.contains("dark");
         document.getElementById("toggle-theme").textContent = isDark ? dict.theme_light : dict.theme_dark;
-        selectNode(selectedId, false);
+        selectNode(selectedId, false, false);
       }
       window.__setLang = applyLang;
 
@@ -607,8 +611,12 @@
 
       function setZoom(val) {
         zoom = Math.max(0.65, Math.min(1.6, val));
+        const pct = Math.round(zoom * 100);
         zoomWrap.style.transform = `scale(${zoom})`;
-        zoomLabel.textContent = `${Math.round(zoom * 100)}%`;
+        zoomLabel.textContent = `${pct}%`;
+        if (liveStatus) {
+          liveStatus.textContent = UI_TEXT[currentLang].status_zoom.replace("{pct}", String(pct));
+        }
       }
       document.getElementById("zoom-in").addEventListener("click", () => setZoom(zoom + 0.1));
       document.getElementById("zoom-out").addEventListener("click", () => setZoom(zoom - 0.1));
@@ -634,7 +642,7 @@
 
       const liveStatus = document.getElementById("live-status");
 
-      function selectNode(id, highlightEdges = true) {
+      function selectNode(id, highlightEdges = true, announce = true) {
         const info = MODULE_INFO[currentLang][id];
         if (!info) return;
         selectedId = id;
@@ -647,7 +655,7 @@
         document.querySelectorAll(".node-group").forEach((g) => {
           g.setAttribute("aria-pressed", String(g.dataset.id === id));
         });
-        if (liveStatus) {
+        if (announce && liveStatus) {
           liveStatus.textContent = `${UI_TEXT[currentLang].status_prefix}${info.title} (${info.stage}, ${info.params})`;
         }
         if (!highlightEdges) return;
@@ -702,6 +710,9 @@
             edge.setAttribute("marker-end", "url(#arrow)");
             edge.setAttribute("opacity", f === "all" ? "1" : "0.35");
           });
+          if (liveStatus) {
+            liveStatus.textContent = `${UI_TEXT[currentLang].status_filter}${btn.textContent.trim()}`;
+          }
         });
       });
 

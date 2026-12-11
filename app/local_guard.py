@@ -32,6 +32,7 @@ DEFAULT_ALLOWED_HOSTS: frozenset[str] = frozenset({"127.0.0.1", "localhost", "::
 UNSAFE_METHODS: frozenset[str] = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 ALLOWED_HOSTS_ENV = "ZAO_ALLOWED_HOSTS"
 ALLOW_REMOTE_EGMOF_CONFIG_ENV = "ZAO_ALLOW_REMOTE_EGMOF_CONFIG"
+ALLOW_REMOTE_HOST_CONTROL_ENV = "ZAO_ALLOW_REMOTE_HOST_CONTROL"
 _TRUTHY_ENV_VALUES: frozenset[str] = frozenset({"1", "true", "yes", "on"})
 _INVALID_HOST_CHARS = frozenset("/\\@?#")
 
@@ -59,6 +60,33 @@ def is_egmof_http_config_allowed(env: Mapping[str, str] | None = None) -> bool:
         return True
     source = os.environ if env is None else env
     return source.get(ALLOW_REMOTE_EGMOF_CONFIG_ENV, "").strip().lower() in _TRUTHY_ENV_VALUES
+
+
+def is_host_control_allowed(
+    host_header: str | None = None,
+    env: Mapping[str, str] | None = None,
+    *,
+    client_host: str | None = None,
+) -> bool:
+    """Check the allowed Host and the ASGI peer for HTTP, or just configuration for in-process calls."""
+    source = os.environ if env is None else env
+    opt_in = source.get(ALLOW_REMOTE_HOST_CONTROL_ENV, "").strip().lower() in _TRUTHY_ENV_VALUES
+    if host_header is None:
+        return opt_in or not is_exposed_beyond_loopback(source)
+    parsed = parse_host_header(host_header)
+    if parsed is None or parsed[0] not in allowed_hosts_from_env(source):
+        return False
+    if opt_in:
+        return True
+    if is_exposed_beyond_loopback(source):
+        return False
+    try:
+        peer = ipaddress.ip_address(client_host or "")
+    except ValueError:
+        return False
+    if isinstance(peer, ipaddress.IPv6Address) and peer.ipv4_mapped:
+        peer = peer.ipv4_mapped
+    return peer.is_loopback
 
 
 def _parse_port(port_str: str) -> int | None:

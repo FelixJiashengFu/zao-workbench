@@ -159,22 +159,23 @@
     }
     .hover-pill {
       position: absolute;
-      top: 14px;
-      left: 14px;
+      width: max-content;
+      max-width: calc(100% - 16px);
       font-family: "Cascadia Code", Consolas, monospace;
       font-size: 12px;
       padding: 4px 10px;
       border-radius: 6px;
       background: var(--card);
       border: 1px solid var(--primary);
-      pointer-events: none;
+      pointer-events: auto;
+      z-index: 3;
     }
     .hidden { display: none; }
     .side { display: flex; flex-direction: column; gap: 12px; }
     .insp-head { display: flex; justify-content: space-between; align-items: center; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
     .mono { font-family: "Cascadia Code", Consolas, monospace; }
     .kv-box { background: var(--background); border: 1px solid var(--border); border-radius: 6px; padding: 7px 10px; font-size: 12px; }
-    .jump-list { display: flex; flex-direction: column; gap: 3px; }
+    .jump-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
     .jump-btn {
       width: 100%;
       text-align: left;
@@ -221,8 +222,8 @@
     <div class="main-grid">
       <main class="card canvas-card">
         <div id="live-status" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
-        <canvas id="scene3d" role="img" tabindex="0" aria-label="ZAO 4D 分子基础模型 3D 立体技术架构图，使用方向键旋转与俯仰，加减号缩放，0 或 R 重置视角"></canvas>
-        <div id="hover-pill" class="hover-pill hidden" aria-hidden="true"></div>
+        <canvas id="scene3d" role="application" aria-roledescription="3D 交互画布" tabindex="0" aria-label="ZAO 4D 分子基础模型 3D 立体技术架构图，使用方向键旋转与俯仰，加减号缩放，0 或 R 重置视角"></canvas>
+        <div id="hover-pill" class="hover-pill hidden" role="tooltip"></div>
         <div class="cam-toolbar" role="group" aria-label="3D 视角控制工具栏" data-i18n-aria="aria_cam_toolbar">
           <button type="button" id="cam-rot-left" aria-label="向左旋转视角" title="向左旋转视角" data-i18n-aria="aria_rot_left">⟲</button>
           <button type="button" id="cam-rot-right" aria-label="向右旋转视角" title="向右旋转视角" data-i18n-aria="aria_rot_right">⟳</button>
@@ -246,10 +247,10 @@
           <div id="d3-note" class="kv-box" style="color:var(--muted-foreground)"></div>
         </div>
 
-        <div class="card" style="flex:1">
-          <div style="font-size:12px;font-weight:600;margin-bottom:6px" data-i18n="quick_jump">快速定位 3D 模块</div>
-          <div id="module-jump-list" class="jump-list"></div>
-        </div>
+        <nav class="card" style="flex:1" aria-labelledby="quick-jump-heading">
+          <h2 id="quick-jump-heading" style="margin:0 0 6px;font-size:12px;font-weight:600" data-i18n="quick_jump">快速定位 3D 模块</h2>
+          <ul id="module-jump-list" class="jump-list"></ul>
+        </nav>
       </aside>
     </div>
   </div>
@@ -282,9 +283,14 @@
           aria_zoom_in: "放大 3D 视图",
           aria_zoom_out: "缩小 3D 视图",
           aria_cam_reset: "重置 3D 视角",
+          canvas_roledescription: "3D 交互画布",
           canvas_aria_prefix: "ZAO 4D 分子基础模型 3D 立体技术架构图。当前选中：",
           canvas_aria_hint: "。使用方向键旋转与俯仰，加减号缩放，0 或 R 重置视角。",
           status_prefix: "已选中模块：",
+          status_orbit: "视角已旋转：水平 {yaw}°，俯仰 {pitch}°",
+          status_zoom: "3D 视图缩放：{pct}%",
+          status_reset: "3D 视角已重置为等轴测全景",
+          status_preset: "已切换相机预设：",
         },
         en: {
           docTitle: "ZAO 4D Molecular Foundation Model · 3D Architecture",
@@ -307,9 +313,14 @@
           aria_zoom_in: "Zoom in 3D view",
           aria_zoom_out: "Zoom out 3D view",
           aria_cam_reset: "Reset 3D view",
+          canvas_roledescription: "3D interactive canvas",
           canvas_aria_prefix: "ZAO 4D Molecular Foundation Model 3D technical architecture canvas. Selected module: ",
           canvas_aria_hint: ". Use arrow keys to orbit and tilt, plus or minus to zoom, and 0 or R to reset view.",
           status_prefix: "Selected module: ",
+          status_orbit: "Camera rotated: yaw {yaw}°, pitch {pitch}°",
+          status_zoom: "3D view zoom: {pct}%",
+          status_reset: "3D view reset to isometric preset",
+          status_preset: "Camera preset: ",
         },
       };
 
@@ -398,8 +409,10 @@
       let targetCam = { ...cam };
       let selectedId = "ensemble_tx";
       let hoveredId = null;
+      let dismissedHoverId = null;
       let hitBoxes = [];
       let drag = null;
+      let statusTimer = null;
       const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
       const particleControl = document.getElementById("chk-particles");
       const rotateControl = document.getElementById("chk-autorotate");
@@ -425,6 +438,22 @@
       let theme = getThemeColors();
       const liveStatus = document.getElementById("live-status");
 
+      function announceStatus(message, immediate = false) {
+        if (!liveStatus || !message) return;
+        if (statusTimer !== null) {
+          clearTimeout(statusTimer);
+          statusTimer = null;
+        }
+        if (immediate) {
+          liveStatus.textContent = message;
+          return;
+        }
+        statusTimer = setTimeout(() => {
+          statusTimer = null;
+          liveStatus.textContent = message;
+        }, 150);
+      }
+
       function updateCanvasAriaLabel(mod) {
         const dict = UI_TEXT[currentLang];
         const loc = mod[currentLang];
@@ -435,6 +464,7 @@
         const jumpList = document.getElementById("module-jump-list");
         if (!jumpList.children.length) {
           MODULES.forEach((m) => {
+            const li = document.createElement("li");
             const btn = document.createElement("button");
             btn.type = "button";
             btn.className = "jump-btn";
@@ -446,7 +476,8 @@
             btn.appendChild(nameSpan);
             btn.appendChild(monoSpan);
             btn.addEventListener("click", () => selectModule(m.id, true));
-            jumpList.appendChild(btn);
+            li.appendChild(btn);
+            jumpList.appendChild(li);
           });
         }
         jumpList.querySelectorAll(".jump-btn").forEach((btn, idx) => {
@@ -460,7 +491,7 @@
         });
       }
 
-      function selectModule(id, focusCamera = false) {
+      function selectModule(id, focusCamera = false, announce = true) {
         const mod = MODULES.find((m) => m.id === id);
         if (!mod) return;
         selectedId = id;
@@ -472,8 +503,8 @@
         document.getElementById("d3-desc").textContent = loc.desc;
         document.getElementById("d3-note").textContent = loc.note;
         updateCanvasAriaLabel(mod);
-        if (liveStatus) {
-          liveStatus.textContent = `${UI_TEXT[currentLang].status_prefix}${loc.title} (${mod.stage}, ${loc.params})`;
+        if (announce) {
+          announceStatus(`${UI_TEXT[currentLang].status_prefix}${loc.title} (${mod.stage}, ${loc.params})`, true);
         }
         renderJumpList();
         if (focusCamera) {
@@ -487,6 +518,7 @@
         document.documentElement.lang = currentLang === "en" ? "en" : "zh-CN";
         const dict = UI_TEXT[currentLang];
         document.title = dict.docTitle;
+        canvas.setAttribute("aria-roledescription", dict.canvas_roledescription);
         document.querySelectorAll("[data-i18n]").forEach((el) => {
           const k = el.getAttribute("data-i18n");
           if (dict[k] !== undefined) el.textContent = dict[k];
@@ -501,7 +533,7 @@
         document.getElementById("toggle-lang").textContent = dict.lang_btn;
         const isDark = document.documentElement.classList.contains("dark");
         document.getElementById("toggle-theme").textContent = isDark ? dict.theme_light : dict.theme_dark;
-        selectModule(selectedId, false);
+        selectModule(selectedId, false, false);
         drawFrame(false);
       }
       window.__setLang = applyLang;
@@ -568,19 +600,31 @@
         setActiveCamPreset(null);
         targetCam.yaw += dYaw;
         targetCam.pitch = Math.max(-1.35, Math.min(1.45, targetCam.pitch + dPitch));
+        const yawDeg = Math.round((targetCam.yaw * 180) / Math.PI);
+        const pitchDeg = Math.round((targetCam.pitch * 180) / Math.PI);
+        announceStatus(
+          UI_TEXT[currentLang].status_orbit
+            .replace("{yaw}", String(yawDeg))
+            .replace("{pitch}", String(pitchDeg)),
+          false
+        );
       }
       function zoomCamera(dDist) {
         setActiveCamPreset(null);
         targetCam.dist = Math.max(380, Math.min(1550, targetCam.dist + dDist));
+        const pct = Math.round((CAM_PRESETS.iso.dist / targetCam.dist) * 100);
+        announceStatus(UI_TEXT[currentLang].status_zoom.replace("{pct}", String(pct)), false);
       }
       function resetCamera() {
         setActiveCamPreset("iso");
         targetCam = { ...CAM_PRESETS.iso };
+        announceStatus(UI_TEXT[currentLang].status_reset, true);
       }
       document.querySelectorAll(".cam-preset").forEach((btn) => {
         btn.addEventListener("click", () => {
           setActiveCamPreset(btn.dataset.cam);
           targetCam = { ...CAM_PRESETS[btn.dataset.cam] };
+          announceStatus(`${UI_TEXT[currentLang].status_preset}${btn.textContent.trim()}`, true);
         });
       });
       document.getElementById("cam-rot-left").addEventListener("click", () => orbitCamera(-0.18, 0));
@@ -763,15 +807,17 @@
         hits.sort((a, b) => a.z - b.z);
         return hits[0]?.id ?? null;
       }
-      function clearHover() {
+      function clearHover(resetDismissed = false) {
         hoveredId = null;
         hoverPill.classList.add("hidden");
+        canvas.removeAttribute("aria-describedby");
+        if (resetDismissed) dismissedHoverId = null;
       }
       canvas.addEventListener("pointerdown", (e) => {
         if (drag || !e.isPrimary || e.button !== 0) return;
         drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
         canvas.setPointerCapture(e.pointerId);
-        clearHover();
+        clearHover(true);
       });
       canvas.addEventListener("pointermove", (e) => {
         if (drag) {
@@ -785,14 +831,37 @@
           return;
         }
         if (e.pointerType === "touch") return;
-        hoveredId = moduleAtPointer(e);
-        if (hoveredId) {
-          const m = MODULES.find((x) => x.id === hoveredId);
-          hoverPill.textContent = `${m[currentLang].title} · ${m[currentLang].params}`;
-          hoverPill.classList.remove("hidden");
-        } else hoverPill.classList.add("hidden");
+        const nextHoverId = moduleAtPointer(e);
+        if (nextHoverId !== dismissedHoverId) {
+          dismissedHoverId = null;
+        }
+        if (nextHoverId === hoveredId || (nextHoverId && nextHoverId === dismissedHoverId)) {
+          return;
+        }
+        if (!nextHoverId) {
+          clearHover();
+          return;
+        }
+        hoveredId = nextHoverId;
+        const m = MODULES.find((x) => x.id === hoveredId);
+        hoverPill.textContent = `${m[currentLang].title} · ${m[currentLang].params}`;
+        hoverPill.classList.remove("hidden");
+        canvas.setAttribute("aria-describedby", hoverPill.id);
+
+        // Keep the tooltip touching its trigger and stationary as the pointer enters it.
+        const left = Math.min(e.offsetX - hoverPill.offsetWidth / 2, canvas.clientWidth - hoverPill.offsetWidth);
+        const above = e.offsetY - hoverPill.offsetHeight;
+        hoverPill.style.left = `${canvas.offsetLeft + Math.max(0, left)}px`;
+        hoverPill.style.top = `${canvas.offsetTop + (above >= 0 ? above : e.offsetY + 1)}px`;
       });
-      canvas.addEventListener("pointerleave", clearHover);
+      canvas.addEventListener("pointerleave", (e) => {
+        if (e.relatedTarget && hoverPill.contains(e.relatedTarget)) return;
+        clearHover(true);
+      });
+      hoverPill.addEventListener("pointerleave", (e) => {
+        if (e.relatedTarget === canvas) return;
+        clearHover(true);
+      });
       canvas.addEventListener("pointerup", (e) => {
         if (drag?.id !== e.pointerId) return;
         const selected = !drag.moved && moduleAtPointer(e);
@@ -837,6 +906,13 @@
             e.preventDefault();
             resetCamera();
             break;
+        }
+      });
+
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && !hoverPill.classList.contains("hidden")) {
+          dismissedHoverId = hoveredId;
+          clearHover(false);
         }
       });
 

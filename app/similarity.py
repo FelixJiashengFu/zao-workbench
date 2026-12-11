@@ -235,8 +235,8 @@ def resolve_library(outputs_dir: Path, stem: str) -> tuple[Path, Path]:
     return npy_path, csv_path.resolve()
 
 
-def read_library_index(csv_path: Path) -> tuple[list[str], list[str]]:
-    """Names and SMILES from a library CSV (either layout), skipping vector columns."""
+def read_library_index_with_ok(csv_path: Path) -> tuple[list[str], list[str], list[bool] | None]:
+    """Names, SMILES, and optional ``ok`` flags from a library CSV, skipping vector columns."""
     names: list[str] = []
     smiles: list[str] = []
     with csv_path.open("rb", buffering=1 << 20) as handle:
@@ -251,8 +251,10 @@ def read_library_index(csv_path: Path) -> tuple[list[str], list[str]]:
             i_name, i_smi = cols.index("name"), cols.index("smiles")
         except ValueError as exc:
             raise LibraryError("索引 CSV 缺少 name / smiles 列") from exc
+        i_ok = cols.index("ok") if "ok" in cols else None
+        ok_flags: list[bool] | None = [] if i_ok is not None else None
 
-        need = max(i_name, i_smi) + 1
+        need = max(i_name, i_smi, i_ok if i_ok is not None else -1) + 1
         for raw_line in handle:
             if raw_line in (b"", b"\n", b"\r\n", b"\r"):
                 continue
@@ -274,6 +276,20 @@ def read_library_index(csv_path: Path) -> tuple[list[str], list[str]]:
                     continue
             names.append(unsanitize_csv_cell(row[i_name]) if len(row) > i_name else "")
             smiles.append(unsanitize_csv_cell(row[i_smi]) if len(row) > i_smi else "")
+            if ok_flags is not None and i_ok is not None:
+                raw_ok = row[i_ok].strip().lower() if len(row) > i_ok else ""
+                if raw_ok in ("1", "true"):
+                    ok_flags.append(True)
+                elif raw_ok in ("0", "false"):
+                    ok_flags.append(False)
+                else:
+                    ok_flags = None
+    return names, smiles, ok_flags
+
+
+def read_library_index(csv_path: Path) -> tuple[list[str], list[str]]:
+    """Names and SMILES from a library CSV (either layout), skipping vector columns."""
+    names, smiles, _ = read_library_index_with_ok(csv_path)
     return names, smiles
 
 
@@ -299,6 +315,29 @@ def valid_row_mask(mat):
     import numpy as np
 
     return ~np.isnan(mat).any(axis=1)
+
+
+def valid_row_mask_chunked(npy_path: Path, chunk_rows: int = 4096):
+    """Compute row validity from a ``.npy`` matrix in bounded mmap chunks."""
+    import numpy as np
+
+    chunk_size = max(int(chunk_rows), 1)
+    mat = np.load(npy_path, mmap_mode="r", allow_pickle=False)
+    try:
+        if mat.ndim != 2:
+            raise LibraryError(f"{npy_path.name} 不是二维矩阵（shape={mat.shape}）")
+        n_rows = int(mat.shape[0])
+        if n_rows > MAX_LIBRARY_ROWS:
+            raise LibraryError(f"库过大（{n_rows} 行 > {MAX_LIBRARY_ROWS} 行上限）")
+        mask = np.empty(n_rows, dtype=bool)
+        for start in range(0, n_rows, chunk_size):
+            end = min(start + chunk_size, n_rows)
+            mask[start:end] = ~np.isnan(mat[start:end]).any(axis=1)
+        return mask
+    finally:
+        mm = getattr(mat, "_mmap", None)
+        if mm is not None:
+            mm.close()
 
 
 def normalize_rows(mat):

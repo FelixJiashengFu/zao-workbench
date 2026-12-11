@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import csv
 import math
+import sys
 import time
 from pathlib import Path
 
@@ -30,6 +31,12 @@ from sklearn.metrics import (
 from sklearn.model_selection import GroupShuffleSplit, StratifiedGroupKFold
 from zao import ZAOClassifier, ZAORegressor, ZAOTransformer, scaffold_groups
 from zao.predictors.estimator import default_features
+
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from app.csv_safety import sanitize_csv_row
 
 
 def load_csv(csv_path: Path, smiles_col: str, target_col: str, group_col: str | None, task: str):
@@ -216,7 +223,7 @@ def main() -> None:
                 row = [smi, act, pr]
                 if probs is not None:
                     row.append(round(float(probs[i]), 6))
-                writer.writerow(row)
+                writer.writerow(sanitize_csv_row(row))
         print(f"  Saved holdout predictions to: {out_p}")
 
     if args.ablation:

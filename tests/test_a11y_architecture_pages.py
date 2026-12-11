@@ -1,0 +1,358 @@
+"""Regression guards for WCAG 2.2 accessibility on standalone 3D and 2D architecture pages."""
+
+from __future__ import annotations
+
+import re
+import shutil
+import unittest
+from html.parser import HTMLParser
+from pathlib import Path
+
+try:
+    from playwright.sync_api import Error as PlaywrightError, expect, sync_playwright
+except ImportError:
+    PlaywrightError = Exception
+    expect = None
+    sync_playwright = None
+
+ROOT = Path(__file__).resolve().parents[1]
+ARCH_DIR = ROOT / "docs" / "architecture"
+ARCH_3D_HTML = ARCH_DIR / "zao_architecture_3d.html"
+ARCH_2D_HTML = ARCH_DIR / "zao_architecture_2d.html"
+
+
+class _StructureParser(HTMLParser):
+    """Collects elements by id and tracks parent-child nesting for semantic checks."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.by_id: dict[str, dict] = {}
+        self.stack: list[dict] = []
+        self.navs: list[dict] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attr_map = {k: (v or "") for k, v in attrs}
+        node = {
+            "tag": tag,
+            "attrs": attr_map,
+            "parent": self.stack[-1] if self.stack else None,
+            "children": [],
+        }
+        if self.stack:
+            self.stack[-1]["children"].append(node)
+        el_id = attr_map.get("id")
+        if el_id:
+            self.by_id[el_id] = node
+        if tag == "nav":
+            self.navs.append(node)
+        self.stack.append(node)
+
+    def handle_endtag(self, tag: str) -> None:
+        for idx in range(len(self.stack) - 1, -1, -1):
+            if self.stack[idx]["tag"] == tag:
+                del self.stack[idx:]
+                break
+
+
+def _extract_css_block(html_text: str, selector: str) -> str:
+    match = re.search(rf"{re.escape(selector)}\s*\{{([^}}]*)\}}", html_text, flags=re.S)
+    if not match:
+        raise AssertionError(f"CSS rule {selector!r} not found")
+    return match.group(1)
+
+
+def _extract_ui_text_section(html_text: str, lang: str) -> str:
+    match = re.search(
+        rf"const\s+UI_TEXT\s*=\s*\{{.*?{lang}\s*:\s*\{{(.*?)\n\s*\}},",
+        html_text,
+        flags=re.S,
+    )
+    if not match:
+        raise AssertionError(f"UI_TEXT.{lang} block not found")
+    return match.group(1)
+
+
+class Architecture3DAccessibilityTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.html = ARCH_3D_HTML.read_text(encoding="utf-8")
+        cls.parsed = _StructureParser()
+        cls.parsed.feed(cls.html)
+
+    def test_scene3d_canvas_exposes_interactive_application_role_and_roledescription(self) -> None:
+        self.assertIn("scene3d", self.parsed.by_id)
+        canvas = self.parsed.by_id["scene3d"]
+        self.assertEqual(canvas["tag"], "canvas")
+        attrs = canvas["attrs"]
+        self.assertEqual(attrs.get("role"), "application")
+        self.assertNotEqual(attrs.get("role"), "img")
+        self.assertEqual(attrs.get("tabindex"), "0")
+        self.assertTrue(attrs.get("aria-roledescription"))
+        self.assertTrue(attrs.get("aria-label"))
+
+        for lang in ("zh", "en"):
+            section = _extract_ui_text_section(self.html, lang)
+            self.assertRegex(section, r'canvas_roledescription\s*:\s*"[^"]+"')
+        self.assertIn('canvas.setAttribute("aria-roledescription", dict.canvas_roledescription)', self.html)
+
+    def test_hover_pill_is_hoverable_tooltip_with_escape_dismissal(self) -> None:
+        css_block = _extract_css_block(self.html, ".hover-pill")
+        self.assertRegex(css_block, r"pointer-events\s*:\s*auto")
+        self.assertNotRegex(css_block, r"pointer-events\s*:\s*none")
+
+        self.assertIn("hover-pill", self.parsed.by_id)
+        pill_attrs = self.parsed.by_id["hover-pill"]["attrs"]
+        self.assertEqual(pill_attrs.get("role"), "tooltip")
+        self.assertNotIn("aria-hidden", pill_attrs)
+
+        self.assertIn("hoverPill.contains(e.relatedTarget)", self.html)
+        self.assertIn('hoverPill.addEventListener("pointerleave"', self.html)
+        self.assertRegex(
+            self.html,
+            r'document\.addEventListener\("keydown",\s*\(e\)\s*=>\s*\{[^}]*e\.key\s*===\s*"Escape"',
+        )
+        self.assertIn("dismissedHoverId", self.html)
+
+    def test_quick_jump_uses_semantic_nav_heading_and_list(self) -> None:
+        self.assertIn("quick-jump-heading", self.parsed.by_id)
+        heading = self.parsed.by_id["quick-jump-heading"]
+        self.assertEqual(heading["tag"], "h2")
+
+        self.assertIn("module-jump-list", self.parsed.by_id)
+        jump_list = self.parsed.by_id["module-jump-list"]
+        self.assertEqual(jump_list["tag"], "ul")
+
+        parent_nav = heading["parent"]
+        self.assertIsNotNone(parent_nav)
+        self.assertEqual(parent_nav["tag"], "nav")
+        self.assertEqual(parent_nav["attrs"].get("aria-labelledby"), "quick-jump-heading")
+        self.assertIs(jump_list["parent"], parent_nav)
+
+        jump_css = _extract_css_block(self.html, ".jump-list")
+        self.assertRegex(jump_css, r"list-style\s*:\s*none")
+
+        render_match = re.search(r"function\s+renderJumpList\(\)\s*\{(.*?)\n\s{6}\}", self.html, flags=re.S)
+        self.assertIsNotNone(render_match)
+        render_body = render_match.group(1)
+        self.assertIn('document.createElement("li")', render_body)
+        self.assertIn("li.appendChild(btn)", render_body)
+        self.assertIn("jumpList.appendChild(li)", render_body)
+
+    def test_camera_controls_announce_status_without_startup_or_loop_noise(self) -> None:
+        for lang in ("zh", "en"):
+            section = _extract_ui_text_section(self.html, lang)
+            for key in ("status_orbit", "status_zoom", "status_reset", "status_preset"):
+                self.assertRegex(section, rf'{key}\s*:\s*"[^"]+"')
+
+        self.assertRegex(self.html, r"function\s+announceStatus\(")
+        self.assertIn("setTimeout(", self.html)
+
+        for fn_name in ("orbitCamera", "zoomCamera", "resetCamera"):
+            fn_match = re.search(rf"function\s+{fn_name}\([^)]*\)\s*\{{(.*?)\n\s*\}}", self.html, flags=re.S)
+            self.assertIsNotNone(fn_match, f"Missing {fn_name}")
+            self.assertIn("announceStatus(", fn_match.group(1))
+
+        preset_match = re.search(
+            r'querySelectorAll\("\.cam-preset"\)\.forEach\(\(btn\)\s*=>\s*\{(.*?)\n\s{6}\}\);',
+            self.html,
+            flags=re.S,
+        )
+        self.assertIsNotNone(preset_match)
+        self.assertIn("announceStatus(", preset_match.group(1))
+
+        loop_match = re.search(r"function\s+loop\(\)\s*\{(.*?)\n\s{6}\}", self.html, flags=re.S)
+        self.assertIsNotNone(loop_match)
+        self.assertNotIn("announceStatus(", loop_match.group(1))
+        self.assertNotIn("orbitCamera(", loop_match.group(1))
+
+        apply_lang_match = re.search(r"function\s+applyLang\(lang\)\s*\{(.*?)\n\s{6}\}", self.html, flags=re.S)
+        self.assertIsNotNone(apply_lang_match)
+        self.assertIn("selectModule(selectedId, false, false)", apply_lang_match.group(1))
+
+
+class Architecture2DAccessibilityTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.html = ARCH_2D_HTML.read_text(encoding="utf-8")
+
+    def test_zoom_and_stage_filters_announce_bilingual_status(self) -> None:
+        for lang in ("zh", "en"):
+            section = _extract_ui_text_section(self.html, lang)
+            for key in ("status_zoom", "status_filter"):
+                self.assertRegex(section, rf'{key}\s*:\s*"[^"]+"')
+
+        zoom_match = re.search(r"function\s+setZoom\(val\)\s*\{(.*?)\n\s*\}", self.html, flags=re.S)
+        self.assertIsNotNone(zoom_match)
+        self.assertIn("liveStatus.textContent", zoom_match.group(1))
+        self.assertIn("status_zoom", zoom_match.group(1))
+
+        filter_match = re.search(
+            r'querySelectorAll\("\.stage-filter"\)\.forEach\(\(btn\)\s*=>\s*\{(.*?)\n\s{6}\}\);',
+            self.html,
+            flags=re.S,
+        )
+        self.assertIsNotNone(filter_match)
+        self.assertIn("liveStatus.textContent", filter_match.group(1))
+        self.assertIn("status_filter", filter_match.group(1))
+
+        apply_lang_match = re.search(r"function\s+applyLang\(lang\)\s*\{(.*?)\n\s{6}\}", self.html, flags=re.S)
+        self.assertIsNotNone(apply_lang_match)
+        self.assertIn("selectNode(selectedId, false, false)", apply_lang_match.group(1))
+
+
+def _find_chromium_executable() -> str | None:
+    for candidate in ("chromium", "chromium-browser", "google-chrome"):
+        path = shutil.which(candidate)
+        if path:
+            return path
+    return None
+
+
+@unittest.skipUnless(sync_playwright, "install Playwright to run browser accessibility regressions")
+class ArchitecturePagesBrowserTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.playwright = sync_playwright().start()
+        cls.addClassCleanup(cls.playwright.stop)
+        executable = _find_chromium_executable()
+        try:
+            cls.browser = cls.playwright.chromium.launch(
+                executable_path=executable,
+                headless=True,
+                args=["--no-sandbox"],
+            )
+        except PlaywrightError as exc:
+            raise unittest.SkipTest(f"a Playwright-compatible Chromium is needed: {exc}") from exc
+        cls.addClassCleanup(cls.browser.close)
+
+    def _open_page(self, html_path: Path, query: str = ""):
+        context = self.browser.new_context(viewport={"width": 1280, "height": 860})
+        self.addCleanup(context.close)
+        page = context.new_page()
+        page.set_default_timeout(5000)
+        errors: list[str] = []
+        page.on("pageerror", lambda err: errors.append(str(err)))
+        self.addCleanup(lambda: self.assertEqual(errors, []))
+        page.goto(f"{html_path.resolve().as_uri()}{query}")
+        return page
+
+    def test_3d_canvas_role_focus_quick_jump_tooltip_and_live_status(self) -> None:
+        page = self._open_page(ARCH_3D_HTML)
+
+        # Initial hydration should not emit startup noise
+        expect(page.locator("#live-status")).to_have_text("")
+
+        # Canvas role, roledescription, and clean Tab / Shift+Tab focus movement
+        canvas = page.locator("#scene3d")
+        expect(canvas).to_have_attribute("role", "application")
+        expect(canvas).to_have_attribute("tabindex", "0")
+        expect(canvas).to_have_attribute("aria-roledescription", "3D 交互画布")
+
+        canvas.focus()
+        page.keyboard.press("Tab")
+        self.assertEqual(page.evaluate("document.activeElement.id"), "cam-rot-left")
+        page.keyboard.press("Shift+Tab")
+        self.assertEqual(page.evaluate("document.activeElement.id"), "scene3d")
+
+        # Quick Jump semantic landmark, heading, and list items
+        nav = page.locator('nav[aria-labelledby="quick-jump-heading"]')
+        expect(nav).to_have_count(1)
+        expect(nav.locator("h2#quick-jump-heading")).to_have_text("快速定位 3D 模块")
+        expect(nav.locator("ul#module-jump-list > li > button.jump-btn")).to_have_count(11)
+
+        # Camera announcements in zh
+        page.locator("#cam-rot-right").click()
+        expect(page.locator("#live-status")).to_contain_text("视角已旋转")
+        page.locator("#cam-zoom-in").click()
+        expect(page.locator("#live-status")).to_contain_text("3D 视图缩放")
+        page.locator('.cam-preset[data-cam="top"]').click()
+        expect(page.locator("#live-status")).to_contain_text("已切换相机预设：俯视拓扑")
+        page.locator("#cam-reset").click()
+        expect(page.locator("#live-status")).to_have_text("3D 视角已重置为等轴测全景")
+
+        # Switch to English and verify roledescription and announcements
+        page.locator("#toggle-lang").click()
+        expect(canvas).to_have_attribute("aria-roledescription", "3D interactive canvas")
+        page.locator("#cam-zoom-out").click()
+        expect(page.locator("#live-status")).to_contain_text("3D view zoom:")
+        page.locator('.cam-preset[data-cam="front"]').click()
+        expect(page.locator("#live-status")).to_have_text("Camera preset: Front Flow")
+        page.locator("#cam-reset").click()
+        expect(page.locator("#live-status")).to_have_text("3D view reset to isometric preset")
+
+        # Hover tooltip: hoverable, persistent on #hover-pill, and Escape-dismissible
+        pill = page.locator("#hover-pill")
+        expect(pill).to_have_attribute("role", "tooltip")
+        self.assertEqual(pill.evaluate("el => getComputedStyle(el).pointerEvents"), "auto")
+
+        # Pause loop at a deterministic view and find a rendered module center to hover
+        page.evaluate("window.__setOrbitCapture({ yaw: -0.46, pitch: 0.32, dist: 1090, targetX: 15, targetY: -8, stepParticles: 1 })")
+        box = canvas.bounding_box()
+        self.assertIsNotNone(box)
+        # Ensemble transformer sits near center-right of the canvas
+        hit_pos = None
+        for frac_x in (0.62, 0.58, 0.66, 0.55, 0.50, 0.40):
+            for frac_y in (0.50, 0.45, 0.55):
+                x = box["x"] + box["width"] * frac_x
+                y = box["y"] + box["height"] * frac_y
+                page.mouse.move(x, y)
+                if pill.is_visible():
+                    hit_pos = (x, y)
+                    break
+            if hit_pos:
+                break
+        self.assertIsNotNone(hit_pos, "Expected hovering a 3D module to reveal #hover-pill")
+        expect(canvas).to_have_attribute("aria-describedby", "hover-pill")
+
+        # Move across the real hit-test surface, as a person would.
+        tooltip_text = pill.inner_text()
+        pill_box = pill.bounding_box()
+        self.assertIsNotNone(pill_box)
+        page.mouse.move(
+            pill_box["x"] + pill_box["width"] / 2,
+            pill_box["y"] + pill_box["height"] / 2,
+            steps=30,
+        )
+        expect(pill).to_be_visible()
+        expect(pill).to_have_text(tooltip_text)
+        self.assertTrue(pill.evaluate("el => el.matches(':hover')"))
+
+        # Pressing Escape dismisses tooltip and suppresses re-show on same module
+        page.keyboard.press("Escape")
+        expect(pill).to_be_hidden()
+        self.assertIsNone(canvas.get_attribute("aria-describedby"))
+        page.mouse.move(hit_pos[0] + 1, hit_pos[1] + 1)
+        expect(pill).to_be_hidden()
+        page.mouse.move(box["x"] + 2, box["y"] + 2)
+        page.mouse.move(*hit_pos)
+        expect(pill).to_have_text(tooltip_text)
+        expect(pill).to_be_visible()
+
+    def test_2d_zoom_and_stage_filter_bilingual_live_status(self) -> None:
+        page = self._open_page(ARCH_2D_HTML)
+
+        # Initial hydration should not emit startup noise
+        expect(page.locator("#live-status")).to_have_text("")
+
+        # Zoom announcements in zh
+        page.locator("#zoom-in").click()
+        expect(page.locator("#live-status")).to_have_text("视图缩放：110%")
+        page.locator("#zoom-out").click()
+        expect(page.locator("#live-status")).to_have_text("视图缩放：100%")
+        page.locator("#zoom-reset").click()
+        expect(page.locator("#live-status")).to_have_text("视图缩放：100%")
+
+        # Stage filter announcements in zh
+        page.locator('.stage-filter[data-filter="prep"]').click()
+        expect(page.locator("#live-status")).to_have_text("已筛选阶段：预处理与构象")
+
+        # Switch to English and verify zoom + stage filter announcements
+        page.locator("#toggle-lang").click()
+        page.locator("#zoom-in").click()
+        expect(page.locator("#live-status")).to_have_text("Diagram zoom: 110%")
+        page.locator('.stage-filter[data-filter="backbone"]').click()
+        expect(page.locator("#live-status")).to_have_text("Stage filter: 223M Backbone")
+
+
+if __name__ == "__main__":
+    unittest.main()

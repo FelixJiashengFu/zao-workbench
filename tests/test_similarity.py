@@ -162,6 +162,21 @@ class DiscoveryTests(unittest.TestCase):
         self.assertEqual((info["n_molecules"], info["dim"], info["layout"]), (3, 4, "index_csv"))
         _, csv_path = sim.resolve_library(self.out, "demo_lib_zao")
         self.assertEqual(sim.read_library_index(csv_path), (["A", "B", "C"], ["CCO", "CCN", "CCC"]))
+        self.assertEqual(
+            sim.read_library_index_with_ok(csv_path),
+            (["A", "B", "C"], ["CCO", "CCN", "CCC"], [True, False, True]),
+        )
+
+    def test_read_library_index_with_ok_variants(self):
+        # embedding_csv without ok column returns None for ok_flags
+        emb = self.out / "no_ok.csv"
+        write_csv(emb, ["name", "smiles", "zao0"], [["A", "CCO", "1.0"], ["B", "CCN", "2.0"]])
+        self.assertEqual(sim.read_library_index_with_ok(emb), (["A", "B"], ["CCO", "CCN"], None))
+
+        # index_csv with malformed ok value falls back to None
+        bad_ok = self.out / "bad_ok_index.csv"
+        write_csv(bad_ok, ["index", "name", "smiles", "ok"], [["0", "A", "CCO", "1"], ["1", "B", "CCN", "maybe"]])
+        self.assertEqual(sim.read_library_index_with_ok(bad_ok), (["A", "B"], ["CCO", "CCN"], None))
 
     def test_row_mismatch_is_flagged(self):
         npy = self.out / "m.npy"
@@ -446,6 +461,34 @@ class NumericTests(unittest.TestCase):
                 sim.load_matrix(p)
             self.np.save(p, self.np.zeros((3, 4), dtype=self.np.float64))
             self.assertEqual(sim.load_matrix(p).dtype, self.np.float32)
+
+    def test_valid_row_mask_chunked_matches_valid_row_mask(self):
+        from unittest import mock
+
+        np = self.np
+        with tempfile.TemporaryDirectory() as d:
+            mat = np.ones((10, 8), dtype=np.float32)
+            mat[0, :] = np.nan
+            mat[3, 4] = np.nan
+            mat[9, :] = np.nan
+            p = Path(d) / "chunked.npy"
+            np.save(p, mat)
+
+            expected = sim.valid_row_mask(mat)
+            got = sim.valid_row_mask_chunked(p, chunk_rows=3)
+            self.assertEqual(got.dtype, np.bool_)
+            self.assertTrue(np.array_equal(got, expected))
+
+            # Reject non-2D
+            p1d = Path(d) / "bad1d.npy"
+            np.save(p1d, np.zeros(5, dtype=np.float32))
+            with self.assertRaises(sim.LibraryError):
+                sim.valid_row_mask_chunked(p1d)
+
+            # Reject > MAX_LIBRARY_ROWS
+            with mock.patch.object(sim, "MAX_LIBRARY_ROWS", 5):
+                with self.assertRaises(sim.LibraryError):
+                    sim.valid_row_mask_chunked(p, chunk_rows=3)
 
 
 if __name__ == "__main__":
