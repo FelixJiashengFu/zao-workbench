@@ -8,6 +8,24 @@
 
 ## [Unreleased]
 
+## [0.8.0] — 2026-12-11
+
+### Added
+
+- 性质预测结果支持排序、按数值范围筛选和逐行勾选。检索命中、聚类代表、MaxMin 挑选结果和 EGMOF 配体也可按所选分子传入下游面板。预测结果支持先编码所选分子，再使用新生成的库聚类。
+- 骨架划分支持映射目标列，可按划分结果筛选样本并送入训练。历史复跑会恢复名称、SMILES 和目标值。超过 500 行时从该次导出的 CSV 恢复。
+- WSL2 批处理和 EGMOF CIF 组装显示分阶段进度。任务提交失败、轮询中断和训练预检失败时，界面显示具体原因。
+
+### Changed
+
+- 浏览分子库优先读取索引元数据。缺少有效性标记时分块扫描矩阵。并发浏览同一库时可复用索引，并发检索时可复用向量。索引或矩阵更新后缓存会刷新。
+- 历史记录列表与统计共用一次扫描，记录数未超过保留上限时跳过清理排序。改进深浅主题的文字对比度，以及 2D、3D 架构图的状态播报、键盘操作和可悬停提示。
+
+### Security
+
+- 四个命令行示例统一处理 CSV 公式前缀，并保留数值。预检导出会在写入前报告多余字段或处理后重名的表头。
+- 打开本机文件夹和关闭工作台服务的接口默认校验环回连接。远程部署需要显式启用主机控制。[访问控制说明](docs/API_REFERENCE.md#本机访问限制)
+
 ## [0.7.0] — 2026-12-10
 
 ### Added
@@ -158,7 +176,8 @@
 
 > `v0.3.0` 是本仓库首个发布的 [GitHub Release](https://github.com/FelixJiashengFu/zao-workbench/releases/tag/v0.3.0)；`0.1.0` / `0.2.0` 只是本日志中的历史里程碑，当时未打 tag，其内容已并入 0.3.0 的发布说明。此后按 `vX.Y.Z` 打 tag。
 
-[Unreleased]: https://github.com/FelixJiashengFu/zao-workbench/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/FelixJiashengFu/zao-workbench/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/FelixJiashengFu/zao-workbench/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/FelixJiashengFu/zao-workbench/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/FelixJiashengFu/zao-workbench/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/FelixJiashengFu/zao-workbench/compare/v0.4.0...v0.5.0
