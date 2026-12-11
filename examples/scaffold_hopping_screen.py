@@ -10,12 +10,19 @@ from __future__ import annotations
 
 import argparse
 import csv
+import sys
 from pathlib import Path
 
 import numpy as np
 from rdkit import Chem, DataStructs
 from rdkit.Chem import rdFingerprintGenerator
 from zao import ZAOTransformer
+
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from app.csv_safety import sanitize_csv_cell, unsanitize_csv_cell
 
 
 def load_library_index(index_path: Path) -> tuple[list[str], list[str]]:
@@ -27,8 +34,8 @@ def load_library_index(index_path: Path) -> tuple[list[str], list[str]]:
             raise ValueError(f"Index CSV {index_path} must contain a 'smiles' column")
         has_name = "name" in reader.fieldnames
         for i, row in enumerate(reader):
-            smi = (row.get("smiles") or "").strip()
-            nm = (row.get("name") or "").strip() if has_name else f"Mol_{i + 1}"
+            smi = unsanitize_csv_cell((row.get("smiles") or "").strip()).strip()
+            nm = unsanitize_csv_cell((row.get("name") or "").strip()).strip() if has_name else f"Mol_{i + 1}"
             names.append(nm or f"Mol_{i + 1}")
             smiles.append(smi)
     return names, smiles
@@ -112,7 +119,7 @@ def main() -> None:
         with out_p.open("w", encoding="utf-8", newline="") as f:
             writer = csv.DictWriter(f, fieldnames=["rank", "name", "smiles", "zao_cosine", "ecfp4_tanimoto", "scaffold_hop"])
             writer.writeheader()
-            writer.writerows(hits)
+            writer.writerows({k: sanitize_csv_cell(v) for k, v in h.items()} for h in hits)
         print(f"\nSaved {len(hits)} hits to: {out_p}")
 
 
