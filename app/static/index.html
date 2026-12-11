@@ -66,7 +66,7 @@
             <svg class="icon-moon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"></path></svg>
             <svg class="icon-sun" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg>
           </button>
-          <button type="button" class="icon-btn shortcut-help-btn" id="btn-shortcuts-help" aria-label="键盘快捷键" data-i18n-aria-label="shortcuts.aria" aria-haspopup="dialog" aria-expanded="false" aria-controls="shortcut-popover" title="键盘快捷键 (?)" data-i18n-title="shortcuts.btn_title">?</button>
+          <button type="button" class="icon-btn shortcut-help-btn" id="btn-shortcuts-help" aria-label="键盘快捷键" data-i18n-aria-label="shortcuts.aria" aria-haspopup="dialog" aria-expanded="false" aria-controls="shortcut-popover" title="键盘快捷键 (Alt+/)" data-i18n-title="shortcuts.btn_title">?</button>
           <button type="button" class="btn btn-secondary btn-sm" id="btn-unload-vram" data-i18n="btn.unload_vram">释放显存</button>
           <button type="button" class="btn btn-danger-outline btn-sm" id="btn-shutdown" data-i18n="btn.shutdown">关闭服务</button>
         </div>
@@ -88,7 +88,7 @@
           </li>
           <li>
             <span data-i18n="shortcuts.toggle_help">打开 / 关闭此快捷键提示</span>
-            <span class="shortcut-keys"><kbd>?</kbd></span>
+            <span class="shortcut-keys"><kbd>Alt</kbd>+<kbd>/</kbd></span>
           </li>
           <li>
             <span data-i18n="shortcuts.close_help">关闭快捷键提示</span>
@@ -304,7 +304,7 @@
               <div class="job-progress-track"><div id="encode-progress-bar" class="job-progress-fill" style="width: 0%"></div></div>
               <div id="encode-progress-text" class="job-progress-caption"></div>
             </div>
-            <pre id="encode-log-box" class="log-box"></pre>
+            <pre id="encode-log-box" class="log-box" tabindex="0"></pre>
           </div>
 
           <!-- Encode Results -->
@@ -358,7 +358,7 @@
                   <button type="button" class="btn btn-secondary btn-sm" id="btn-encode-next" data-i18n="common.next_page">下一页</button>
                 </div>
               </div>
-              <div class="table-wrap">
+              <div class="table-wrap" tabindex="0">
                 <table class="data-table">
                   <caption class="sr-only" data-i18n="encode.table_caption">分子编码明细与向量范数表</caption>
                   <thead>
@@ -498,7 +498,7 @@
                   <div class="job-progress-track"><div id="train-progress-bar" class="job-progress-fill" style="width: 0%"></div></div>
                   <div id="train-progress-text" class="job-progress-caption"></div>
                 </div>
-                <pre id="train-log-box" class="log-box"></pre>
+                <pre id="train-log-box" class="log-box" tabindex="0"></pre>
               </div>
 
               <div id="train-results" class="hidden" style="margin-top: 14px;">
@@ -573,7 +573,7 @@
                   <div class="job-progress-track"><div id="pred-progress-bar" class="job-progress-fill" style="width: 0%"></div></div>
                   <div id="pred-progress-text" class="job-progress-caption"></div>
                 </div>
-                <pre id="pred-log-box" class="log-box"></pre>
+                <pre id="pred-log-box" class="log-box" tabindex="0"></pre>
               </div>
 
               <div id="pred-results" class="hidden" style="margin-top: 12px;">
@@ -614,7 +614,7 @@
                     <button type="button" class="btn btn-secondary btn-sm" id="btn-pred-to-search" data-i18n="handoff.send_search">送入相似检索</button>
                   </div>
                 </div>
-                <div class="table-wrap">
+                <div class="table-wrap" tabindex="0">
                   <table class="data-table">
                     <caption class="sr-only" data-i18n="predict.table_caption">新分子性质预测结果表</caption>
                     <thead><tr><th scope="col" class="col-check"><input type="checkbox" id="pred-select-all" checked title="全选/取消全选" aria-label="全选/取消全选" data-i18n-title="egmof.select_all_title" data-i18n-aria-label="egmof.select_all_title" /></th><th scope="col" data-i18n="common.col_idx">#</th><th scope="col" data-i18n="common.col_name">名称</th><th scope="col" data-i18n="common.col_smiles">SMILES</th><th scope="col" data-i18n="predict.col_pred">预测结果</th></tr></thead>
@@ -721,7 +721,7 @@
                   <button type="button" class="btn btn-secondary btn-sm" id="btn-scaffold-to-encode" data-i18n="handoff.send_encode">送入分子编码</button>
                 </div>
               </div>
-              <div class="table-wrap">
+              <div class="table-wrap" tabindex="0">
                 <table class="data-table">
                   <caption class="sr-only" data-i18n="scaffold.table_caption">逐分子骨架归属与数据集划分表</caption>
                   <thead><tr><th scope="col" class="col-check"><input type="checkbox" id="scaffold-select-all" checked title="全选/取消全选" aria-label="全选/取消全选" data-i18n-title="egmof.select_all_title" data-i18n-aria-label="egmof.select_all_title" /></th><th scope="col" data-i18n="common.col_idx">#</th><th scope="col" data-i18n="common.col_name">名称</th><th scope="col" data-i18n="common.col_smiles">SMILES</th><th scope="col" data-i18n="scaffold.col_scaffold">所属骨架</th><th scope="col" data-i18n="scaffold.col_split">划分归属</th><th scope="col" id="scaffold-target-th" class="hidden" data-i18n="scaffold.col_target">目标值</th></tr></thead>
@@ -854,7 +854,7 @@
                 <div class="job-progress-track"><div id="egmof-gen-progress-bar" class="job-progress-fill" style="width: 0%"></div></div>
                 <div id="egmof-gen-progress-text" class="job-progress-caption"></div>
               </div>
-              <pre id="egmof-gen-log-box" class="log-box"></pre>
+              <pre id="egmof-gen-log-box" class="log-box" tabindex="0"></pre>
             </div>
 
             <div style="margin-top: 14px;">
@@ -889,9 +889,9 @@
                   <div class="job-progress-track"><div id="egmof-cif-progress-bar" class="job-progress-fill" style="width: 0%"></div></div>
                   <div id="egmof-cif-progress-text" class="job-progress-caption"></div>
                 </div>
-                <pre id="egmof-cif-log-box" class="log-box"></pre>
+                <pre id="egmof-cif-log-box" class="log-box" tabindex="0"></pre>
               </div>
-              <div class="table-wrap" style="max-height: 240px;">
+              <div class="table-wrap" style="max-height: 240px;" tabindex="0">
                 <table class="data-table">
                   <caption class="sr-only" data-i18n="egmof.mof_table_caption">生成的 MOF 结构与预测性能表</caption>
                   <thead>
@@ -963,7 +963,7 @@
 
               <div id="egmof-linker-grid" class="mol-grid" style="margin-bottom: 14px;"></div>
 
-              <div class="table-wrap">
+              <div class="table-wrap" tabindex="0">
                 <table class="data-table">
                   <caption class="sr-only" data-i18n="egmof.linker_table_caption">提取的有机配体与 ZAO 域校验结果表</caption>
                   <thead>
@@ -1062,7 +1062,7 @@
               <div class="job-progress-track"><div id="search-progress-bar" class="job-progress-fill" style="width: 0%"></div></div>
               <div id="search-progress-text" class="job-progress-caption"></div>
             </div>
-            <pre id="search-log-box" class="log-box"></pre>
+            <pre id="search-log-box" class="log-box" tabindex="0"></pre>
           </div>
 
           <div id="search-results" class="hidden">
@@ -1166,7 +1166,7 @@
               <div class="job-progress-track"><div id="cluster-progress-bar" class="job-progress-fill" style="width: 0%"></div></div>
               <div id="cluster-progress-text" class="job-progress-caption"></div>
             </div>
-            <pre id="cluster-log-box" class="log-box"></pre>
+            <pre id="cluster-log-box" class="log-box" tabindex="0"></pre>
           </div>
 
           <div id="cluster-results" class="hidden">
@@ -1343,7 +1343,7 @@
                 <h3 data-i18n="system.models_title">已保存预测模型 (models/)</h3>
                 <button type="button" class="btn btn-secondary btn-sm" id="btn-open-models-dir" data-i18n="common.open_dir">打开目录</button>
               </div>
-              <div class="table-wrap">
+              <div class="table-wrap" tabindex="0">
                 <table class="data-table">
                   <caption class="sr-only" data-i18n="system.models_table_caption">本地已保存的预测模型列表</caption>
                   <thead><tr><th scope="col" data-i18n="system.col_model_name">模型名</th><th scope="col" data-i18n="system.col_model_type">类型</th><th scope="col" data-i18n="system.col_model_engine">引擎</th><th scope="col" data-i18n="system.col_model_metrics">指标</th><th scope="col" data-i18n="system.col_model_action">操作</th></tr></thead>
@@ -1358,7 +1358,7 @@
               <h3 data-i18n="system.outputs_title">最近输出文件 (outputs/)</h3>
               <button type="button" class="btn btn-secondary btn-sm" id="btn-open-outputs-dir" data-i18n="common.open_dir">打开目录</button>
             </div>
-            <div class="table-wrap">
+            <div class="table-wrap" tabindex="0">
               <table class="data-table">
                 <caption class="sr-only" data-i18n="system.outputs_table_caption">工作台最近生成的输出文件列表</caption>
                 <thead><tr><th scope="col" data-i18n="system.col_file_name">文件名</th><th scope="col" data-i18n="system.col_file_size">大小</th><th scope="col" data-i18n="system.col_file_time">生成时间</th><th scope="col" data-i18n="system.col_file_dl">下载</th></tr></thead>

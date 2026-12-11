@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import shutil
 import unittest
 from pathlib import Path
@@ -75,6 +76,12 @@ class FrontendBrowserTests(unittest.TestCase):
         if path == "/api/history":
             stats = {"total": len(self.records), "by_status": {}, "by_kind": {}, "total_runtime_sec": 0}
             return route.fulfill(json={"stats": stats, "records": self.records})
+        if path.startswith("/api/history/") and route.request.method == "DELETE":
+            job_id = path.removeprefix("/api/history/")
+            self.records = [r for r in self.records if r.get("job_id") != job_id]
+            return route.fulfill(json={"removed": True})
+        if path == "/api/shutdown" and route.request.method == "POST":
+            return route.fulfill(json={"ok": True})
         if path == "/api/parse-csv":
             if self.parse_csv_handler:
                 return self.parse_csv_handler(route)
@@ -122,6 +129,8 @@ class FrontendBrowserTests(unittest.TestCase):
             return route.fulfill(status=409, json={"detail": "Search submission recorded by test"})
         if path == "/api/jobs/fifo":
             return route.fulfill(json={"kind": "encode", "status": "running", "logs": ["One log line"]})
+        if path == "/api/jobs/background":
+            return route.fulfill(json={"kind": "cluster", "status": "running", "logs": ["Background log line"]})
         return route.fulfill(status=404, json={"detail": "Absent in browser test"})
 
     def test_quoted_import_round_trips_and_draft_flushes_on_reload(self):
@@ -191,12 +200,153 @@ class FrontendBrowserTests(unittest.TestCase):
         expect(toggle).to_be_focused()
 
     def test_shortcut_help_moves_focus_and_restores_it(self):
+        # Pressing bare '?' while focused on a button, link, or tab must NOT open #shortcut-popover
+        self.page.locator("#btn-run-encode").focus()
+        self.page.keyboard.press("?")
+        expect(self.page.locator("#shortcut-popover")).to_have_class(re.compile(r"\bhidden\b"))
+        self.page.locator("#tab-btn-encode").focus()
+        self.page.keyboard.press("?")
+        expect(self.page.locator("#shortcut-popover")).to_have_class(re.compile(r"\bhidden\b"))
+
+        # Alt+/ opens and closes #shortcut-popover reliably
+        self.page.keyboard.press("Alt+/")
+        expect(self.page.locator("#shortcut-popover")).not_to_have_class(re.compile(r"\bhidden\b"))
+        expect(self.page.locator("#btn-close-shortcuts")).to_be_focused()
+        self.page.keyboard.press("Alt+/")
+        expect(self.page.locator("#shortcut-popover")).to_have_class(re.compile(r"\bhidden\b"))
+        expect(self.page.locator("#btn-shortcuts-help")).to_be_focused()
+
+        # Click open + Escape closes and returns focus to #btn-shortcuts-help
         self.page.locator("#btn-shortcuts-help").click()
         expect(self.page.locator("#btn-close-shortcuts")).to_be_focused()
         self.page.keyboard.press("Escape")
         expect(self.page.locator("#btn-shortcuts-help")).to_be_focused()
         self.page.keyboard.press("Alt+5")
         expect(self.page.locator("#tab-btn-scaffold")).to_be_focused()
+
+    def test_scrollable_regions_are_focusable(self):
+        self.queue = {
+            "running": {"job_id": "fifo", "kind": "encode", "label": "FIFO task", "job_status": "running", "progress": {"percent": 4}, "running_sec": 2},
+            "queued": [],
+            "background": [],
+            "total": 1, "active_total": 1,
+        }
+        counts = self.page.evaluate("""() => {
+            const wraps = Array.from(document.querySelectorAll('.table-wrap'));
+            const logs = Array.from(document.querySelectorAll('.log-box'));
+            return {
+                wrapCount: wraps.length,
+                wrapAllZero: wraps.every(el => el.getAttribute('tabindex') === '0'),
+                logCount: logs.length,
+                logAllZero: logs.every(el => el.getAttribute('tabindex') === '0'),
+            };
+        }""")
+        self.assertEqual(counts, {"wrapCount": 7, "wrapAllZero": True, "logCount": 7, "logAllZero": True})
+
+        self.page.locator("#tab-btn-history").click()
+        self.page.locator("#btn-queue-toggle-log").click()
+        qlog = self.page.locator("#queue-running-log-box")
+        expect(qlog).to_have_attribute("tabindex", "0")
+        qlog.focus()
+        expect(qlog).to_be_focused()
+
+    def test_recommendation_dismiss_restores_focus_inside_panel(self):
+        cases = [
+            ("tab-btn-encode", "panel-encode", "encode-rec-card", "btn-dismiss-encode-rec"),
+            ("tab-btn-train", "panel-train", "train-rec-card", "btn-dismiss-train-rec"),
+            ("tab-btn-cluster", "panel-cluster", "cluster-rec-card", "btn-dismiss-cluster-rec"),
+        ]
+        for tab_id, panel_id, card_id, dismiss_id in cases:
+            with self.subTest(card=card_id):
+                self.page.locator(f"#{tab_id}").click()
+                self.page.evaluate(f"document.getElementById('{card_id}').classList.remove('hidden')")
+                btn = self.page.locator(f"#{dismiss_id}")
+                btn.focus()
+                self.page.keyboard.press("Enter")
+                expect(self.page.locator(f"#{card_id}")).to_have_class(re.compile(r"\bhidden\b"))
+                state = self.page.evaluate(f"""() => {{
+                    const panel = document.getElementById('{panel_id}');
+                    const active = document.activeElement;
+                    return {{
+                        isBody: active === document.body,
+                        inPanel: Boolean(active && panel && panel.contains(active)),
+                        tag: active ? active.tagName : null,
+                    }};
+                }}""")
+                self.assertFalse(state["isBody"], f"Focus dropped to BODY after dismissing {card_id}")
+                self.assertTrue(state["inPanel"], f"Focus not inside {panel_id} after dismissing {card_id}: {state}")
+
+    def test_history_replay_and_queue_inspect_focus_destination_panel(self):
+        replay_cases = [
+            ("rec-enc", "encode", {"save_prefix": "demo"}, "panel-encode"),
+            ("rec-scaf", "scaffold", {"scaffold_type": "bemis_murcko"}, "panel-scaffold"),
+            ("rec-eggen", "egmof_generate", {"num_samples": 4}, "panel-egmof"),
+            ("rec-egcif", "egmof_cif", {"opt_engine": "uff"}, "panel-egmof"),
+        ]
+        self.records = [
+            {"job_id": jid, "kind": kind, "status": "done", "replay": replay}
+            for jid, kind, replay, _ in replay_cases
+        ]
+        for jid, _, _, expected_panel in replay_cases:
+            with self.subTest(job_id=jid):
+                self.page.locator("#tab-btn-history").click()
+                self.page.locator(f"details[data-id='{jid}'] > summary").click()
+                self.page.locator(f"[data-replay-load='{jid}']").click()
+                expect(self.page.locator(f"#{expected_panel}")).to_be_focused()
+
+        # inspectQueueJobLog focuses destination panel
+        self.queue = {
+            "running": None,
+            "queued": [],
+            "background": [{"job_id": "background", "kind": "cluster", "label": "Background task", "job_status": "running"}],
+            "total": 0, "active_total": 1,
+        }
+        self.page.locator("#tab-btn-history").click()
+        self.page.locator("#btn-refresh-history").click()
+        self.page.locator("[data-queue-inspect='background']").click()
+        expect(self.page.locator("#panel-cluster")).to_be_focused()
+
+    def test_history_row_deletion_restores_focus_deterministically(self):
+        self.records = [
+            {"job_id": "row-1", "kind": "encode", "status": "done", "replay": {"save_prefix": "a"}},
+            {"job_id": "row-2", "kind": "encode", "status": "done", "replay": {"save_prefix": "b"}},
+            {"job_id": "row-3", "kind": "encode", "status": "done", "replay": {"save_prefix": "c"}},
+        ]
+        self.page.locator("#tab-btn-history").click()
+
+        # Delete first row -> focus moves to replacement row at index 0 (row-2)
+        self.page.locator("details[data-id='row-1'] > summary").click()
+        self.page.locator("[data-del='row-1']").click()
+        expect(self.page.locator("[data-del='row-2']")).to_be_focused()
+
+        # Delete last row (row-3) -> focus moves to previous remaining row (row-2)
+        self.page.locator("details[data-id='row-3'] > summary").click()
+        self.page.locator("[data-del='row-3']").click()
+        expect(self.page.locator("[data-del='row-2']")).to_be_focused()
+
+        # Delete final remaining row (row-2) -> focus moves to #panel-history
+        self.page.locator("[data-del='row-2']").click()
+        expect(self.page.locator("#panel-history")).to_be_focused()
+
+    def test_theory_toc_and_anchor_focus_target_article(self):
+        self.page.locator("#tab-btn-theory").click()
+        toc_link = self.page.locator("#theory-toc .toc-item").nth(2)
+        target_id = "th-" + toc_link.get_attribute("data-toc")
+        toc_link.click()
+        expect(self.page.locator(f"#{target_id}")).to_be_focused()
+
+        internal_link = self.page.locator('#theory-body a[href^="#th-"]').first
+        if internal_link.count() > 0:
+            anchor_id = internal_link.get_attribute("href").lstrip("#")
+            internal_link.click()
+            expect(self.page.locator(f"#{anchor_id}")).to_be_focused()
+
+    def test_shutdown_focuses_shutdown_heading(self):
+        self.page.on("dialog", lambda dialog: dialog.accept())
+        self.page.locator("#btn-shutdown").click()
+        heading = self.page.locator("#shutdown-heading")
+        expect(heading).to_be_visible()
+        expect(heading).to_be_focused()
 
     def test_main_panels_fit_narrow_viewport(self):
         self.page.set_viewport_size({"width": 390, "height": 844})
