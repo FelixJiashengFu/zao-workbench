@@ -141,6 +141,7 @@ def _stub_missing_server_deps() -> tuple[dict[str, object | None], bool]:
         fastapi.FastAPI = _FakeFastAPI
         fastapi.File = lambda *a, **k: None
         fastapi.HTTPException = Exception
+        fastapi.Request = object
         fastapi.UploadFile = object
         responses = types.ModuleType("fastapi.responses")
         responses.FileResponse = object

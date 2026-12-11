@@ -146,6 +146,7 @@ def _import_server_with_stubs() -> tuple[types.ModuleType, dict[str, object | No
                 "FastAPI": _DummyFastAPI,
                 "File": lambda *a, **kw: None,
                 "HTTPException": Exception,
+                "Request": object,
                 "UploadFile": object,
             },
         )
