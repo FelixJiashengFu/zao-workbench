@@ -21,6 +21,8 @@
 
 | 文件 | 内容 | 用途 |
 | --- | --- | --- |
+| [`studio_demo_6.csv`](data/studio_demo_6.csv) | 6 个带名称的分子，无实验标签 | [使用说明书的筛选、编码和检索练习](../docs/USER_MANUAL.md#六分子练习) |
+| [`aspirin.png`](data/aspirin.png) | 用 RDKit 绘制的阿司匹林结构图 | [DECIMER 导入与人工复核](../docs/USER_MANUAL.md#识别论文和图片) |
 | [`esol_demo_24.csv`](data/esol_demo_24.csv) | 24 个分子的 ESOL 水溶性 `logS` | 性质预测建模面板的教学示例。评估泛化需单独留出测试集 |
 | [`cns_bbb_demo_30.csv`](data/cns_bbb_demo_30.csv) | 30 个分子的 CNS / BBB 分类标签 | 分类建模与骨架划分演示 |
 | [`demo_library.smi`](data/demo_library.smi) | SMILES 库 | 流式编码与虚拟筛选的迷你样例 |
