@@ -2387,3 +2387,21 @@ math {
   .decimer-fields { grid-column: 1 / -1; }
   .decimer-row.enlarged { grid-template-columns: minmax(0, 1fr); }
 }
+
+#studio-shell {
+  width: min(1560px, 98vw);
+  height: 96dvh;
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  background: var(--sky-0);
+  box-shadow: var(--glass-shadow-lg);
+}
+#studio-shell::backdrop { background: rgba(6, 17, 35, .52); }
+#studio-frame { display: block; width: 100%; height: 100%; border: 0; }
+@media (max-width: 680px) {
+  #studio-shell { width: 100vw; height: 100dvh; border: 0; border-radius: 0; }
+}

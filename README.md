@@ -30,6 +30,27 @@
 
 实际编码时，先用少量已通过结构检查的分子运行，给输出起一个容易识别的前缀。界面生成 `.npy` 和配套 `.csv`，可直接将该表征库带到「相似性检索」或「聚类与挑选」。
 
+### 分子工作室
+
+在分子编码、性质预测或骨架划分面板点击 **分子工作室**，也可以在服务运行后打开[独立页面](http://127.0.0.1:8765/static/studio.html)。从空面板进入会载入 8 个示例。试试在 SMARTS 框输入 `c1ccccc1`，再用 **多样性挑选** 选出 3 个分子，查看三维构象或送回工作台。
+
+- **画结构与复核构象**。OpenChemLib 二维编辑，RDKit 在本机生成构象，3Dmol.js 支持旋转、测距、比较相对能量和导出三维 SDF。
+- **筛选与对照**。按性质筛选、结构去重、PAINS 提醒、SMARTS 高亮和散点框选。Rust WebAssembly 在浏览器计算指纹相似度与 MaxMin 挑选。已有表征库可对照 Tanimoto 与 ZAO 余弦排名。
+- **数据与助手**。可读写多种分子格式。手动查询 PubChem 或 ChEMBL 时会向所选数据库发送关键词。另提供可选的 Rust MCP 服务和仓库级 Codex 技能，默认 8 个只读工具。
+
+本地分析无需模型权重或 Rust 工具链。旧环境请先用 `python -m pip install -r requirements.txt` 更新依赖并重启服务。[完整操作与开源组件](docs/MOLECULAR_STUDIO.md) · [三维与绘图](docs/STUDIO_VIEWER.md) · [MCP 和技能](docs/AGENT_INTEGRATION.md)
+
+![工作室使用本机编码库对照水杨酸与阿司匹林的两种相似度](docs/screenshots/studio-comparison-zh.png)
+
+<details>
+<summary>查看多样性挑选、结构编辑与三维测距实测截图</summary>
+
+![结构筛选与多样性挑选](docs/screenshots/studio-overview-zh.png)
+![二维结构编辑](docs/screenshots/studio-draw-zh.png)
+![阿司匹林三维构象及原子间距](docs/screenshots/studio-conformers-zh.png)
+
+</details>
+
 ### 从 PDF 或图片导入分子
 
 在分子编码、性质预测或骨架划分面板点击 **识别 PDF / 图片**。用 [DECIMER.ai](https://github.com/Steinbeck-Lab/DECIMER.ai) 提取候选 SMILES，对照原图和本机 RDKit 绘图，修改后勾选要追加的分子。已有输入会保留。[操作与自托管说明](docs/guides/WORKFLOW_GUIDE.md#从结构图提取-smiles)

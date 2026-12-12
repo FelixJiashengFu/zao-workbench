@@ -1,0 +1,53 @@
+.sv-dialog {
+  width: min(900px, 96vw);
+  max-width: none;
+  max-height: 94dvh;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: linear-gradient(var(--glass-strong), var(--glass-strong)), var(--sky-0);
+  color: var(--text-primary);
+  box-shadow: var(--glass-shadow-lg);
+  overscroll-behavior: contain;
+}
+.sv-dialog::backdrop { background: rgb(5 14 28 / 58%); }
+.sv-bar, .sv-controls { display: flex; align-items: center; gap: 10px; }
+.sv-bar {
+  justify-content: space-between;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--border-default);
+}
+.sv-bar .btn { flex-shrink: 0; }
+.sv-bar h2 { font-size: var(--text-xl); margin: 3px 0 0; overflow-wrap: anywhere; }
+.sv-bar.sv-footer { border: 0; border-top: 1px solid var(--border-default); flex-wrap: wrap; }
+.sv-footer:empty { display: none; }
+.sv-body { padding: 16px 20px; display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+.sv-status { color: var(--warn); overflow-wrap: anywhere; }
+.sv-status:empty { display: none; }
+.sv-note { color: var(--text-muted); font-size: var(--text-sm); }
+.sv-controls { flex-wrap: wrap; }
+.sv-controls .input-text { flex: 1; min-width: 0; font: var(--text-md) var(--font-mono); }
+.sv-controls .input-select { width: auto; max-width: 100%; min-width: 0; }
+.sv-stage, .sv-sketch {
+  position: relative;
+  width: 100%;
+  height: clamp(350px, 51dvh, 490px);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  overflow: hidden;
+  background: white;
+  color-scheme: light;
+}
+.sv-sketch { height: clamp(422px, 54dvh, 560px); }
+.sv-stage { background: #e8eff7; touch-action: none; }
+.sv-stage:focus-visible, .sv-sketch:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.sv-pending { opacity: .45; }
+.sv-distance output, .sv-energy { font: 600 var(--text-md) var(--font-mono); color: var(--accent); }
+.sv-distance .input-select { min-width: 68px; }
+.sv-controls .btn { margin-left: auto; }
+@media (max-width: 640px) {
+  .sv-body, .sv-bar { padding: 12px; }
+  .sv-controls { gap: 7px; }
+  .sv-controls .btn { margin-left: 0; }
+  .sv-stage { height: clamp(245px, 42dvh, 380px); }
+}

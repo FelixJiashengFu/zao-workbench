@@ -41,7 +41,11 @@ REQUIRED_PACKAGES = (
 OPTIONAL_PACKAGES = ("scipy", "optuna", "lightgbm", "selfies")
 
 RUNTIME_DIRS = ("outputs", "models", "jobs", "logs")
-STATIC_ASSETS = ("index.html", "app.js", "decimer.js", "styles.css", "glass.css", "i18n.js", "theme.js", "theory.js", "theory_en.js")
+STATIC_ASSETS = (
+    "index.html", "app.js", "decimer.js", "styles.css", "glass.css", "i18n.js", "theme.js", "theory.js", "theory_en.js",
+    "studio.html", "studio.js", "studio.css", "studio-viewer.js", "studio-viewer.css", "space.wasm",
+    "vendor/openchemlib-9.26.0.js", "vendor/3dmol-3.0.0.js",
+)
 
 
 def find_package(name: str, finder: Callable[[str], Any] | None = None) -> bool:

@@ -3579,32 +3579,68 @@
     alwaysShowMapper: false,
   });
 
-  // DECIMER rows are reviewed before they join a panel. Keep manual edits and
-  // preserve aligned CSV targets, leaving new, unlabeled molecules blank.
-  window.ZAO_DECIMER?.init({
-    apiJson, createLatestRunner, t, tx,
-    append(target, molecules) {
-      const importer = { encode: encodeImporter, pred: predictImporter, scaffold: scaffoldImporter }[target];
-      const textarea = $(target + "-smiles-input");
-      const original = textarea.value;
-      const targets = importer.getTargetPayload(original);
-      const names = new Set(parseSmilesLines(original).names);
-      const additions = molecules.map(({ name, smiles }) => {
-        let unique = name;
-        for (let n = 2; names.has(unique); n++) unique = name + "_" + n;
-        names.add(unique);
-        return { name: unique, smiles };
-      });
-      const separator = original && !original.endsWith("\n") ? "\n" : "";
-      textarea.value = original + separator + formatMoleculeLines(additions);
-      importer.reset();
-      if (targets) {
-        importer.restoreTargets(targets.target_col, targets.targets.concat(additions.map(() => "")));
-      }
-      if (target === "encode") runInspect();
-      saveWorkbenchState();
-      showToast(t("decimer.appended", { n: additions.length }));
-    },
+  // Reviewed imports preserve manual edits and existing per-row scaffold targets.
+  function appendReviewed(target, molecules) {
+    const importer = { encode: encodeImporter, pred: predictImporter, scaffold: scaffoldImporter }[target];
+    const textarea = $(target + "-smiles-input");
+    const original = textarea.value;
+    const targets = importer.getTargetPayload(original);
+    const names = new Set(parseSmilesLines(original).names);
+    const additions = molecules.map(({ name, smiles }) => {
+      let unique = name;
+      for (let n = 2; names.has(unique); n++) unique = name + "_" + n;
+      names.add(unique);
+      return { name: unique, smiles };
+    });
+    const separator = original && !original.endsWith("\n") ? "\n" : "";
+    textarea.value = original + separator + formatMoleculeLines(additions);
+    importer.reset();
+    if (targets) {
+      importer.restoreTargets(targets.target_col, targets.targets.concat(additions.map(() => "")));
+    }
+    if (target === "encode") runInspect();
+    saveWorkbenchState();
+    showToast(t("decimer.appended", { n: additions.length }));
+  }
+
+  window.ZAO_DECIMER?.init({ apiJson, createLatestRunner, t, tx, append: appendReviewed });
+
+  // Isolate large editors in a lazy, same-origin page, keeping the current
+  // training state and active jobs alive. Molecules never go into URLs.
+  const studio = $("studio-shell");
+  const studioFrame = $("studio-frame");
+  const studioPanels = ["encode", "pred", "scaffold"];
+  let studioSource = null;
+  function receiveStudio({ target, molecules }) {
+    if (!studioPanels.includes(target) || !Array.isArray(molecules) || !molecules.length ||
+        molecules.length > 200 || !molecules.every(m => m && typeof m.name === "string" &&
+        typeof m.smiles === "string" && /^[^,\s\x00-\x1f]{1,2048}$/.test(m.smiles))) return;
+    studio.close();
+    appendReviewed(target, molecules);
+    activateTab("tab-btn-" + (target === "pred" ? "train" : target), { focusTarget: "none" });
+    $(target + "-smiles-input").focus();
+  }
+  studioPanels.forEach(target => {
+    $("btn-studio-" + target).addEventListener("click", () => {
+      const { names, smiles } = parseSmilesLines($(target + "-smiles-input").value);
+      if (smiles.length > 200) return showToast(t("studio.limit"), "error");
+      studioSource = { target, molecules: smiles.map((value, i) => ({ name: names[i], smiles: value })) };
+      const params = new URLSearchParams({lang: document.documentElement.dataset.lang, theme: document.documentElement.dataset.theme});
+      studioFrame.src = "/static/studio.html?" + params;
+      studio.showModal();
+    });
+  });
+  studio.addEventListener("close", () => {
+    studioSource = null;
+    studioFrame.removeAttribute("src");
+  });
+  window.addEventListener("message", event => {
+    if (!studio.open || event.origin !== location.origin || event.source !== studioFrame.contentWindow) return;
+    const message = event.data;
+    if (message?.kind === "studio-ready") {
+      event.source.postMessage({kind: "studio-start", ...studioSource}, location.origin);
+    } else if (message?.kind === "studio-close") studio.close();
+    else if (message?.kind === "studio-import") receiveStudio(message);
   });
 
   function updateScaffoldParamLabel() {
@@ -6792,7 +6828,7 @@
   });
 
   document.addEventListener("keydown", (e) => {
-    if (e.defaultPrevented || e.isComposing || $("decimer-dialog").open) return;
+    if (e.defaultPrevented || e.isComposing || $("decimer-dialog").open || studio.open) return;
     // Ctrl+Enter / Cmd+Enter triggers the active panel's primary run action (even inside inputs)
     if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key === "Enter") {
       const popover = $("shortcut-popover");
@@ -6921,6 +6957,14 @@
   async function init() {
     restoreWorkbenchState();
     wirePersistenceListeners();
+    if (location.hash === "#studio-import") {
+      try {
+        const message = JSON.parse(sessionStorage.getItem("zao-studio-transfer"));
+        sessionStorage.removeItem("zao-studio-transfer");
+        if (message) receiveStudio(message);
+      } catch { /* session storage may be disabled */ }
+      history.replaceState(null, "", location.pathname + location.search);
+    }
     const activeNav = document.querySelector(".nav-item.active");
     if (activeNav && activeNav.id) {
       state.activeTab = activeNav.id;

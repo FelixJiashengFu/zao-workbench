@@ -1,0 +1,315 @@
+// Offline viewers. Import the browser bundles only after an explicit request.
+(() => {
+  "use strict";
+  const t = (zh, en) => document.documentElement.lang.startsWith("en") ? en : zh;
+
+  function node(parent, tag, cls, text) {
+    const element = document.createElement(tag);
+    if (cls) element.className = cls;
+    if (text) element.textContent = text;
+    parent.append(element);
+    return element;
+  }
+
+  function button(parent, label, action, primary = false) {
+    const b = node(parent, "button", "btn btn-sm " + (primary ? "btn-primary" : "btn-secondary"), label);
+    b.type = "button";
+    b.addEventListener("click", action);
+    return b;
+  }
+
+  function modal(id, label, title) {
+    const dialog = node(document.body, "dialog", "sv-dialog");
+    dialog.id = id;
+    dialog.setAttribute("aria-labelledby", id + "-title");
+    const bar = node(dialog, "div", "sv-bar");
+    const heading = node(bar, "div");
+    node(heading, "span", "eyebrow", label);
+    node(heading, "h2", "", title).id = id + "-title";
+    button(bar, t("关闭", "Close"), () => dialog.close());
+    const body = node(dialog, "div", "sv-body");
+    const status = node(body, "div", "sv-status", t("正在加载…", "Loading…"));
+    status.setAttribute("role", "status");
+    const footer = node(dialog, "div", "sv-bar sv-footer");
+    const controller = new AbortController();
+    dialog.addEventListener("close", () => {
+      controller.abort();
+      dialog.remove();
+    }, { once: true });
+    dialog.showModal();
+    return { dialog, body, status, footer, signal: controller.signal };
+  }
+
+  async function draw({ smiles = "", onApply }) {
+    const { dialog, body, status, footer, signal } = modal(
+      "sv-draw", "OpenChemLib", t("绘制与编辑分子", "Draw or edit a molecule"),
+    );
+    const field = node(body, "div", "sv-controls");
+    const draft = node(field, "input", "input-text");
+    draft.setAttribute("aria-label", "SMILES");
+    draft.autocomplete = "off";
+    draft.spellcheck = false;
+    draft.placeholder = t("输入 SMILES 或在下方画图", "Enter SMILES or draw below");
+    draft.value = smiles;
+    draft.disabled = true;
+    const panel = node(body, "div", "sv-sketch");
+    node(body, "div", "sv-note", t(
+      "选择左侧工具，在画布上点击或拖动绘制。输入 SMILES 后按回车载入。请核对电荷和立体化学。",
+      "Choose a tool and click or drag on the canvas. Press Enter to load typed SMILES. Check charges and stereochemistry.",
+    ));
+    let editor, Molecule;
+    try {
+      const ocl = await import("/static/vendor/openchemlib-9.26.0.js");
+      if (!dialog.open) return;
+      Molecule = ocl.Molecule;
+      editor = new ocl.CanvasEditor(panel);
+    } catch {
+      status.textContent = t("无法加载本机结构编辑器。", "Could not load the local structure editor.");
+      return;
+    }
+    signal.addEventListener("abort", () => editor.destroy(), { once: true });
+    const canvases = panel.firstElementChild?.shadowRoot?.querySelectorAll("canvas");
+    canvases?.[0]?.setAttribute("aria-label", t("绘图工具", "Drawing tools"));
+    canvases?.[1]?.setAttribute("aria-label", t("分子画布", "Molecule drawing canvas"));
+
+    const load = button(field, t("载入", "Load"), loadDraft);
+    button(footer, t("还原", "Reset"), () => {
+      draft.value = smiles;
+      loadDraft();
+    });
+    const apply = button(footer, t("使用此结构", "Use structure"), () => {
+      if (!apply.disabled && !dirty) {
+        dialog.close();
+        onApply(draft.value);
+      }
+    }, true);
+
+    let dirty = false;
+    function pending(value) {
+      dirty = value;
+      // Do not apply a previous drawing when the typed SMILES has changed.
+      panel.inert = value;
+      panel.classList.toggle("sv-pending", value);
+      load.disabled = !value;
+      apply.disabled = true;
+    }
+
+    function syncDrawing(original) {
+      if (dirty || !dialog.open) return;
+      const mol = editor.getMolecule();
+      apply.disabled = true;
+      if (!mol.getAllAtoms()) {
+        draft.value = "";
+        status.textContent = "";
+        return;
+      }
+      try {
+        mol.validate();
+        const result = mol.toIsomericSmiles();
+        if (!result || mol.isFragment()) throw new Error();
+        draft.value = original || result;
+        status.textContent = "";
+        apply.disabled = false;
+      } catch {
+        draft.value = "";
+        status.textContent = t("请检查原子价态、立体化学和未完成的结构。", "Check valence, stereochemistry and incomplete structures.");
+      }
+    }
+
+    function loadDraft() {
+      const text = draft.value.trim();
+      try {
+        if (text.length > 2048 || /[\s,]/.test(text)) throw new Error();
+        const mol = text ? Molecule.fromSmiles(text) : new Molecule(0, 0);
+        if (text && !mol.getAllAtoms()) throw new Error();
+        editor.setMolecule(mol);
+        pending(false);
+        syncDrawing(text);
+      } catch {
+        pending(true);
+        status.textContent = t("无法绘制该 SMILES。请检查或清空后重新载入。", "Cannot draw this SMILES. Correct or clear it, then load again.");
+      }
+    }
+
+    draft.disabled = false;
+    draft.addEventListener("input", () => {
+      pending(true);
+      status.textContent = t("载入后更新画布。", "Load the text to update the canvas.");
+    });
+    draft.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && !event.isComposing) loadDraft();
+    });
+    editor.setOnChangeListener(({ type, isUserEvent }) => {
+      if (type === "molecule" && isUserEvent) syncDrawing();
+    });
+    loadDraft();
+  }
+
+  function downloadSdf(name, data) {
+    const title = String(name || "Molecule").replace(/[\r\n$\x00-\x1f]+/g, " ").slice(0, 80);
+    const content = data.conformers.map((conf, i) => {
+      const block = conf.molblock.replace(/^[^\n]*/, () => title + " " + (i + 1)).trimEnd();
+      return block + "\n>  <ForceField>\n" + data.method + "\n\n>  <Energy_kcal_mol>\n" +
+        conf.energy + "\n\n>  <RelativeEnergy_kcal_mol>\n" + conf.relative_energy +
+        "\n\n>  <Converged>\n" + Number(conf.converged) + "\n\n$$$$\n";
+    }).join("");
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([content], { type: "chemical/x-mdl-sdfile" }));
+    link.download = "zao-conformers.sdf";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 2000);
+  }
+
+  function select(parent, label, options) {
+    const list = node(parent, "select", "input-select input-sm");
+    list.setAttribute("aria-label", label);
+    for (const [value, text] of options) list.add(new Option(text, value));
+    return list;
+  }
+
+  function distanceControls(parent, viewer) {
+    const box = node(parent, "div", "sv-controls sv-distance");
+    node(box, "span", "", t("原子间距", "Distance"));
+    const atoms = viewer.selectedAtoms({});
+    const choices = [["", "—"], ...atoms.map((atom, i) => [String(i), atom.elem + (i + 1)])];
+    const a = select(box, t("原子 A", "Atom A"), choices);
+    const b = select(box, t("原子 B", "Atom B"), choices);
+    const result = node(box, "output");
+    function measure() {
+      viewer.removeAllLabels();
+      viewer.removeAllShapes();
+      const selected = [a.value, b.value].filter((v) => v !== "");
+      const current = viewer.selectedAtoms({});
+      const [p, q] = selected.map((i) => current[i]);
+      for (const i of new Set(selected)) {
+        viewer.addLabel(choices[Number(i) + 1][1], {
+          position: current[i], fontSize: 12, backgroundColor: "#183353", fontColor: "white",
+        });
+      }
+      result.textContent = "";
+      if (p && q && p !== q) {
+        const d = Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z);
+        result.textContent = d.toFixed(3) + " Å";
+        viewer.addCylinder({ start: p, end: q, color: "#df5828", radius: 0.035 });
+      }
+      viewer.render();
+    }
+    a.onchange = b.onchange = measure;
+    return {
+      measure,
+      pick(atom) {
+        if (a.value && b.value) a.value = b.value = "";
+        (a.value ? b : a).value = String(atom.index);
+        measure();
+      },
+    };
+  }
+
+  function render3D(viewer, body, controls, data, energy) {
+    const style = select(controls, t("显示样式", "Style"), [
+      ["ball", t("球棍", "Ball and stick")], ["stick", t("棍状", "Sticks")],
+      ["space", t("空间填充", "Space filling")],
+    ]);
+    const initial = viewer.getView();
+    button(controls, t("重置视角", "Reset view"), () => viewer.setView(initial).zoomTo().render());
+    let distances;
+    function updateStyle() {
+      const spec = {
+        ball: { stick: { radius: 0.13 }, sphere: { scale: 0.27 } },
+        stick: { stick: { radius: 0.2 } },
+        space: { sphere: { scale: 1 } },
+      };
+      viewer.setStyle({}, spec[style.value]);
+      viewer.render();
+    }
+    style.onchange = updateStyle;
+    const list = select(controls, t("构象", "Conformer"), data.conformers.map((c, i) => [
+      i, t("构象 ", "Conformer ") + (i + 1) + " / " + data.conformers.length,
+    ]));
+    controls.prepend(list);
+    function show() {
+      const c = data.conformers[Number(list.value)];
+      energy.textContent = data.method + "   E " + c.energy.toFixed(2) + "   ΔE " +
+        c.relative_energy.toFixed(2) + " kcal/mol" + (c.converged ? "" : t(" · 未收敛", " · Unconverged"));
+      // Clear overlays while the previous model still exists. GLViewer.clear()
+      // redraws an empty framebuffer before the replacement is installed.
+      viewer.removeAllLabels().removeAllShapes().removeAllModels();
+      viewer.addModel(c.molblock, "sdf", { keepH: true });
+      distances ||= distanceControls(body, viewer);
+      viewer.setClickable({}, true, distances.pick);
+      updateStyle();
+      viewer.zoomTo();
+      distances.measure();
+    }
+    list.onchange = show;
+    show();
+  }
+
+  async function open3D({ name, smiles }) {
+    const { dialog, body, status, footer, signal } = modal(
+      "sv-conformers", "3Dmol.js · ETKDGv3", name || t("三维构象", "3D conformers"),
+    );
+    status.textContent = t("正在本机生成并优化构象…", "Generating and optimizing conformers locally…");
+    let data;
+    try {
+      const response = await fetch("/api/studio/conformers", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ smiles, count: 8 }), signal,
+      });
+      data = await response.json();
+      if (!response.ok || !data.conformers?.length) {
+        status.textContent = typeof data.detail === "string" ? data.detail :
+          t("该结构无法生成三维构象。", "Could not generate conformers for this structure.");
+        return;
+      }
+    } catch {
+      status.textContent = t("本机计算服务暂不可用。", "Local calculation service unavailable.");
+      return;
+    }
+    if (!dialog.open) return;
+    status.textContent = data.unspecified_stereo
+      ? t("存在未指定的立体化学。三维坐标仅代表一种可能的构型。", "Unspecified stereochemistry. Coordinates represent one possible configuration.")
+      : "";
+    const controls = node(body, "div", "sv-controls");
+    const stage = node(body, "div", "sv-stage");
+    const energy = node(footer, "output", "sv-energy");
+    button(footer, t("导出全部构象 SDF", "Export all as SDF"), () => downloadSdf(name, data), true);
+    try {
+      const lib = await import("/static/vendor/3dmol-3.0.0.js");
+      if (!dialog.open) return;
+      const viewer = lib.createViewer(stage, { backgroundColor: "#e8eff7" });
+      const observer = new ResizeObserver(() => { if (dialog.open) viewer.resize(); });
+      observer.observe(stage);
+      signal.addEventListener("abort", () => {
+        observer.disconnect();
+        viewer.destroy();
+      }, { once: true });
+      render3D(viewer, body, controls, data, energy);
+      stage.tabIndex = 0;
+      const hint = node(body, "div", "sv-note", t(
+        "拖动或用方向键旋转，滚轮或 + / − 缩放。点击两个原子测距。相对能量仅在本组内比较。",
+        "Drag or use arrow keys to rotate. Scroll or press + / − to zoom. Select two atoms to measure. Compare ΔE within this set only.",
+      ));
+      hint.id = "sv-hint";
+      stage.setAttribute("aria-describedby", hint.id);
+      stage.setAttribute("aria-label", t("三维分子模型", "3D molecular model"));
+      stage.addEventListener("keydown", (event) => {
+        const rotation = { ArrowLeft: [-10, "y"], ArrowRight: [10, "y"], ArrowUp: [-10, "x"], ArrowDown: [10, "x"] };
+        if (rotation[event.key]) viewer.rotate(...rotation[event.key]);
+        else if (event.key === "+" || event.key === "=") viewer.zoom(1.15);
+        else if (event.key === "-") viewer.zoom(1 / 1.15);
+        else return;
+        event.preventDefault();
+      });
+    } catch {
+      stage.remove();
+      controls.remove();
+      status.textContent = t(
+        "当前浏览器无法显示 WebGL 三维图。可下载 SDF 查看坐标和能量。",
+        "WebGL preview unavailable. Download the SDF for coordinates and energies.",
+      );
+    }
+  }
+
+  window.StudioViewer = { draw, open3D };
+})();

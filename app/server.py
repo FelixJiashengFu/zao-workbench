@@ -41,6 +41,7 @@ from zao.predictors.estimator import default_features
 from zao.preprocess.standardize import standardize_smiles
 
 from . import __version__ as workbench_version
+from . import catalog
 from . import history as job_history
 from . import similarity as sim
 from .advisor import (
@@ -76,6 +77,7 @@ from .local_guard import (
     is_egmof_http_config_allowed,
     is_host_control_allowed,
 )
+from .studio import router as studio_router
 from .model_io import load_verified_model, save_signed_model, signature_path_for
 
 WORKSPACE_DIR = Path(__file__).resolve().parent.parent
@@ -96,6 +98,7 @@ app = FastAPI(title="ZAO 分子工作台", version=workbench_version)
 # Loopback-only API: refuse DNS-rebinding hosts and cross-site writes (see app/local_guard.py).
 app.add_middleware(LocalOnlyGuard)
 app.include_router(decimer_router)
+app.include_router(studio_router)
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 def _env_positive_int(name: str, default: int) -> int:
@@ -2712,6 +2715,46 @@ def library_molecules(
         "limit": limit,
         "has_more": offset + len(molecules) < filtered_total,
     }
+
+
+class CompoundLookup(BaseModel):
+    source: Literal["pubchem", "chembl"]
+    query: str = Field(min_length=1, max_length=100)
+
+
+@app.post("/api/studio/lookup")
+def lookup_compound(req: CompoundLookup, request: Request):
+    if not is_host_control_allowed(request.headers.get("host", ""),
+                                   client_host=request.client.host if request.client else None):
+        raise HTTPException(403, "Only a local workbench can request an external lookup.")
+    if request.headers.getlist("x-zao-lookup") != [req.source]:
+        raise HTTPException(403, "Confirm the selected compound database.")
+    try:
+        return {"molecules": catalog.lookup(req.source, req.query)}
+    except catalog.LookupError as exc:
+        raise HTTPException(exc.status, str(exc)) from exc
+
+
+@app.get("/api/studio/neighbors")
+def studio_neighbors(library: str, index: int, limit: int = 50):
+    """Use the existing library's normalised vectors, never an implicit new encoding."""
+    if index < 0 or not 1 <= limit <= 199:
+        raise HTTPException(400, "Expected a library row and 1–199 neighbors.")
+    try:
+        entry = get_library(library)
+        anchor = entry["valid_idx"].index(index)
+        scores = sim.cosine_scores(entry["unit"][anchor], entry["unit"])
+        picked = [anchor, *sim.top_k_indices(scores, limit, {anchor})]
+    except sim.LibraryError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(400, "This row has no valid ZAO embedding.") from exc
+    rows = []
+    for row in picked:
+        i = entry["valid_idx"][row]
+        rows.append({"index": i, "name": entry["names"][i], "smiles": entry["smiles"][i],
+                     "cosine": float(scores[row])})
+    return {"library": library, "valid_count": len(entry["valid_idx"]), "molecules": rows}
 
 
 @app.post("/api/search")
