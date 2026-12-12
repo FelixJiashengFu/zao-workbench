@@ -122,6 +122,9 @@ def _import_server_with_stubs() -> tuple[types.ModuleType, dict[str, object | No
             def add_middleware(self, *a, **kw):
                 pass
 
+            def include_router(self, *a, **kw):
+                pass
+
             def mount(self, *a, **kw):
                 pass
 
@@ -153,6 +156,7 @@ def _import_server_with_stubs() -> tuple[types.ModuleType, dict[str, object | No
         )
         _ensure_mod("fastapi.responses", {"FileResponse": object, "HTMLResponse": object})
         _ensure_mod("fastapi.staticfiles", {"StaticFiles": lambda *a, **kw: None})
+        _ensure_mod("app.decimer", {"router": object()})
 
     if not _is_installed("pydantic"):
         class _DummyBaseModel:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 import unittest
@@ -146,6 +147,147 @@ class FrontendBrowserTests(unittest.TestCase):
         expect(draft).to_have_value("New draft,CC")
         draft.fill("é" * (100 * 1024 + 1))
         expect(self.page.locator("#session-save-text")).to_contain_text("200 KiB")
+
+    def _mock_decimer(self):
+        # The browser only contacts the workbench. Even a stray external image URL must stay offline.
+        self.context.route("**/*", lambda route: route.abort())
+        self.endpoint = "http://127.0.0.1:8090"
+        self.page.route("**/api/decimer/status", lambda route: route.fulfill(json={
+            "available": True, "endpoint": self.endpoint, "reason": None, "max_bytes": 100 * 1024**2, "build_command": "",
+        }))
+        self.inspect_handler = lambda route, payload: route.fulfill(json={
+            "inspected": len(payload["smiles"]), "total_received": len(payload["smiles"]),
+            "items": [
+                {"smiles": smi, "canonical_smiles": None if smi == "BAD" else smi,
+                 "eligible": smi != "BAD", "reason": "Invalid" if smi == "BAD" else "OK", "svg": ""}
+                for smi in payload["smiles"]
+            ],
+        })
+        crop = ("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwC"
+                "AAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+        result = {"index": 0, "page": 1, "smiles": "OC(=O)c1ccccc1", "confidence": 0.98,
+                  "valid": True, "incomplete": False, "is_structure": True, "crop": crop}
+        self.decimer_event = {
+            "type": "done", "pages": 1, "pages_processed": 1, "truncated": False, "structures_dropped": 0,
+            "warnings": [], "results": [result, {**result, "index": 1, "incomplete": True, "crop": None}],
+        }
+        self.uploads = []
+
+        def recognize(route):
+            self.uploads.append(route.request)
+            body = '{"type":"progress","stage":"queued","count":0}\n' + json.dumps(self.decimer_event) + "\n"
+            route.fulfill(content_type="application/x-ndjson", body=body)
+
+        self.page.route("**/api/decimer/recognize", recognize)
+
+    def _start_decimer(self, panel):
+        self.page.locator(f"#btn-decimer-{panel}").click()
+        destination = self.page.locator("#decimer-endpoint")
+        expect(destination).to_be_visible()
+        expect(destination).to_have_text(self.endpoint)
+        self.page.locator("#decimer-file").set_input_files({
+            "name": "paper.pdf", "mimeType": "application/pdf", "buffer": b"%PDF-1.4\n%%EOF",
+        })
+        start = self.page.locator("#decimer-start")
+        expect(start).to_be_disabled()
+        consent = self.page.locator("#decimer-consent")
+        expect(consent).not_to_be_checked()
+        consent.check()
+        self.assertEqual(self.uploads, [])
+        start.click()
+        return self.page.locator("#decimer-results .decimer-row")
+
+    def test_decimer_reviews_crops_and_checks_edits_before_appending(self):
+        self._mock_decimer()
+        draft = self.page.locator("#encode-smiles-input")
+        draft.fill("Existing,CCO")
+        rows = self._start_decimer("encode")
+        expect(rows).to_have_count(2)
+        self.page.keyboard.press("Alt+5")
+        expect(self.page.locator("#tab-btn-encode")).to_have_attribute("aria-selected", "true")
+        self.assertEqual(len(self.uploads), 1)
+        self.assertEqual(self.uploads[0].headers["x-zao-decimer-consent"], self.endpoint)
+        self.assertEqual(self.uploads[0].post_data_buffer, b"%PDF-1.4\n%%EOF")
+        expect(rows.first.locator("img.crop")).to_be_visible()
+        expect(rows.last.get_by_role("checkbox")).to_be_disabled()  # Incomplete, despite upstream valid=True.
+        choose = rows.first.get_by_role("checkbox")
+        expect(choose).not_to_be_checked()
+        choose.check()
+        editor = rows.first.locator('input[type="text"]')
+        with self.page.expect_response(
+            lambda r: r.url.endswith("/api/inspect") and "BAD" in r.request.post_data_json["smiles"]
+        ):
+            editor.fill("BAD")
+        expect(choose).not_to_be_checked()
+        expect(choose).to_be_disabled()
+        expect(rows.first.locator(".decimer-check")).to_have_class(re.compile(r"\berror\b"))
+        expect(self.page.locator("#decimer-apply")).to_be_disabled()
+        expect(draft).to_have_value("Existing,CCO")
+        editor.fill("CC(=O)Oc1ccccc1C(=O)O")
+        choose.check()
+        self.page.locator("#decimer-apply").click()
+        expect(draft).to_have_value("Existing,CCO\nDECIMER_p1_1,CC(=O)Oc1ccccc1C(=O)O")
+        self.assertEqual(len(self.uploads), 1)  # All edits are local.
+
+    def test_decimer_missing_helper_preserves_manual_import(self):
+        self.page.route("**/api/decimer/status", lambda route: route.fulfill(json={
+            "available": False, "endpoint": "", "reason": "missing", "max_bytes": 100 * 1024**2,
+            "build_command": "cargo build --locked",
+        }))
+        self.page.locator("#btn-decimer-encode").click()
+        expect(self.page.locator("#decimer-command")).to_have_text("cargo build --locked")
+        expect(self.page.locator("#decimer-file")).to_be_hidden()
+        self.page.keyboard.press("Escape")
+        expect(self.page.locator("#btn-decimer-encode")).to_be_focused()
+        with self.page.expect_response(lambda r: r.url.endswith("/api/inspect")):
+            self.page.locator("#encode-smiles-input").fill("Aspirin,CC(=O)Oc1ccccc1C(=O)O")
+        self.assertEqual(self.inspect_inputs[-1]["smiles"], ["CC(=O)Oc1ccccc1C(=O)O"])
+
+    def test_decimer_appends_to_scaffold_without_dropping_or_inventing_targets(self):
+        self._mock_decimer()
+        self.parse_csv_handler = lambda route: route.fulfill(json={
+            "columns": ["name", "smiles", "logS"], "smiles_col": "smiles", "row_count": 1,
+            "rows": [{"name": "Known", "smiles": "COc1ccccc1", "logS": "-1.2"}],
+        })
+        self.page.locator("#tab-btn-scaffold").click()
+        self.page.locator("#scaffold-file-input").set_input_files({
+            "name": "known.csv", "mimeType": "text/csv", "buffer": b"name,smiles,logS\nKnown,COc1ccccc1,-1.2\n",
+        })
+        expect(self.page.locator("#scaffold-csv-target-col")).to_have_value("logS")
+        self._start_decimer("scaffold").first.get_by_role("checkbox").check()
+        self.page.locator("#decimer-apply").click()
+        with self.page.expect_response(lambda r: r.url.endswith("/api/scaffold")):
+            self.page.locator("#btn-run-scaffold").click()
+        self.assertEqual(self.scaffold_inputs[-1]["smiles"], ["COc1ccccc1", "OC(=O)c1ccccc1"])
+        self.assertEqual(self.scaffold_inputs[-1]["targets"], ["-1.2", ""])
+        self.assertEqual(self.scaffold_inputs[-1]["target_col"], "logS")
+
+    def test_decimer_error_leaves_prediction_draft_intact(self):
+        self._mock_decimer()
+        self.decimer_event = {"type": "error", "message": "Recognition unavailable"}
+        self.page.locator("#tab-btn-train").click()
+        draft = self.page.locator("#pred-smiles-input")
+        draft.fill("Keep,CCO")
+        rows = self._start_decimer("pred")
+        expect(self.page.locator("#decimer-status")).to_contain_text("Recognition unavailable")
+        expect(rows).to_have_count(0)
+        expect(self.page.locator("#decimer-apply")).to_be_disabled()
+        self.page.locator("#decimer-close").click()
+        expect(draft).to_have_value("Keep,CCO")
+
+    def test_decimer_cancel_resets_consent_and_aborts_the_request(self):
+        self._mock_decimer()
+        held = []
+        self.page.route("**/api/decimer/recognize", lambda route: held.append(route))
+        with self.page.expect_request("**/api/decimer/recognize"):
+            rows = self._start_decimer("encode")
+        with self.page.expect_event("requestfailed", predicate=lambda r: r.url.endswith("/api/decimer/recognize")):
+            self.page.locator("#decimer-cancel").click()
+        held[0].abort()
+        expect(self.page.locator("#decimer-dialog")).to_be_visible()
+        expect(self.page.locator("#decimer-consent")).not_to_be_checked()
+        expect(self.page.locator("#decimer-start")).to_be_disabled()
+        expect(rows).to_have_count(0)
 
     def test_library_switch_blocks_a_stale_query_and_replay_loads_exact_page(self):
         self.page.locator("#tab-btn-search").click()

@@ -4,6 +4,17 @@
 
 Install the Workbench dependencies, start the server, and open `http://127.0.0.1:8765/`. The structure preview, dataset audit, scaffold split, and bundled MOF linker extraction all work before you download the ZAO checkpoint.
 
+## Extract SMILES from structure drawings
+
+1. [Build the optional Rust client](../../README.en.md#import-molecules-from-a-pdf-or-image). In Encode, the prediction input or Scaffold Split, select **Read PDF / Image**. Choose one PDF, PNG, JPEG, WebP or HEIC file.
+2. Check the destination and click **Send & Recognize**. The default public service receives the entire file, including embedded metadata. It accepts up to 100 MiB, processes the first 10 pages and returns up to 20 structures. For longer papers, extract the relevant pages locally first. You can cancel while recognition runs.
+3. Click a drawing to enlarge it. Compare bond orders, stereochemistry, charges and salts. SMILES confidence refers to the original prediction. The image classifier assesses whether the crop depicts a structure. These signals can disagree. A molecule that RDKit can parse can still differ from the drawing.
+4. Editing a SMILES clears its selection and repeats local validation. Correct invalid or truncated predictions before selecting them. Workbench flags molecules outside the ZAO encoding domain. Select the reviewed molecules and click **Append**. Existing inputs stay in place. New scaffold rows have blank targets. Start encoding, prediction or splitting when ready.
+
+For confidential documents, use a trusted [self-hosted DECIMER deployment](https://github.com/Steinbeck-Lab/DECIMER.ai/tree/main/deploy). For the upstream local deployment, set `export ZAO_DECIMER_URL=http://127.0.0.1:8090` in the launching shell or `$env:ZAO_DECIMER_URL="http://127.0.0.1:8090"` in PowerShell. Restart Workbench and verify the destination. An invalid or unavailable deployment never falls back to the public site. The service handles segmentation and inference. The Rust client manages files and results.
+
+Workbench keeps the upload and crops in memory during recognition. Once the client has a job ID it requests deletion on completion, cancellation or error. Deletion can be unconfirmed if a connection or upload fails. The service's retention policy applies. Appended molecules follow the panel's usual draft and history behavior. [API and limits](../API_REFERENCE.md#decimer-结构识别)
+
 ## Import a table and review structures
 
 1. Open **Encode & Analyze** and click **Load Preset**, or import your own UTF-8 `.csv` or `.smi` file. Use the CSV header below or map other headers in the UI.

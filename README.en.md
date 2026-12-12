@@ -30,6 +30,20 @@ A local browser and desktop-window interface for SyntheticGestalt ZAO, a model t
 
 For a first encoding run, start with a few molecules that passed structure checks and use a recognizable output prefix. Encoding writes an `.npy` array and a companion `.csv`. The result can hand the same library directly to **Similarity Search** or **Cluster & Pick**.
 
+### Import molecules from a PDF or image
+
+Choose **Read PDF / Image** in Encode, Predict or Scaffold Split. Review [DECIMER.ai](https://github.com/Steinbeck-Lab/DECIMER.ai) crops beside local RDKit drawings, edit the SMILES and select the molecules to append. Existing entries stay in place. [Workflow and self-hosting](docs/guides/WORKFLOW_GUIDE.en.md#extract-smiles-from-structure-drawings)
+
+Only this feature needs a Rust client. Install [stable Rust](https://rustup.rs/) and build it once from the repository root.
+
+```bash
+cargo build --release --locked --manifest-path native/decimer/Cargo.toml
+```
+
+**Check the destination before sending.** By default, confirming uploads the entire file to `https://decimer.ai`. For confidential material, set `ZAO_DECIMER_URL` to a trusted self-hosted instance before starting Workbench. Ordinary SMILES and CSV imports never contact DECIMER.
+
+![Checking aspirin and caffeine against their source crops and RDKit drawings](docs/screenshots/decimer-en.png)
+
 ## Screenshots from a live run
 
 These screenshots show **v0.7.0** running on **Debian GNU/Linux 13, Chromium 156, and CPU**. The browser used a local FastAPI server with Python 3.12.14, PyTorch 2.15.0+cpu, RDKit 2026.9.3, and `zao` 0.1.0. Structure checks, scaffold splitting, and classical-descriptor training ran with the installed dependencies. The environment had no authorized Hugging Face token, and the weight download returned HTTP 401. The illustrated workflows ran without pretrained weights.

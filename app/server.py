@@ -50,6 +50,7 @@ from .advisor import (
     infer_target_profile,
 )
 from .csv_safety import sanitize_csv_row, unsanitize_csv_cell
+from .decimer import router as decimer_router
 from .egmof_bridge import (
     CAPPING_MODES,
     DEFAULT_SUBPROCESS_TIMEOUT_SEC,
@@ -94,6 +95,7 @@ IS_LINUX = platform.system() == "Linux"
 app = FastAPI(title="ZAO 分子工作台", version=workbench_version)
 # Loopback-only API: refuse DNS-rebinding hosts and cross-site writes (see app/local_guard.py).
 app.add_middleware(LocalOnlyGuard)
+app.include_router(decimer_router)
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 def _env_positive_int(name: str, default: int) -> int:

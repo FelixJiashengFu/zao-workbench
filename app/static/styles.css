@@ -2273,3 +2273,117 @@ math {
     box-shadow: none;
   }
 }
+
+/* DECIMER import and side-by-side review */
+#decimer-dialog {
+  width: min(560px, 94vw);
+  max-width: none;
+  max-height: 88vh;
+  padding: 0;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+  background: linear-gradient(var(--glass-strong), var(--glass-strong)), var(--sky-0);
+  box-shadow: var(--glass-shadow-lg);
+  overflow-wrap: anywhere;
+}
+
+#decimer-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+#decimer-dialog.reviewing { width: min(940px, 94vw); }
+#decimer-dialog::backdrop { background: rgba(6, 17, 35, 0.55); }
+
+.decimer-header,
+.decimer-actions,
+.decimer-consent,
+.decimer-fields label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.decimer-header, #decimer-footer {
+  padding: 16px 22px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.decimer-header { border-bottom: 1px solid var(--border-default); }
+#decimer-footer { border-top: 1px solid var(--border-default); }
+#decimer-title { margin: 4px 0 0; font-size: var(--text-xl); }
+.decimer-body { padding: 18px 22px; overflow-y: auto; overscroll-behavior: contain; }
+#decimer-upload .decimer-actions { justify-content: flex-end; }
+#decimer-dialog p { margin: 8px 0 16px; }
+#decimer-status:not(:empty) { font-weight: 600; margin-bottom: 10px; }
+
+#decimer-file {
+  width: 100%;
+  padding: 14px;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border: 1px dashed var(--control-border);
+}
+
+#decimer-file::file-selector-button {
+  color: var(--text-primary);
+  background: var(--glass-strong);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--control-border);
+  padding: 6px 14px;
+  margin-right: 12px;
+  cursor: pointer;
+}
+
+.decimer-consent { align-items: flex-start; }
+#decimer-dialog input[type="checkbox"] { margin: 2px 0; width: 17px; height: 17px; flex: none; }
+#decimer-endpoint { display: block; font-family: var(--font-mono); color: var(--accent); }
+#decimer-warnings { white-space: pre-line; }
+#decimer-warnings, .decimer-flags, #decimer-dialog .warning { color: var(--warn); }
+#decimer-dialog .eligible { color: var(--success); }
+#decimer-dialog .error { color: var(--danger); }
+
+.decimer-row {
+  display: grid;
+  grid-template-columns: 23% 23% minmax(0, 1fr);
+  gap: 12px;
+  padding: 14px 0;
+  border-top: 1px solid var(--border-default);
+  align-items: center;
+}
+
+.decimer-row figure { margin: 0; text-align: center; }
+.decimer-row figcaption { color: var(--text-muted); margin-top: 4px; }
+.decimer-row figcaption, .decimer-check, .decimer-flags { font-size: var(--text-sm); }
+.decimer-fields label { display: inline-flex; margin-right: 10px; }
+.decimer-fields .input-text { margin: 8px 0 4px; font-family: var(--font-mono); }
+.decimer-fields label:has(:checked) { color: var(--accent); }
+
+.decimer-image {
+  width: 100%;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: white;
+  color: #525e6f;
+  font-size: var(--text-sm);
+  aspect-ratio: 3 / 2;
+  overflow: hidden;
+}
+
+.decimer-image:enabled { cursor: zoom-in; }
+.decimer-row.enlarged .decimer-image:enabled { cursor: zoom-out; }
+.decimer-row.enlarged { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.decimer-row.enlarged .decimer-fields { grid-column: 1 / -1; }
+.decimer-image img { width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: contain; }
+
+@media (max-width: 720px) {
+  .decimer-header, #decimer-footer, .decimer-body { padding: 12px 16px; }
+  .decimer-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .decimer-fields { grid-column: 1 / -1; }
+  .decimer-row.enlarged { grid-template-columns: minmax(0, 1fr); }
+}

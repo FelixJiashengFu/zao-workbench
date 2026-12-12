@@ -211,6 +211,7 @@
                   <span data-i18n="encode.import_file">导入 .csv / .smi 文件</span>
                   <input type="file" id="encode-file-input" accept=".csv,.smi,.txt" class="sr-only" />
                 </label>
+                <button type="button" id="btn-decimer-encode" class="btn btn-secondary btn-sm" aria-haspopup="dialog" aria-controls="decimer-dialog" data-i18n="decimer.open">识别 PDF / 图片</button>
               </div>
             </div>
 
@@ -539,6 +540,7 @@
                   <span data-i18n="predict.import_file">导入 .csv / .smi</span>
                   <input type="file" id="pred-file-input" accept=".csv,.smi,.txt" class="sr-only" />
                 </label>
+                <button type="button" id="btn-decimer-pred" class="btn btn-secondary btn-sm" aria-haspopup="dialog" aria-controls="decimer-dialog" data-i18n="decimer.open">识别 PDF / 图片</button>
                 <span class="muted-text" id="pred-file-status"></span>
               </div>
 
@@ -644,6 +646,7 @@
                   <span data-i18n="scaffold.import_file">导入 .csv / .smi</span>
                   <input type="file" id="scaffold-file-input" accept=".csv,.smi,.txt" class="sr-only" />
                 </label>
+                <button type="button" id="btn-decimer-scaffold" class="btn btn-secondary btn-sm" aria-haspopup="dialog" aria-controls="decimer-dialog" data-i18n="decimer.open">识别 PDF / 图片</button>
                 <button type="button" class="btn btn-secondary btn-sm" id="btn-clean-scaffold" data-i18n="scaffold.clean_btn">清理无效 SMILES</button>
                 <span class="muted-text" id="scaffold-file-status"></span>
               </div>
@@ -1371,6 +1374,67 @@
     </div>
   </div>
 
+  <dialog id="decimer-dialog" aria-labelledby="decimer-title">
+    <div class="decimer-header">
+      <div>
+        <div class="eyebrow">DECIMER.ai · SMILES</div>
+        <h2 id="decimer-title" data-i18n="decimer.title">从 PDF 或图片提取分子</h2>
+      </div>
+      <button type="button" id="decimer-close" class="btn btn-secondary btn-sm" data-i18n="decimer.close">关闭</button>
+    </div>
+
+    <div class="decimer-body">
+      <div id="decimer-status" role="status" aria-live="polite" aria-atomic="true"></div>
+      <div id="decimer-setup" class="hidden">
+        <p data-i18n="decimer.setup">请先在项目根目录构建 Rust 识别工具，再重新打开此窗口。</p>
+        <code id="decimer-command"></code>
+      </div>
+      <div id="decimer-upload" class="hidden">
+        <label for="decimer-file" class="field-label" data-i18n="decimer.formats">选择一个 PDF、PNG、JPEG、WebP 或 HEIC 文件</label>
+        <input id="decimer-file" type="file" disabled accept=".pdf,.png,.jpg,.jpeg,.webp,.heic" aria-describedby="decimer-limits" />
+        <p id="decimer-limits" class="muted-text"></p>
+        <label class="decimer-consent">
+          <input type="checkbox" id="decimer-consent" disabled autocomplete="off" />
+          <span>
+            <span data-i18n="decimer.consent">我同意将整个文件发送至以下服务进行结构识别</span>
+            <strong id="decimer-endpoint"></strong>
+          </span>
+        </label>
+        <p class="muted-text" data-i18n="decimer.privacy">请勿向公共服务上传保密文件。仅在点击「发送并识别」后上传。</p>
+        <div class="decimer-actions">
+          <button type="button" id="decimer-start" class="btn btn-primary" disabled data-i18n="decimer.start">发送并识别</button>
+          <button type="button" id="decimer-cancel" class="btn btn-secondary hidden" data-i18n="common.cancel">取消</button>
+        </div>
+      </div>
+
+      <div id="decimer-review" class="hidden">
+        <div id="decimer-warnings"></div>
+        <p id="decimer-hint" class="muted-text" data-i18n="decimer.hint">点击放大，对照原图与本机 RDKit 绘图，检查键型和立体化学。可直接修改 SMILES，再勾选要追加的分子。</p>
+        <div id="decimer-results"></div>
+        <button type="button" id="decimer-retry" class="btn btn-secondary hidden" data-i18n="decimer.retry">重试本机检查</button>
+      </div>
+    </div>
+
+    <div id="decimer-footer" class="decimer-actions hidden">
+      <button type="button" id="decimer-reset" class="btn btn-secondary" data-i18n="decimer.reset">换个文件</button>
+      <button type="button" id="decimer-apply" class="btn btn-primary" disabled></button>
+    </div>
+  </dialog>
+  <template id="decimer-row-template">
+    <div class="decimer-row">
+      <figure><button type="button" class="decimer-image" aria-pressed="false" disabled></button><figcaption></figcaption></figure>
+      <figure><button type="button" class="decimer-image" aria-pressed="false" disabled></button><figcaption>RDKit</figcaption></figure>
+      <div class="decimer-fields">
+        <label><input type="checkbox" disabled /><strong></strong></label>
+        <span class="decimer-confidence muted-text"></span>
+        <div class="decimer-flags"></div>
+        <input type="text" class="input-text" spellcheck="false" autocapitalize="off" autocomplete="off" />
+        <span class="decimer-check" role="status" aria-live="polite"></span>
+      </div>
+    </div>
+  </template>
+
+  <script src="/static/decimer.js"></script>
   <script src="/static/app.js"></script>
   <script src="/static/theory_en.js"></script>
   <script src="/static/theory.js"></script>

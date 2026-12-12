@@ -30,6 +30,20 @@
 
 实际编码时，先用少量已通过结构检查的分子运行，给输出起一个容易识别的前缀。界面生成 `.npy` 和配套 `.csv`，可直接将该表征库带到「相似性检索」或「聚类与挑选」。
 
+### 从 PDF 或图片导入分子
+
+在分子编码、性质预测或骨架划分面板点击 **识别 PDF / 图片**。用 [DECIMER.ai](https://github.com/Steinbeck-Lab/DECIMER.ai) 提取候选 SMILES，对照原图和本机 RDKit 绘图，修改后勾选要追加的分子。已有输入会保留。[操作与自托管说明](docs/guides/WORKFLOW_GUIDE.md#从结构图提取-smiles)
+
+仅此功能需要 Rust 客户端。安装 [Rust 稳定版](https://rustup.rs/) 后，在项目根目录构建一次。
+
+```bash
+cargo build --release --locked --manifest-path native/decimer/Cargo.toml
+```
+
+**上传前请核对地址。** 默认在确认后将整个文件发送到 `https://decimer.ai`。保密资料请使用可信的自托管服务，启动工作台前设置 `ZAO_DECIMER_URL`。普通 SMILES 和 CSV 导入不调用 DECIMER。
+
+![工作台中对照原图与 RDKit 结构，复核阿司匹林和咖啡因](docs/screenshots/decimer-zh.png)
+
 ## 实测截图
 
 这些截图来自 **v0.7.0** 在 **Debian GNU/Linux 13、Chromium 156、CPU** 上的实测。浏览器连接本机 FastAPI 服务，使用 Python 3.12.14、PyTorch 2.15.0+cpu、RDKit 2026.9.3 和 `zao` 0.1.0。结构校验、骨架划分和经典描述符建模均通过真实依赖运行。本次环境没有获授权的 Hugging Face token，权重下载请求返回 HTTP 401，因此截图中的工作流均在无预训练权重的条件下完成。
