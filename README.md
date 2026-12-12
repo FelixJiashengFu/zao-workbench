@@ -9,7 +9,7 @@
 
 用本机浏览器或独立应用窗口操作 SyntheticGestalt ZAO 小分子多构象模型。工作台将结构校验、分子编码、表征库分析、性质建模、骨架划分和任务记录集中在一个界面。FastAPI 服务在本机运行，界面与原理页资源随仓库提供。
 
-**v0.8.0 · 2026-12-11** 支持筛选预测结果、勾选分子并将它们送入下游面板。骨架划分可保留目标列，将选中的样本送入训练，也可从历史记录恢复。顶栏显示工作台版本，环境详情显示已安装的上游 `zao` 包版本。[发行说明](https://github.com/FelixJiashengFu/zao-workbench/releases/tag/v0.8.0) · [更新日志](CHANGELOG.md) · [上游 Python 包](https://pypi.org/project/zao/)
+**v0.9.0 · 2026-12-12** 把 DECIMER 结构识别、二维编辑、三维构象复核和指纹筛选接入工作台。可在分子工作室对照 ZAO 近邻排名，也可通过可选的 Rust MCP 服务在 AI 客户端中使用本机工具。[发行说明](https://github.com/FelixJiashengFu/zao-workbench/releases/tag/v0.9.0) · [更新日志](CHANGELOG.md) · [上游 Python 包](https://pypi.org/project/zao/)
 
 [快速开始](#快速开始) · [实测截图](#实测截图) · [功能与数据流](#功能与数据流) · [安装与平台](#安装与平台) · [排查与自检](#排查与自检) · [文档索引](#文档索引)
 

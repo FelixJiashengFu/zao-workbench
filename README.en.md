@@ -9,7 +9,7 @@
 
 A local browser and desktop-window interface for SyntheticGestalt ZAO, a model that represents small molecules using multiple conformers. The workbench brings structure checks, molecular encoding, embedding library analysis, property modeling, scaffold splitting, and run history into one place. It runs a local FastAPI service and ships its UI and theory assets with the repository.
 
-**v0.8.0 · 2026-12-11** lets you filter predictions, select molecules and send them to another panel. Scaffold splits retain a target column so you can train on selected rows or restore them from history. The top bar shows the workbench version. System details show the installed upstream `zao` package version. [Release notes](https://github.com/FelixJiashengFu/zao-workbench/releases/tag/v0.8.0) · [Changelog](CHANGELOG.md) · [Upstream Python package](https://pypi.org/project/zao/)
+**v0.9.0 · 2026-12-12** connects DECIMER recognition, 2D editing, 3D conformer review and fingerprint screening. Compare ZAO neighbor rankings in Molecular Studio or use the optional Rust MCP server to access local tools from an AI client. [Release notes](https://github.com/FelixJiashengFu/zao-workbench/releases/tag/v0.9.0) · [Changelog](CHANGELOG.md) · [Upstream Python package](https://pypi.org/project/zao/)
 
 [Quick start](#quick-start) · [Screenshots from a live run](#screenshots-from-a-live-run) · [Features and data flow](#features-and-data-flow) · [Installation and platforms](#installation-and-platforms) · [Troubleshooting and checks](#troubleshooting-and-checks) · [Documentation](#documentation)
 
