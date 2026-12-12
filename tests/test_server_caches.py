@@ -157,6 +157,7 @@ def _import_server_with_stubs() -> tuple[types.ModuleType, dict[str, object | No
         _ensure_mod("fastapi.responses", {"FileResponse": object, "HTMLResponse": object})
         _ensure_mod("fastapi.staticfiles", {"StaticFiles": lambda *a, **kw: None})
         _ensure_mod("app.decimer", {"router": object()})
+        _ensure_mod("app.studio", {"router": object()})
 
     if not _is_installed("pydantic"):
         class _DummyBaseModel:

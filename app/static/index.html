@@ -212,6 +212,7 @@
                   <input type="file" id="encode-file-input" accept=".csv,.smi,.txt" class="sr-only" />
                 </label>
                 <button type="button" id="btn-decimer-encode" class="btn btn-secondary btn-sm" aria-haspopup="dialog" aria-controls="decimer-dialog" data-i18n="decimer.open">识别 PDF / 图片</button>
+                  <button type="button" id="btn-studio-encode" class="btn btn-secondary btn-sm" aria-haspopup="dialog" aria-controls="studio-shell" data-i18n="studio.open">分子工作室</button>
               </div>
             </div>
 
@@ -541,6 +542,7 @@
                   <input type="file" id="pred-file-input" accept=".csv,.smi,.txt" class="sr-only" />
                 </label>
                 <button type="button" id="btn-decimer-pred" class="btn btn-secondary btn-sm" aria-haspopup="dialog" aria-controls="decimer-dialog" data-i18n="decimer.open">识别 PDF / 图片</button>
+                <button type="button" id="btn-studio-pred" class="btn btn-secondary btn-sm" aria-haspopup="dialog" aria-controls="studio-shell" data-i18n="studio.open">分子工作室</button>
                 <span class="muted-text" id="pred-file-status"></span>
               </div>
 
@@ -647,6 +649,7 @@
                   <input type="file" id="scaffold-file-input" accept=".csv,.smi,.txt" class="sr-only" />
                 </label>
                 <button type="button" id="btn-decimer-scaffold" class="btn btn-secondary btn-sm" aria-haspopup="dialog" aria-controls="decimer-dialog" data-i18n="decimer.open">识别 PDF / 图片</button>
+                <button type="button" id="btn-studio-scaffold" class="btn btn-secondary btn-sm" aria-haspopup="dialog" aria-controls="studio-shell" data-i18n="studio.open">分子工作室</button>
                 <button type="button" class="btn btn-secondary btn-sm" id="btn-clean-scaffold" data-i18n="scaffold.clean_btn">清理无效 SMILES</button>
                 <span class="muted-text" id="scaffold-file-status"></span>
               </div>
@@ -1374,6 +1377,9 @@
     </div>
   </div>
 
+  <dialog id="studio-shell" aria-label="分子工作室" data-i18n-aria-label="studio.open">
+    <iframe id="studio-frame" title="ZAO Molecular Studio"></iframe>
+  </dialog>
   <dialog id="decimer-dialog" aria-labelledby="decimer-title">
     <div class="decimer-header">
       <div>

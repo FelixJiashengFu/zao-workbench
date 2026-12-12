@@ -128,6 +128,7 @@ class ReportTests(unittest.TestCase):
         static = self.root / "app" / "static"
         static.mkdir(parents=True)
         for name in doctor.STATIC_ASSETS:
+            (static / name).parent.mkdir(exist_ok=True)
             (static / name).write_text("x", encoding="utf-8")
         for name in doctor.RUNTIME_DIRS:
             (self.root / name).mkdir()

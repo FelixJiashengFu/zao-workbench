@@ -30,6 +30,27 @@ A local browser and desktop-window interface for SyntheticGestalt ZAO, a model t
 
 For a first encoding run, start with a few molecules that passed structure checks and use a recognizable output prefix. Encoding writes an `.npy` array and a companion `.csv`. The result can hand the same library directly to **Similarity Search** or **Cluster & Pick**.
 
+### Molecular Studio
+
+Open **Molecular Studio** from Encode, Predict or Scaffold Split, or use the [standalone page](http://127.0.0.1:8765/static/studio.html) with the server running. An empty panel opens an eight-molecule demo. Enter `c1ccccc1` in SMARTS, choose three molecules with **Pick diverse**, then inspect the conformers or append the selection to a panel.
+
+- **Draw and inspect.** Edit structures with OpenChemLib. Generate conformers locally with RDKit, rotate and measure them in 3Dmol.js, compare relative energies and export 3D SDF.
+- **Screen and compare.** Filter descriptors, flag duplicates and PAINS, highlight SMARTS matches and brush a scatterplot. Rust WebAssembly computes Tanimoto scores and MaxMin picks in the browser. Compare fingerprint and ZAO cosine ranks in an existing embedding library.
+- **Import and automate.** Read and export multiple formats. Explicit PubChem and ChEMBL lookups send the typed query to the selected service. The optional Rust MCP server and repository skill expose eight read-only tools by default.
+
+Local structure analysis requires neither model weights nor a Rust toolchain. Update an existing environment with `python -m pip install -r requirements.txt` and restart the server. [Studio workflow](docs/MOLECULAR_STUDIO.md#quick-start) · [Sketcher and 3D](docs/STUDIO_VIEWER.md#english) · [Agent integration](docs/AGENT_INTEGRATION.md)
+
+![Salicylic acid and aspirin compared using both fingerprint and embedding similarities](docs/screenshots/studio-comparison-en.png)
+
+<details>
+<summary>View screenshots of the picker, structure editor and distance measurement</summary>
+
+![Property filters and diverse selection](docs/screenshots/studio-overview-en.png)
+![Structure editing](docs/screenshots/studio-draw-en.png)
+![Measuring an aspirin conformer](docs/screenshots/studio-conformers-en.png)
+
+</details>
+
 ### Import molecules from a PDF or image
 
 Choose **Read PDF / Image** in Encode, Predict or Scaffold Split. Review [DECIMER.ai](https://github.com/Steinbeck-Lab/DECIMER.ai) crops beside local RDKit drawings, edit the SMILES and select the molecules to append. Existing entries stay in place. [Workflow and self-hosting](docs/guides/WORKFLOW_GUIDE.en.md#extract-smiles-from-structure-drawings)

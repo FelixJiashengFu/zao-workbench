@@ -17,6 +17,12 @@
 | `GET` | `/api/system/telemetry` | 轻量实时遥测（仅 GPU / 内存 / 模型加载状态，不做目录扫描） | `{gpu, ram, windows: {model_loaded}}` |
 | `GET` | `/api/presets` | 内置示例分子、24 分子 ESOL 数据、骨架示例 | `{encode_presets, train_demo_esol, scaffold_preset}` |
 | `POST` | `/api/inspect` | 校验 SMILES 并渲染 2D 结构 SVG | 最多 36 个分子的检查结果 |
+| `POST` | `/api/studio/analyze` | 描述符、重复、SMARTS 与指纹 | `{rows}` |
+| `POST` | `/api/studio/conformers` | ETKDGv3 本机构象 | `{method, energy_unit, seed, canonical, unspecified_stereo, conformers}` |
+| `POST` | `/api/studio/import` | 解析 MOL、SDF、InChI 或 SELFIES | `{molecules, warnings}` |
+| `POST` | `/api/studio/export` | 重新生成二维坐标、写出结构与描述符 | `chemical/x-mdl-sdfile` |
+| `GET` | `/api/studio/neighbors` | 已编码库中的参照行与近邻 | `{library, valid_count, molecules}` |
+| `POST` | `/api/studio/lookup` | 经用户操作向所选公开数据库请求结构 | `{molecules}` |
 | `GET` | `/api/decimer/status` | 检查 Rust 客户端和目标地址，不访问网络 | `{available, endpoint, reason, max_bytes, build_command}` |
 | `POST` | `/api/decimer/recognize` | 提交一个文件，取回结构裁片与 SMILES | `application/x-ndjson` 事件流，见 §5 |
 | `POST` | `/api/parse-csv` | 解析上传的 `.csv` / `.smi` | 列信息、行数据与目标列的 `target_profiles` |
@@ -262,6 +268,26 @@ curl -fsS -X POST http://127.0.0.1:8765/api/inspect \
 - `.smi` 文件逐行解析，忽略空行和 `#` 注释。每行第一个空白分隔项为 SMILES，余下的文本是可选名称。
 - `.csv` 自动识别 `smiles` / `smi` / `canonical_smiles` / `mol` 列；找不到时退回第一列，其余列作为候选目标列返回。
 - `/api/download/{folder}/{filename}` 仅允许 `outputs`、`models` 两个目录，并校验解析后的路径仍在目录内，防止路径穿越。
+
+### 分子工作室
+
+`/api/studio/analyze` 接受 JSON。除 `molecules` 外均可省略。以下请求以第一项为参照，同时提取指纹置位索引和首个子结构匹配。
+
+```json
+{
+  "molecules": [{"name": "Aspirin", "smiles": "CC(=O)Oc1ccccc1C(=O)O"}, {"name": "Ethanol", "smiles": "CCO"}],
+  "query": "CC(=O)Oc1ccccc1C(=O)O",
+  "smarts": "c1ccccc1",
+  "draw": true,
+  "fingerprints": true
+}
+```
+
+- 每批 1–200 行，名称最长 256 字符，SMILES 上限 2048 字符，每个结构最多 128 个解析原子。无效分子保留 `index`、`valid=false` 和 `error`。有效项返回描述符、结构标识、`alerts`、`duplicate_of`、`similarity`、`match`、`matched_atoms` 和可选图形。未提供查询时，对应结果为 `null`。SMARTS 上限 256 字符和 64 个原子。指纹参数和筛选依据见[操作指南](MOLECULAR_STUDIO.md)。
+- `/conformers` 使用 `{"smiles":"CCCO","count":4}`。一次 1–8 个候选，输入为连通结构，加氢后最多 120 个原子。返回包含 `molblock`、`energy`、`relative_energy`、`converged` 的列表，按能量升序排列。去重后可能少于请求数。
+- `/import` 接收 multipart 的 `file` 字段，扩展名为 `.mol`、`.sd`、`.sdf`、`.inchi` 或 `.selfies`，UTF-8、最大 5 MiB。只取结构和名称。CSV 与 SMI 沿用 `/api/parse-csv`。`/export` 接受与分析相同的 `molecules`。这四项化学操作使用本机独立工作进程，每个服务进程最多并发两个，25 秒超时，忙时 429，超时 408。
+- `/neighbors?library=demo&index=0&limit=30` 的 `index` 是原始库行号，从 0 开始。首行为参照，其后按余弦值降序排列，`limit` 为 1–199。无效参照返回 400。不会提交模型任务。
+- `/lookup` 需遵循主机控制策略，并提供单个 `X-ZAO-Lookup` 请求头，值与 `{"source":"pubchem","query":"aspirin"}` 中的 `source` 一致。来源为 `pubchem` 或 `chembl`，关键词最长 100 字符。只发送单个关键词或 ID，禁止客户端传 URL 或脚本路径。并发或频繁请求返回 429，客户端不可用返回 503。详见[使用条款和来源](../integrations/science-skills/NOTICE.md)。
 
 ### DECIMER 结构识别
 

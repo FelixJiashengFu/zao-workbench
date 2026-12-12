@@ -1,0 +1,191 @@
+"""Offline chemistry checks with the actual RDKit package and no model weights."""
+
+from __future__ import annotations
+
+import importlib.util
+import io
+import math
+import subprocess
+import unittest
+from unittest import mock
+
+HAS_STUDIO = all(importlib.util.find_spec(p) is not None for p in ("fastapi", "multipart", "rdkit"))
+ASPIRIN = "CC(=O)Oc1ccccc1C(=O)O"
+
+
+@unittest.skipUnless(HAS_STUDIO, "needs FastAPI, python-multipart and RDKit")
+class StudioChemistryTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from app import studio
+        from rdkit import Chem
+
+        cls.studio, cls.chem = studio, Chem
+
+    def analyze(self, *smiles, **params):
+        req = self.studio.Analysis(molecules=[{"smiles": s} for s in smiles], **params)
+        return self.studio._analyze(req)["rows"]
+
+    def test_reference_similarity_and_substructure_are_independent(self):
+        rows = self.analyze(ASPIRIN, "OCC", "CCO", "CO", query="CCO", smarts="C(=O)O", fingerprints=True)
+        aspirin, alcohol, repeat, other = rows
+        self.assertEqual(aspirin["formula"], "C9H8O4")
+        self.assertAlmostEqual(aspirin["mw"], 180.16, places=2)
+        self.assertAlmostEqual(aspirin["exact_mass"], 180.04226, places=4)
+        self.assertEqual(aspirin["inchikey"], "BSYNRYMUTXBXSQ-UHFFFAOYSA-N")
+        self.assertEqual(aspirin["scaffold"], "c1ccccc1")
+        self.assertEqual((aspirin["hba"], aspirin["hbd"], aspirin["lipinski_violations"]), (3, 1, 0))
+        self.assertGreater(aspirin["qed"], 0.5)
+        self.assertTrue(aspirin["match"])
+        self.assertEqual(len(aspirin["matched_atoms"]), 3)
+        self.assertIn("<svg", aspirin["svg"])
+        self.assertIn("<ellipse", aspirin["svg"])
+        self.assertFalse(alcohol["match"])
+        self.assertEqual(alcohol["similarity"], 1.0)
+        self.assertEqual(repeat["duplicate_of"], 1)
+        self.assertEqual(alcohol["bits"], repeat["bits"])
+        self.assertTrue(all(0 <= bit < 2048 for bit in alcohol["bits"]))
+        self.assertLess(other["similarity"], 1.0)
+
+    def test_enantiomers_and_salts_are_preserved_and_alerts_are_advisory(self):
+        smiles = "C[C@H](Cl)Br"
+        a, b, unknown, catechol, salt = self.analyze(
+            smiles, "C[C@@H](Cl)Br", "CC(Cl)Br", "Oc1ccccc1O", "[Na+].[Cl-]", query=smiles, draw=False
+        )
+        self.assertIsNone(b["duplicate_of"])
+        self.assertLess(b["similarity"], a["similarity"])
+        self.assertEqual((a["unspecified_stereo"], unknown["unspecified_stereo"]), (0, 1))
+        self.assertNotEqual(a["inchikey"], b["inchikey"])
+        self.assertTrue(catechol["valid"])
+        self.assertTrue(any("catechol" in alert for alert in catechol["alerts"]))
+        self.assertEqual(catechol["svg"], "")
+        self.assertNotIn("bits", catechol)
+        self.assertIsNone(catechol["match"])
+        self.assertIn(".", salt["canonical"])
+        self.assertEqual(salt["charge"], 0)
+
+    def test_invalid_molecules_remain_aligned_and_duplicate_zero_is_not_lost(self):
+        good, *bad, repeat = self.analyze("CO", "", "*", "CC trailing title", "C" * 129, "C\0O", "C1", "OC")
+        self.assertTrue(good["valid"])
+        self.assertIsNone(good["similarity"])
+        self.assertEqual(repeat["index"], 7)
+        self.assertEqual(repeat["duplicate_of"], 0)
+        for row in bad:
+            self.assertFalse(row["valid"])
+            self.assertTrue(row["error"])
+
+    def test_invalid_query_does_not_silently_turn_off_filtering(self):
+        for params in ({"query": "C1"}, {"smarts": "["}, {"smarts": "C" * 65}, {"smarts": "C X"}):
+            with self.subTest(params=params), self.assertRaises(self.studio.InputError):
+                self.analyze("CO", **params)
+
+    def test_etkdg_conformers_reproducible_and_sorted_by_energy(self):
+        req = self.studio.ConformerRequest(smiles="CCCCCC", count=6)
+        output = self.studio._conformers(req)
+        self.assertEqual(output["method"], "MMFF94s")
+        self.assertEqual(output["energy_unit"], "kcal/mol")
+        conformers = output["conformers"]
+        self.assertTrue(1 <= len(conformers) <= 6)
+        self.assertAlmostEqual(conformers[0]["energy"], self.studio._conformers(req)["conformers"][0]["energy"])
+        self.assertEqual([c["energy"] for c in conformers], sorted(c["energy"] for c in conformers))
+        for conf in conformers:
+            self.assertTrue(math.isfinite(conf["energy"]))
+            self.assertAlmostEqual(conf["relative_energy"], conf["energy"] - conformers[0]["energy"])
+            mol = self.chem.MolFromMolBlock(conf["molblock"], removeHs=False)
+            self.assertEqual(mol.GetNumAtoms(), 20)
+            self.assertTrue(mol.GetConformer().Is3D())
+
+    def test_conformer_limits_and_force_field_fallback(self):
+        req = self.studio.ConformerRequest(smiles="CCB(O)O", count=1)
+        self.assertEqual(self.studio._conformers(req)["method"], "UFF")
+        for smi in ("C" * 42, "C.C", "*"):
+            with self.subTest(smi=smi), self.assertRaises(self.studio.InputError):
+                self.studio._conformers(self.studio.ConformerRequest(smiles=smi))
+
+    def test_sdf_round_trip_chirality_title_properties_and_bad_records(self):
+        batch = self.studio.Batch(molecules=[
+            {"name": "手性样品", "smiles": "C[C@H](Cl)Br"},
+            {"name": "Aspirin", "smiles": ASPIRIN},
+        ])
+        data = self.studio._export(batch).encode()
+        records = list(self.chem.ForwardSDMolSupplier(io.BytesIO(data)))
+        self.assertEqual(len(records), 2)
+        self.assertEqual(records[0].GetProp("_Name"), "手性样品")
+        self.assertFalse(records[0].GetConformer().Is3D())
+        self.assertEqual(records[1].GetProp("FORMULA"), "C9H8O4")
+        partial = self.studio._import(b"Broken\n$$$$\n" + data.replace(b"\n", b"\r\n"), ".sdf")
+        self.assertEqual(partial["molecules"], batch.model_dump()["molecules"])
+        self.assertEqual(len(partial["warnings"]), 1)
+        self.assertIn("Record 1", partial["warnings"][0])
+
+    def test_mol_preserves_blank_title_and_isotope_and_rejects_multiple_records(self):
+        mol = self.chem.MolFromSmiles("[13CH3]CO")
+        data = self.chem.MolToMolBlock(mol).encode()
+        self.assertTrue(data.startswith(b"\n"))
+        result = self.studio._import(data, ".mol")
+        self.assertEqual(result["molecules"], [{"name": "Mol_1", "smiles": "[13CH3]CO"}])
+        with self.assertRaises(self.studio.InputError):
+            self.studio._import(data + b"$$$$\n" + data, ".mol")
+
+    def test_sdf_invalid_titles_and_invalid_rows_never_produce_partial_exports(self):
+        for bad in ({"name": "bad\ntitle", "smiles": "C"}, {"name": "$$$$", "smiles": "CO"}, {"smiles": "X"}):
+            with self.subTest(bad=bad), self.assertRaises(self.studio.InputError):
+                self.studio._export(self.studio.Batch(molecules=[{"smiles": "CO"}, bad]))
+
+    def test_inchi_and_record_count_bound(self):
+        data = b"InChI=1S/C2H6O/c1-2-3/h3H,2H2,1H3\tEthanol sample\n"
+        result = self.studio._import(data, ".inchi")
+        self.assertEqual(result["molecules"], [{"name": "Ethanol sample", "smiles": "CCO"}])
+        with self.assertRaises(self.studio.InputError):
+            self.studio._import(data * 201, ".inchi")
+
+    @unittest.skipUnless(importlib.util.find_spec("selfies"), "needs SELFIES")
+    def test_bad_selfies_does_not_hide_other_rows(self):
+        data = b"[NotAnAtom] wrong\n[C][C][O] ethanol\n"
+        result = self.studio._import(data, ".selfies")
+        self.assertEqual(result["molecules"], [{"name": "ethanol", "smiles": "CCO"}])
+        self.assertEqual(len(result["warnings"]), 1)
+
+    def test_worker_timeout_releases_slot_and_never_passes_smiles_in_argv(self):
+        from fastapi import HTTPException
+
+        req = self.studio.Analysis(molecules=[{"smiles": ASPIRIN}], smarts="C")
+        with mock.patch.object(self.studio, "_SLOTS", self.studio.threading.BoundedSemaphore(1)):
+            with mock.patch.object(subprocess, "run", side_effect=subprocess.TimeoutExpired("worker", 25)) as run:
+                with self.assertRaises(HTTPException) as caught:
+                    self.studio.analyze(req)
+                self.assertEqual(caught.exception.status_code, 408)
+                self.assertNotIn(ASPIRIN, str(run.call_args.args[0]))
+                self.assertIn(ASPIRIN.encode(), run.call_args.kwargs["input"])
+                self.assertTrue(self.studio._SLOTS.acquire(blocking=False))
+                with self.assertRaises(HTTPException) as busy:
+                    self.studio.analyze(req)
+                self.assertEqual(busy.exception.status_code, 429)
+
+    @unittest.skipUnless(importlib.util.find_spec("httpx"), "needs HTTP test client")
+    def test_live_routes_use_real_processes_with_bounded_inputs(self):
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+
+        app = FastAPI()
+        app.include_router(self.studio.router)
+        batch = {"molecules": [{"name": "Aspirin", "smiles": ASPIRIN}]}
+        with TestClient(app, base_url="http://testserver/api/studio/") as client:
+            for invalid in ({"molecules": []}, {"molecules": batch["molecules"] * 201},
+                            {**batch, "smarts": "c" * 257}):
+                self.assertEqual(client.post("analyze", json=invalid).status_code, 422)
+            self.assertEqual(client.post("conformers", json={"smiles": "CO", "count": 9}).status_code, 422)
+            self.assertEqual(client.post("import", files={"file": ("x.sdf", b"")}).status_code, 400)
+            self.assertEqual(client.post("import", files={"file": ("x.exe", b"X")}).status_code, 415)
+            with mock.patch.object(self.studio, "MAX_UPLOAD", 2):
+                self.assertEqual(client.post("import", files={"file": ("x.sdf", b"ABC")}).status_code, 413)
+            result = client.post("analyze", json={**batch, "smarts": "c1ccccc1", "fingerprints": True})
+            self.assertTrue(result.json()["rows"][0]["match"])
+            self.assertEqual(result.headers["cache-control"], "no-store")
+            self.assertEqual(client.post("analyze", json={**batch, "smarts": "["}).status_code, 422)
+            generated = client.post("conformers", json={"smiles": "CCO", "count": 1})
+            self.assertEqual(generated.json()["conformers"][0]["relative_energy"], 0.0)
+            exported = client.post("export", json=batch)
+            self.assertEqual(exported.headers["content-type"], "chemical/x-mdl-sdfile")
+            imported = client.post("import", files={"file": ("test.SDF", exported.content)})
+            self.assertEqual(imported.json(), {**batch, "warnings": []})

@@ -1,0 +1,115 @@
+"""Verify the pinned browser tools and exercise them without remote services."""
+
+import hashlib
+import shutil
+import unittest
+from pathlib import Path
+
+try:
+    from playwright.sync_api import Error, expect, sync_playwright
+except ImportError:
+    sync_playwright = None
+
+
+STATIC = Path(__file__).resolve().parents[1] / "app" / "static"
+VENDOR = STATIC / "vendor"
+FILES = {
+    "3dmol-3.0.0.js": "94e3349c01a2529908714bfc5dd3176a328d941f952df320845adcaaeaa04a82",
+    "openchemlib-9.26.0.js": "2d7fb693bc4ee83dbc8d3a2fd3cd7edcc0195ac2af3b5daac948b4f99cede4b3",
+}
+
+
+class ViewerAssetTests(unittest.TestCase):
+    def test_bundles_match_the_published_files_and_ship_with_notices(self):
+        for name, digest in FILES.items():
+            self.assertEqual(hashlib.sha256((VENDOR / name).read_bytes()).hexdigest(), digest, name)
+        notices = (VENDOR / "LICENSES.txt").read_text(encoding="utf-8")
+        for author in ("University of Pittsburgh", "cheminfo", "Actelion Pharmaceuticals"):
+            self.assertIn(author, notices)
+
+
+def _conformer(distance, energy):
+    # A synthetic pair with known separation to test measurement across frame switches.
+    block = (
+        "\n     Fixture        3D\n\n  2  1  0  0  0  0  0  0  0  0999 V2000\n"
+        "    0.0000    0.0000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0\n"
+        f"{distance:10.4f}    0.0000    0.0000 O   0  0  0  0  0  0  0  0  0  0  0  0\n"
+        "  1  2  1  0\nM  END\n"
+    )
+    return {"molblock": block, "energy": energy, "relative_energy": energy, "converged": energy == 0}
+
+
+@unittest.skipUnless(sync_playwright, "optional Playwright browser checks")
+class ViewerBrowserTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        playwright = sync_playwright().start()
+        cls.addClassCleanup(playwright.stop)
+        chromium = shutil.which("chromium") or shutil.which("chromium-browser")
+        try:
+            cls.browser = playwright.chromium.launch(
+                executable_path=chromium, headless=True, args=["--enable-unsafe-swiftshader"]
+            )
+        except Error as exc:
+            raise unittest.SkipTest(f"Playwright-compatible Chromium required: {exc}") from exc
+        cls.addClassCleanup(cls.browser.close)
+
+    def setUp(self):
+        self.page = self.browser.new_page(viewport={"width": 390, "height": 860})
+        self.addCleanup(self.page.close)
+        self.errors = []
+        self.page.on("pageerror", lambda exc: self.errors.append(str(exc)))
+        self.page.route("**/*", self.serve)
+        self.page.goto("http://studio.test/")
+
+    def serve(self, route):
+        source = route.request.url
+        if source == "http://studio.test/":
+            return route.fulfill(content_type="text/html", body="""<!doctype html><html lang="en"><meta charset="utf-8">
+                <link rel="stylesheet" href="/static/studio-viewer.css">
+                <script src="/static/studio-viewer.js"></script><body></body></html>""")
+        if source.startswith("http://studio.test/static/"):
+            return route.fulfill(path=STATIC / source.split("/static/")[1])
+        if source == "http://studio.test/api/studio/conformers":
+            return route.fulfill(json={
+                "method": "MMFF94s", "conformers": [_conformer(1.42, 0), _conformer(1.47, 1.1)]
+            })
+        self.errors.append(source)
+        return route.abort()
+
+    def tearDown(self):
+        self.assertEqual(self.errors, [])
+
+    def test_drawing_changes_smiles_and_pending_typed_edits_block_apply(self):
+        self.page.evaluate("StudioViewer.draw({onApply: result => window.result = result})")
+        apply = self.page.get_by_role("button", name="Use structure")
+        expect(apply).to_be_disabled()
+        self.page.locator(".sv-sketch canvas").last.click(position={"x": 100, "y": 150})
+        text = self.page.get_by_role("textbox", name="SMILES")
+        expect(text).to_have_value("CC")
+        text.fill("N[C@@H](C)C(=O)O")
+        expect(apply).to_be_disabled()
+        text.press("Enter")
+        apply.click()
+        self.assertEqual(self.page.evaluate("window.result"), "N[C@@H](C)C(=O)O")
+        expect(self.page.locator("#sv-draw")).to_have_count(0)
+
+    def test_switch_conformer_remeasures_the_same_pair_and_exports_both(self):
+        self.page.evaluate("StudioViewer.open3D({smiles:'CO',name:'Fixture'})")
+        expect(self.page.locator(".sv-stage canvas")).to_be_visible(timeout=15000)
+        self.page.get_by_label("Atom A").select_option("0")
+        self.page.get_by_label("Atom B").select_option("1")
+        value = self.page.locator(".sv-distance output")
+        expect(value).to_have_text("1.420 Å")
+        self.page.get_by_label("Style").select_option("space")
+        self.page.get_by_label("Conformer", exact=True).select_option("1")
+        expect(value).to_have_text("1.470 Å")
+        expect(self.page.locator(".sv-energy")).to_contain_text("Unconverged")
+        with self.page.expect_download() as download:
+            self.page.get_by_role("button", name="Export all as SDF").click()
+        text = download.value.path().read_text(encoding="utf-8")
+        self.assertEqual(text.count("$$$$\n"), 2)
+        self.assertIn("Fixture 2\n", text)
+        self.assertIn("<RelativeEnergy_kcal_mol>\n1.1\n", text)
+        self.page.keyboard.press("Escape")
+        expect(self.page.locator("#sv-conformers")).to_have_count(0)

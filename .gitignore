@@ -35,3 +35,6 @@ Thumbs.db
 
 # Native DECIMER client build artifacts
 /native/decimer/target/
+
+# Native agent plugin
+/native/zao-mcp/target/

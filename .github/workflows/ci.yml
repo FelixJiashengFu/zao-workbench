@@ -63,6 +63,21 @@ jobs:
         working-directory: native/decimer
         run: cargo test --locked
 
+      - name: Test the packaged Studio WebAssembly module
+        run: node native/space/check.cjs
+
+      - name: Run the Rust agent plugin tests
+        working-directory: native/zao-mcp
+        run: cargo test --locked
+
+      - name: Check native and WebAssembly fingerprints
+        if: runner.os == 'Linux'
+        run: |
+          rustc --edition=2024 --test native/space/lib.rs -o "$RUNNER_TEMP/space-tests"
+          "$RUNNER_TEMP/space-tests"
+          rustup target add wasm32-unknown-unknown
+          native/space/build.sh
+
   chemistry-tests:
     # The static job above deliberately has no RDKit, so the EGMOF capping
     # chemistry tests skip there. This job installs only RDKit + SELFIES (no

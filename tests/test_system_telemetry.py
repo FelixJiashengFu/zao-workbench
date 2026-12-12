@@ -157,6 +157,9 @@ def _stub_missing_server_deps() -> tuple[dict[str, object | None], bool]:
         decimer = types.ModuleType("app.decimer")
         decimer.router = object()
         put("app.decimer", decimer)
+        studio = types.ModuleType("app.studio")
+        studio.router = object()
+        put("app.studio", studio)
 
     return saved, injected_any
 
