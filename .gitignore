@@ -32,3 +32,6 @@ egmof_config.json
 .DS_Store
 ._*
 Thumbs.db
+
+# Native DECIMER client build artifacts
+/native/decimer/target/

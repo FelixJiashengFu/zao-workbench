@@ -506,16 +506,17 @@ class ServerLimitsTests(unittest.TestCase):
                 mock.patch.object(self.server, "_job_lock", tiny_lock),
                 mock.patch.object(self.server, "get_library", return_value=fake_lib),
                 mock.patch.object(self.server, "detect_egmof_environment", return_value=fake_egmof_env),
-                mock.patch.object(threading, "Thread", side_effect=AssertionError("Thread must not be spawned on 429")),
+                # AnyIO needs its own threads to dispatch synchronous request handlers.
+                mock.patch.object(self.server, "_start_job_worker", side_effect=AssertionError("Job started on 429")),
             ):
                 # 1. /api/encode
                 self.assertEqual(
                     self.client.post("/api/encode", json={"smiles": ["C"]}).status_code, 429
                 )
-                # 2. /api/train
+                # Two distinct scaffolds must pass validation before queue admission.
                 self.assertEqual(
                     self.client.post(
-                        "/api/train", json={"smiles": ["C", "CC"], "y": [1.0, 2.0], "cv": 2}
+                        "/api/train", json={"smiles": ["c1ccccc1", "C1CCCC1"], "y": [1.0, 2.0], "cv": 2}
                     ).status_code,
                     429,
                 )

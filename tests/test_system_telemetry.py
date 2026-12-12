@@ -119,6 +119,9 @@ def _stub_missing_server_deps() -> tuple[dict[str, object | None], bool]:
             def add_middleware(self, *a, **k):
                 pass
 
+            def include_router(self, *a, **k):
+                pass
+
             def mount(self, *a, **k):
                 pass
 
@@ -151,6 +154,9 @@ def _stub_missing_server_deps() -> tuple[dict[str, object | None], bool]:
         put("fastapi", fastapi)
         put("fastapi.responses", responses)
         put("fastapi.staticfiles", staticfiles)
+        decimer = types.ModuleType("app.decimer")
+        decimer.router = object()
+        put("app.decimer", decimer)
 
     return saved, injected_any
 

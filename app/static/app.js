@@ -3579,6 +3579,34 @@
     alwaysShowMapper: false,
   });
 
+  // DECIMER rows are reviewed before they join a panel. Keep manual edits and
+  // preserve aligned CSV targets, leaving new, unlabeled molecules blank.
+  window.ZAO_DECIMER?.init({
+    apiJson, createLatestRunner, t, tx,
+    append(target, molecules) {
+      const importer = { encode: encodeImporter, pred: predictImporter, scaffold: scaffoldImporter }[target];
+      const textarea = $(target + "-smiles-input");
+      const original = textarea.value;
+      const targets = importer.getTargetPayload(original);
+      const names = new Set(parseSmilesLines(original).names);
+      const additions = molecules.map(({ name, smiles }) => {
+        let unique = name;
+        for (let n = 2; names.has(unique); n++) unique = name + "_" + n;
+        names.add(unique);
+        return { name: unique, smiles };
+      });
+      const separator = original && !original.endsWith("\n") ? "\n" : "";
+      textarea.value = original + separator + formatMoleculeLines(additions);
+      importer.reset();
+      if (targets) {
+        importer.restoreTargets(targets.target_col, targets.targets.concat(additions.map(() => "")));
+      }
+      if (target === "encode") runInspect();
+      saveWorkbenchState();
+      showToast(t("decimer.appended", { n: additions.length }));
+    },
+  });
+
   function updateScaffoldParamLabel() {
     const isKfold = $("scaf-mode").value === "kfold";
     $("scaf-param-label").textContent = isKfold ? t("scaffold.param_folds") : t("scaffold.param_ratio");
@@ -6764,7 +6792,7 @@
   });
 
   document.addEventListener("keydown", (e) => {
-    if (e.defaultPrevented || e.isComposing) return;
+    if (e.defaultPrevented || e.isComposing || $("decimer-dialog").open) return;
     // Ctrl+Enter / Cmd+Enter triggers the active panel's primary run action (even inside inputs)
     if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key === "Enter") {
       const popover = $("shortcut-popover");
