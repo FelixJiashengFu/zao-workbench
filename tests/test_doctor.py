@@ -177,7 +177,7 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(report["status"], "incomplete")
 
     def test_missing_weights_adds_hint(self):
-        report = self.report()
+        report = self.report(env={})  # Ignore checkpoints in the developer’s HF_HUB_CACHE.
         self.assertFalse(report["weights"]["cached"])
         self.assertTrue(any("hf auth login" in hint for hint in report["hints"]))
 
