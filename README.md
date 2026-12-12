@@ -11,7 +11,7 @@
 
 **v0.9.0 · 2026-12-12** 把 DECIMER 结构识别、二维编辑、三维构象复核和指纹筛选接入工作台。可在分子工作室对照 ZAO 近邻排名，也可通过可选的 Rust MCP 服务在 AI 客户端中使用本机工具。[发行说明](https://github.com/FelixJiashengFu/zao-workbench/releases/tag/v0.9.0) · [更新日志](CHANGELOG.md) · [上游 Python 包](https://pypi.org/project/zao/)
 
-[快速开始](#快速开始) · [实测截图](#实测截图) · [功能与数据流](#功能与数据流) · [安装与平台](#安装与平台) · [排查与自检](#排查与自检) · [文档索引](#文档索引)
+**[使用说明书 · 六分子实操](docs/USER_MANUAL.md)** · [快速开始](#快速开始) · [实测截图](#实测截图) · [功能与数据流](#功能与数据流) · [安装与平台](#安装与平台) · [排查与自检](#排查与自检) · [文档索引](#文档索引)
 
 ## 快速开始
 
@@ -248,6 +248,7 @@ python smoke_test.py --device auto
 
 | 我想了解 | 文档 |
 | --- | --- |
+| 第一次使用，从六分子 CSV 做到检索、聚类与预测 | [图文使用说明书](docs/USER_MANUAL.md) · [六分子练习文件](examples/data/studio_demo_6.csv) |
 | 无权重体验、CSV 预检、划分和复跑 | [实用工作流指南](docs/guides/WORKFLOW_GUIDE.md) |
 | 实验数据准备、评估指标与复现记录 | [实验指南](docs/guides/EXPERIMENT_GUIDE.md) · [示例与数据](examples/README.md) |
 | MOF 示例、外部引擎与 CIF 环境 | [EGMOF 集成指南](docs/guides/EGMOF_INTEGRATION.md) |

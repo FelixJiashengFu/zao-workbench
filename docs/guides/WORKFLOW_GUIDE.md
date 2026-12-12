@@ -1,6 +1,6 @@
 # 工作台操作指南
 
-[English](WORKFLOW_GUIDE.en.md) · [安装与平台](../../README.md#安装与平台) · [故障排查](../TROUBLESHOOTING.md)
+[图文使用说明书](../USER_MANUAL.md) · [English](WORKFLOW_GUIDE.en.md) · [安装与平台](../../README.md#安装与平台) · [故障排查](../TROUBLESHOOTING.md)
 
 安装工作台依赖并启动后，在浏览器打开 `http://127.0.0.1:8765/`。本页的结构预览、数据预检、骨架划分和内置 MOF 配体提取均可在 ZAO 权重尚未下载时运行。
 

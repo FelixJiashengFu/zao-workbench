@@ -11,7 +11,7 @@ A local browser and desktop-window interface for SyntheticGestalt ZAO, a model t
 
 **v0.9.0 · 2026-12-12** connects DECIMER recognition, 2D editing, 3D conformer review and fingerprint screening. Compare ZAO neighbor rankings in Molecular Studio or use the optional Rust MCP server to access local tools from an AI client. [Release notes](https://github.com/FelixJiashengFu/zao-workbench/releases/tag/v0.9.0) · [Changelog](CHANGELOG.md) · [Upstream Python package](https://pypi.org/project/zao/)
 
-[Quick start](#quick-start) · [Screenshots from a live run](#screenshots-from-a-live-run) · [Features and data flow](#features-and-data-flow) · [Installation and platforms](#installation-and-platforms) · [Troubleshooting and checks](#troubleshooting-and-checks) · [Documentation](#documentation)
+**[Illustrated user manual (中文)](docs/USER_MANUAL.md)** · [Quick start](#quick-start) · [Screenshots from a live run](#screenshots-from-a-live-run) · [Features and data flow](#features-and-data-flow) · [Installation and platforms](#installation-and-platforms) · [Troubleshooting and checks](#troubleshooting-and-checks) · [Documentation](#documentation)
 
 ## Quick start
 
@@ -248,6 +248,7 @@ python smoke_test.py --device auto
 
 | Find out how to… | Documentation |
 | --- | --- |
+| Follow a worked example from import through search, clustering and modeling | [Illustrated user manual (Chinese)](docs/USER_MANUAL.md) · [Six-molecule CSV](examples/data/studio_demo_6.csv) |
 | Explore without weights, check CSV inputs, split data, or replay a run | [Workflow guide](docs/guides/WORKFLOW_GUIDE.en.md) |
 | Prepare data, interpret scores, and reproduce results | [Experiment guide](docs/guides/EXPERIMENT_GUIDE.en.md) · [Examples and data](examples/README.md) |
 | Try the MOF demo, external runtime, or CIF environment | [EGMOF integration guide (Chinese)](docs/guides/EGMOF_INTEGRATION.md) |
