@@ -149,3 +149,40 @@ async fn reject_redirects_rate_limits_and_malformed_identifiers() {
         assert!(error.contains(expected));
     }
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn accumulated_pixels_limit_previews_but_keep_every_prediction() {
+    let (origin, task) = serve(|server| {
+        let url = create(&server);
+        let results: Vec<_> = (0..3)
+            .map(|index| {
+                json!({
+                    "index":index, "pageIndex":0, "smiles":"CCO", "valid":true, "confidence":0.9
+                })
+            })
+            .collect();
+        let job =
+            json!({"id":ID, "status":"done", "pages":1, "pagesProcessed":1,"results":results});
+        next(&server, Method::Get, &url)
+            .respond(Response::from_string(job.to_string()))
+            .unwrap();
+        let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+        png.extend(4000u32.to_be_bytes());
+        png.extend(3000u32.to_be_bytes());
+        for i in 0..2 {
+            next(&server, Method::Get, &format!("{url}/media/crop-{i}.png"))
+                .respond(Response::from_data(png.clone()))
+                .unwrap();
+        }
+        next(&server, Method::Delete, &url)
+            .respond(Response::empty(204))
+            .unwrap();
+    });
+    let (_tx, rx) = oneshot::channel();
+    let rows = submit(&origin, rx).await.unwrap().results;
+    task.join().unwrap();
+    assert_eq!(rows.len(), 3);
+    assert!(rows[0].crop.is_some() && rows[1].crop.is_some());
+    assert!(rows[2].crop.is_none());
+    assert_eq!(rows[2].smiles, "CCO");
+}

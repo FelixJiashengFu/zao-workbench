@@ -269,7 +269,7 @@ curl -fsS -X POST http://127.0.0.1:8765/api/inspect \
 - `ZAO_DECIMER_URL` 默认值为 `https://decimer.ai`。只接受 HTTPS 源地址或本机环回 HTTP 源地址，如 `http://127.0.0.1:8090`。勿添加用户名、密码、路径、查询参数或片段。客户端禁止重定向。两个端点均沿用主机控制权限检查。
 - 客户端获取状态并向用户展示 `endpoint`。用户同意后，向 `/api/decimer/recognize` 发送 `Content-Type: application/octet-stream`、准确的 `Content-Length`、值为该地址的 `X-ZAO-DECIMER-Consent` 请求头和原始文件字节。文件名由 Rust 根据内容生成。每个工作台进程一次处理一个请求，忙时返回 429，缺少同意或地址改变时返回 403。缺少长度、超限和内容类型不符分别返回 411、413、415。
 - 对成功响应按 UTF-8 逐行解析 JSON。中间事件为 `{"type":"progress","stage":"segment","count":0}`。最后一行是 `type=done` 或 `type=error`（含 `message`）。流中断且缺少终态时按失败处理。此次导入不会创建 ZAO 队列任务。关闭连接可取消，Rust 在获得远端任务 ID 后会尽力请求删除，删除未确认时在结果中提示。
-- 完成事件包含 `pages`、`pages_processed`、`truncated`、`structures_dropped`、`warnings`、`results`。每个候选项含从 0 开始的 `index`、从 1 开始的 `page`、`smiles`、`confidence`、`valid`、`incomplete`、`is_structure` 和 `crop`。裁片为 PNG 数据 URI，缺失或超限时为 `null`。单张最多 3 MiB、1200 万像素，合计最多 12 MiB，按 Base64 编码前计算。工作台调用本机 `/api/inspect` 复核候选和编辑结果。[操作指南](guides/WORKFLOW_GUIDE.md#从结构图提取-smiles)
+- 完成事件包含 `pages`、`pages_processed`、`truncated`、`structures_dropped`、`warnings`、`results`。每个候选项含从 0 开始的 `index`、从 1 开始的 `page`、`smiles`、`confidence`、`valid`、`incomplete`、`is_structure` 和 `crop`。裁片为 PNG 数据 URI，缺失或超限时为 `null`。单张最多 3 MiB、1200 万像素，合计最多 12 MiB、2400 万像素，按 Base64 编码前计算。工作台调用本机 `/api/inspect` 复核候选和编辑结果。[操作指南](guides/WORKFLOW_GUIDE.md#从结构图提取-smiles)
 
 ### 可配置上限
 

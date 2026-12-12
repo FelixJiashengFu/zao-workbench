@@ -203,7 +203,10 @@ async fn review(client: &Client, url: &str, mut job: Job) -> Result<Review> {
     if job.results.len() > 20 || job.pages_processed > job.pages {
         return Err("Unexpected DECIMER limits. Use up to 20 structures per job.".into());
     }
-    let mut budget = 12 * MIB;
+    // A mostly white drawing compresses extremely well. Limit decoded
+    // dimensions too, across all the previews shown in a single dialog.
+    let mut bytes_left = 12 * MIB;
+    let mut pixels_left = 24_000_000;
     job.results.sort_unstable_by_key(|item| item.index);
     for (n, item) in job.results.iter_mut().enumerate() {
         if item.index != n
@@ -218,11 +221,14 @@ async fn review(client: &Client, url: &str, mut job: Job) -> Result<Review> {
         let request = client
             .get(format!("{url}/media/crop-{n}.png"))
             .timeout(Duration::from_secs(10));
-        if budget > 0
-            && let Ok(png) = fetch(request, budget.min(3 * MIB)).await
-            && is_preview(&png)
+        if bytes_left > 0
+            && pixels_left > 0
+            && let Ok(png) = fetch(request, bytes_left.min(3 * MIB)).await
+            && let Some(pixels) = preview_pixels(&png)
+            && pixels <= pixels_left
         {
-            budget -= png.len();
+            bytes_left -= png.len();
+            pixels_left -= pixels;
             item.crop = Some(format!("data:image/png;base64,{}", STANDARD.encode(png)));
         }
     }
@@ -242,13 +248,14 @@ async fn review(client: &Client, url: &str, mut job: Job) -> Result<Review> {
     })
 }
 
-fn is_preview(bytes: &[u8]) -> bool {
+fn preview_pixels(bytes: &[u8]) -> Option<u64> {
     if !bytes.starts_with(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR") || bytes.len() < 24 {
-        return false;
+        return None;
     }
     let width = u32::from_be_bytes(bytes[16..20].try_into().unwrap());
     let height = u32::from_be_bytes(bytes[20..24].try_into().unwrap());
-    (1..=12_000_000).contains(&(u64::from(width) * u64::from(height)))
+    let pixels = u64::from(width) * u64::from(height);
+    (1..=12_000_000).contains(&pixels).then_some(pixels)
 }
 
 #[cfg(test)]
