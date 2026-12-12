@@ -8,12 +8,21 @@
 
 ## [Unreleased]
 
+## [0.9.0] — 2026-12-12
+
 ### Added
 
 - 增加双语分子工作室，可从分子编码、性质预测和骨架划分进入。支持本机二维绘图、SMARTS 子结构高亮、描述符与重复检查、PAINS 提醒、三维构象测距、SDF 和 SELFIES 等格式。
 - 增加 Rust WebAssembly 指纹相似性与 MaxMin 挑选，支持在已有 ZAO 近邻中比较两种排名。数据库查询使用 PubChem 和 ChEMBL 的 Science Skills 脚本，需用户主动发起。
 - 提供可选 Rust MCP 服务与仓库技能，默认只读，可按需启用编码和相似性检索任务。
 - 分子编码、性质预测和骨架划分支持从 PDF 和结构图导入分子。可选 Rust 客户端连接 DECIMER.ai 或自托管服务，上传前确认目标地址。可对照原图和本机 RDKit 绘图，编辑、校验并勾选需要追加的 SMILES。
+- 训练数据可一键清理与去重。编码和骨架划分可移除不合格输入，支持撤销并防止清空全部有效数据。
+
+### Changed
+
+- CSV、SMI 和 EGMOF 表格解析移到工作线程。目标列类型分析复用不同取值的解析结果。
+- 改进焦点恢复，支持键盘滚动表格与日志。按 `Alt+/` 可查看快捷键。
+- GitHub Actions 按提交 SHA 固定版本，Dependabot 每周检查工作流依赖。
 
 ## [0.8.0] — 2026-12-11
 
@@ -183,7 +192,8 @@
 
 > `v0.3.0` 是本仓库首个发布的 [GitHub Release](https://github.com/FelixJiashengFu/zao-workbench/releases/tag/v0.3.0)；`0.1.0` / `0.2.0` 只是本日志中的历史里程碑，当时未打 tag，其内容已并入 0.3.0 的发布说明。此后按 `vX.Y.Z` 打 tag。
 
-[Unreleased]: https://github.com/FelixJiashengFu/zao-workbench/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/FelixJiashengFu/zao-workbench/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/FelixJiashengFu/zao-workbench/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/FelixJiashengFu/zao-workbench/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/FelixJiashengFu/zao-workbench/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/FelixJiashengFu/zao-workbench/compare/v0.5.0...v0.6.0
